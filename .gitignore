@@ -21,6 +21,10 @@ Assessment/
 # Local planning / spec artifacts (GSD-style). Kept local; not part of the repo.
 .planning/
 
+# Cross-app porting guide -- a local working reference for porting features to
+# the other DICOM tools; kept local, not part of this repo.
+docs/structural-sanitize-porting-guide.md
+
 # ---------------------------------------------------------------------------
 # Python / build artifacts
 # ---------------------------------------------------------------------------
