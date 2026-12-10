@@ -5,7 +5,8 @@ input values sit at ~1-6 gray levels of contrast, below what OCR can resolve.
 This window steps through every image of a series (◀ ▶) and lets the user draw
 redaction rectangles over whatever OCR missed, blank a whole image, or exclude an
 object from the output - per image, or copied to every same-size image of the
-series in one click. OCR findings are outlined as a guide. The rectangles come back in ORIGINAL
+series in one click (or just the selected box). A slider / "Go to" box jumps
+straight to any image. OCR findings are outlined as a guide. The rectangles come back in ORIGINAL
 pixel coordinates, so the existing Clean step blanks them with the same no-OCR
 path it uses for adjudicated suspects (``ocr.redact_boxes`` / ``imagefile.redact``).
 """
@@ -26,6 +27,7 @@ from .widgets import PAD
 _MAX_W, _MAX_H = 960, 620
 _MAX_UPSCALE = 3.0        # small frames (e.g. 256px MR) are enlarged to draw on
 _BOX_COLOR = "#e05a5a"
+_SEL_COLOR = "#ffd84d"    # the selected box (click a box to select it)
 _HINT_PHI, _HINT_SUSPECT = "#3fae5a", "#e0b040"   # OCR finding outlines
 
 
@@ -56,33 +58,44 @@ def load_display_image(path):
 class BoxEditor(ctk.CTkToplevel):
     """Modal annotator over a series' images. After ``wait_window`` read
     ``.result``: ``None`` if cancelled, else ``{path: {"boxes": [(y0,y1,x0,x1),
-    ...], "redact_all": bool, "drop": bool}}`` for every image of the series
-    (an empty entry means nothing to apply). Boxes are in original pixels."""
+    ...], "redact_all": bool, "drop": bool}}`` for every image of every series
+    offered (an empty entry means nothing to apply). Boxes are in original
+    pixels. ``series`` - optional ``[(label, paths), ...]`` - adds a series
+    selector; ``paths`` is the series shown first."""
 
     def __init__(self, master, paths, existing: dict | None = None,
-                 findings: dict | None = None, start: int = 0):
+                 findings: dict | None = None, start: int = 0,
+                 series: list | None = None):
         super().__init__(master)
         self.title("Edit redactions")
         self.result = None
         self._paths = [str(p) for p in paths]
+        self._series = [(str(lbl), [str(p) for p in ps])
+                        for lbl, ps in (series or []) if ps]
+        if not any(ps == self._paths for _l, ps in self._series):
+            self._series.insert(0, ("This series", self._paths))
         existing = existing or {}
+        all_paths = [p for _l, ps in self._series for p in ps]
         self._entries = {p: {"boxes": list((existing.get(p) or {}).get("boxes")
                                            or []),
                              "redact_all": bool((existing.get(p) or {})
                                                 .get("redact_all")),
                              "drop": bool((existing.get(p) or {}).get("drop"))}
-                         for p in self._paths}
+                         for p in all_paths}
         self._findings = findings or {}
         self._sizes: dict[str, tuple] = {}
         self._idx = max(0, min(start, len(self._paths) - 1))
         self._drag_start = None
         self._temp = None
         self._photo = None
+        self._sel: int | None = None       # selected box index on this image
+        self._slide_job = None
 
         self.info_lbl = ctk.CTkLabel(
             self, anchor="w", text_color=MUTED, justify="left",
-            text="Drag to draw boxes over PHI OCR missed. Outlines: green = PHI "
-                 "found, yellow = suspect.")
+            text="Drag to draw boxes over PHI OCR missed; click a box to select "
+                 "it (Copy / Delete then act on that box only). Outlines: green "
+                 "= PHI found, yellow = suspect.")
         self.info_lbl.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
 
         nav = ctk.CTkFrame(self, fg_color="transparent")
@@ -104,25 +117,65 @@ class BoxEditor(ctk.CTkToplevel):
             nav, text="Copy boxes to images:", width=170, fg_color="gray40",
             command=self._copy_to_all)
         self.copy_btn.pack(side="right", padx=(0, 6))
-        self.bind("<Left>", lambda _e: self._go(-1))
-        self.bind("<Right>", lambda _e: self._go(1))
+        for key, step in (("<Left>", -1), ("<Right>", 1), ("<Prior>", -10),
+                          ("<Next>", 10)):
+            self.bind(key, lambda e, s_=step: self._key_go(e, s_))
+        self.bind("<Home>", lambda e: self._key_go(e, -len(self._paths)))
+        self.bind("<End>", lambda e: self._key_go(e, len(self._paths)))
+        self.bind("<Delete>", self._key_delete)
+        self.bind("<BackSpace>", self._key_delete)
+
+        # Switch series without closing; edits on every series are kept.
+        if len(self._series) > 1:
+            srow = ctk.CTkFrame(self, fg_color="transparent")
+            srow.grid(row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+            ctk.CTkLabel(srow, text="Series:").pack(side="left", padx=(0, 4))
+            self._series_labels = [lbl for lbl, _p in self._series]
+            cur = next(lbl for lbl, ps in self._series if ps == self._paths)
+            self.series_var = ctk.StringVar(value=cur)
+            self.series_menu = ctk.CTkOptionMenu(
+                srow, values=self._series_labels, variable=self.series_var,
+                width=320, dynamic_resizing=False, command=self._pick_series)
+            self.series_menu.pack(side="left")
+            # The selector takes the top row; the help text moves to the foot.
+            self.info_lbl.grid_configure(row=6, pady=(0, PAD))
+
+        # Jump anywhere: drag the slider, or type an image number + Enter.
+        jump = ctk.CTkFrame(self, fg_color="transparent")
+        jump.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+        n = len(self._paths)
+        self.slider = ctk.CTkSlider(jump, from_=1, to=max(2, n),
+                                    number_of_steps=max(1, n - 1),
+                                    command=self._on_slide)
+        self.slider.pack(side="left", fill="x", expand=True)
+        if n < 2:
+            self.slider.configure(state="disabled")
+        self.goto_entry = ctk.CTkEntry(jump, width=60, placeholder_text="#")
+        self.goto_entry.pack(side="right")
+        self.goto_entry.bind("<Return>", lambda _e: self._goto_typed())
+        ctk.CTkLabel(jump, text="Go to image:").pack(side="right",
+                                                     padx=(PAD, 4))
 
         self.canvas = tk.Canvas(self, width=_MAX_W // 2, height=_MAX_H // 2,
                                 highlightthickness=0, cursor="crosshair",
                                 background="#111111")
-        self.canvas.grid(row=2, column=0, padx=PAD, pady=4)
+        self.canvas.grid(row=3, column=0, padx=PAD, pady=4)
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
-        bar.grid(row=3, column=0, sticky="ew", padx=PAD, pady=PAD)
+        bar.grid(row=4, column=0, sticky="ew", padx=PAD, pady=PAD)
         self.whole_btn = ctk.CTkButton(bar, text="Redact whole image", width=150,
                                        fg_color="#b5651d", hover_color="#c8761f",
                                        command=self._toggle_whole)
         self.whole_btn.pack(side="left")
         ctk.CTkButton(bar, text="Undo last", width=90, fg_color="gray40",
                       command=self._undo).pack(side="left", padx=PAD)
+        self.del_btn = ctk.CTkButton(bar, text="Delete box", width=90,
+                                     fg_color="gray40", state="disabled",
+                                     command=self._delete_selected)
+        self.del_btn.pack(side="left", padx=(0, PAD))
         ctk.CTkButton(bar, text="Clear image", width=100, fg_color="gray40",
                       command=self._clear).pack(side="left")
         self.drop_var = ctk.BooleanVar(value=False)
@@ -136,7 +189,7 @@ class BoxEditor(ctk.CTkToplevel):
 
         self.count_lbl = ctk.CTkLabel(self, text="", anchor="w",
                                       text_color=MUTED)
-        self.count_lbl.grid(row=4, column=0, sticky="ew", padx=PAD,
+        self.count_lbl.grid(row=5, column=0, sticky="ew", padx=PAD,
                             pady=(0, PAD))
 
         if not self._load():
@@ -183,17 +236,78 @@ class BoxEditor(ctk.CTkToplevel):
         self.next_btn.configure(state="normal" if self._idx < n - 1
                                 else "disabled")
         self.copy_btn.configure(state="normal" if n > 1 else "disabled")
+        if n > 1:
+            self.slider.set(self._idx + 1)
+        self._sel = None
         self._redraw()
         return True
 
+    def _pick_series(self, label: str) -> None:
+        """Show another series, at its first image with an OCR finding."""
+        paths = next(ps for lbl, ps in self._series if lbl == label)
+        if paths == self._paths:
+            return
+        old_paths, old_idx = self._paths, self._idx
+        self._paths = paths
+        self._idx = next((k for k, p in enumerate(paths)
+                          if self._findings.get(p)), 0)
+        n = len(paths)
+        self.slider.configure(to=max(2, n), number_of_steps=max(1, n - 1),
+                              state="normal" if n > 1 else "disabled")
+        self.copy_range.delete(0, "end")     # ranges were for the old series
+        if not self._load():
+            self._paths, self._idx = old_paths, old_idx
+            n = len(old_paths)
+            self.slider.configure(to=max(2, n), number_of_steps=max(1, n - 1),
+                                  state="normal" if n > 1 else "disabled")
+            self.series_var.set(next(lbl for lbl, ps in self._series
+                                     if ps == old_paths))
+            self._load()
+
     def _go(self, step: int) -> None:
-        new = self._idx + step
-        if 0 <= new < len(self._paths):
-            old = self._idx
-            self._idx = new
-            if not self._load():
-                self._idx = old
-                self._load()
+        self._goto(max(0, min(len(self._paths) - 1, self._idx + step)))
+
+    def _goto(self, idx: int) -> None:
+        if idx == self._idx or not 0 <= idx < len(self._paths):
+            return
+        old = self._idx
+        self._idx = idx
+        if not self._load():
+            self._idx = old
+            self._load()
+
+    def _typing(self, e) -> bool:
+        """True while the focus is in a text field (keys belong to it)."""
+        w = self.focus_get()
+        return isinstance(w, (tk.Entry, ctk.CTkEntry))
+
+    def _key_go(self, e, step: int) -> None:
+        if not self._typing(e):
+            self._go(step)
+
+    def _on_slide(self, value) -> None:
+        # Load once the slider rests a moment, not for every pixel dragged.
+        if self._slide_job is not None:
+            self.after_cancel(self._slide_job)
+        self._slide_job = self.after(
+            120, lambda: (setattr(self, "_slide_job", None),
+                          self._goto(int(round(float(value))) - 1)))
+
+    def _goto_typed(self) -> None:
+        text = self.goto_entry.get().strip()
+        n = len(self._paths)
+        try:
+            k = int(text)
+            if not 1 <= k <= n:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Go to image",
+                                 f"Type an image number from 1 to {n}.",
+                                 parent=self)
+            return
+        self.goto_entry.delete(0, "end")
+        self.focus_set()                    # arrow keys navigate again
+        self._goto(k - 1)
 
     def _image_size(self, path: str):
         if path not in self._sizes:
@@ -207,6 +321,8 @@ class BoxEditor(ctk.CTkToplevel):
         """Copy this image's boxes (or whole-image blank) to the chosen images
         of the same size - a fixed overlay sits at the same place on each."""
         src = self._entry
+        if self._sel is not None and not src["redact_all"]:
+            src = {"boxes": [src["boxes"][self._sel]], "redact_all": False}
         if not src["boxes"] and not src["redact_all"]:
             messagebox.showinfo("Copy boxes", "Draw boxes on this image first.",
                                 parent=self)
@@ -229,7 +345,8 @@ class BoxEditor(ctk.CTkToplevel):
             e["redact_all"] = src["redact_all"] or e["redact_all"]
             e["boxes"] = list(dict.fromkeys(e["boxes"] + src["boxes"]))
             copied += 1
-        msg = f"Copied to {copied} image(s)."
+        what = "Selected box" if self._sel is not None else "Boxes"
+        msg = f"{what} copied to {copied} image(s)."
         if skipped:
             msg += f" {skipped} image(s) of a different size were skipped."
         self.count_lbl.configure(text=msg)
@@ -268,10 +385,22 @@ class BoxEditor(ctk.CTkToplevel):
         self.canvas.delete(self._temp)
         self._temp = None
         self._drag_start = None
-        if abs(e.x - x0) < 4 or abs(e.y - y0) < 4:     # ignore stray clicks
+        if abs(e.x - x0) < 4 or abs(e.y - y0) < 4:     # a click: select a box
+            hit = self._box_at(e.x, e.y)
+            self._sel = None if hit == self._sel else hit
+            self._redraw()
             return
         self._entry["boxes"].append(self._to_original(x0, y0, e.x, e.y))
+        self._sel = None
         self._redraw()
+
+    def _box_at(self, x, y):
+        """Index of the top-most (last drawn) box under display point x, y."""
+        for k in range(len(self._entry["boxes"]) - 1, -1, -1):
+            dx0, dy0, dx1, dy1 = self._to_display(self._entry["boxes"][k])
+            if dx0 - 3 <= x <= dx1 + 3 and dy0 - 3 <= y <= dy1 + 3:
+                return k
+        return None
 
     def _redraw(self) -> None:
         c = self.canvas
@@ -290,10 +419,17 @@ class BoxEditor(ctk.CTkToplevel):
             c.create_text(w / 2, h / 2, text="WHOLE IMAGE", fill=_BOX_COLOR,
                           font=("TkDefaultFont", 20, "bold"))
         else:
-            for box in e["boxes"]:
+            for k, box in enumerate(e["boxes"]):
                 dx0, dy0, dx1, dy1 = self._to_display(box)
-                c.create_rectangle(dx0, dy0, dx1, dy1, outline=_BOX_COLOR,
-                                   width=2, fill="#000000", stipple="gray25")
+                sel = k == self._sel
+                c.create_rectangle(dx0, dy0, dx1, dy1,
+                                   outline=_SEL_COLOR if sel else _BOX_COLOR,
+                                   width=3 if sel else 2, fill="#000000",
+                                   stipple="gray25")
+        sel = self._sel is not None
+        self.copy_btn.configure(text="Copy selected box to:" if sel
+                                else "Copy boxes to images:")
+        self.del_btn.configure(state="normal" if sel else "disabled")
         self._update_count()
 
     def _update_count(self) -> None:
@@ -305,10 +441,15 @@ class BoxEditor(ctk.CTkToplevel):
         else:
             n = len(e["boxes"])
             here = f"{n} box(es) on this image." if n else "No boxes on this image."
-        edited = sum(1 for v in self._entries.values()
-                     if v["boxes"] or v["redact_all"] or v["drop"])
-        self.count_lbl.configure(
-            text=f"{here}   ·   {edited} of {len(self._paths)} image(s) edited")
+        def touched(p):
+            v = self._entries[p]
+            return v["boxes"] or v["redact_all"] or v["drop"]
+        edited = sum(1 for p in self._paths if touched(p))
+        text = f"{here}   ·   {edited} of {len(self._paths)} image(s) edited"
+        if len(self._series) > 1:
+            total = sum(1 for p in self._entries if touched(p))
+            text += f" in this series  ·  {total} across all series"
+        self.count_lbl.configure(text=text)
 
     def _toggle_whole(self) -> None:
         e = self._entry
@@ -324,11 +465,23 @@ class BoxEditor(ctk.CTkToplevel):
     def _undo(self) -> None:
         if self._entry["boxes"]:
             self._entry["boxes"].pop()
+            self._sel = None
             self._redraw()
+
+    def _delete_selected(self) -> None:
+        if self._sel is not None and self._sel < len(self._entry["boxes"]):
+            del self._entry["boxes"][self._sel]
+        self._sel = None
+        self._redraw()
+
+    def _key_delete(self, e) -> None:
+        if not self._typing(e):
+            self._delete_selected()
 
     def _clear(self) -> None:
         e = self._entry
         e["boxes"], e["redact_all"], e["drop"] = [], False, False
+        self._sel = None
         self.drop_var.set(False)
         self.whole_btn.configure(text="Redact whole image")
         self._redraw()
@@ -380,10 +533,10 @@ def parse_ranges(text: str, n: int) -> list[int]:
 
 def edit_redactions(master, paths, existing: dict | None = None,
                     findings: dict | None = None,
-                    start: int = 0) -> dict | None:
-    """Open the annotator modally over ``paths``; return ``{path: entry}`` or
-    ``None`` if cancelled."""
-    editor = BoxEditor(master, paths, existing, findings, start)
+                    start: int = 0, series: list | None = None) -> dict | None:
+    """Open the annotator modally over ``paths`` (plus a selector for the other
+    ``series``); return ``{path: entry}`` or ``None`` if cancelled."""
+    editor = BoxEditor(master, paths, existing, findings, start, series)
     if not editor.winfo_exists():            # failed to load the image
         return None
     master.wait_window(editor)

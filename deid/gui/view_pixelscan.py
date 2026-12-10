@@ -557,16 +557,38 @@ class PixelScanView(View):
 
     def _edit_redactions(self, se) -> None:
         """Open the editor over every image of the series, starting at the
-        first one with a finding."""
+        first one with a finding; the study's other series are a pick away."""
         insts = [i for i in se.instances if not i.dropped]
         if not insts:
             return
         from .boxeditor import edit_redactions
+        study = next((st for st in self._studies if se in st.series), None)
+        series, every = [], list(insts)
+        def by_number(x):
+            try:
+                return (0, float(x.series_number), "")
+            except (TypeError, ValueError):
+                return (1, 0.0, x.series_desc or "")
+        ordered = sorted(study.series if study else [se], key=by_number)
+        for k, other in enumerate(ordered):
+            ins = [i for i in other.instances if not i.dropped]
+            if not ins:
+                continue
+            if other is not se:
+                every += ins
+            n_find = sum(1 for i in ins if i.findings)
+            label = (f"{k + 1}. Series {other.series_number or '?'} "
+                     f"{other.modality} - {other.series_desc or ''}".rstrip(" -"))
+            label = (label[:48] + "…" if len(label) > 49 else label)
+            label += f"  ({len(ins)} img" + (f", {n_find} w/ finds)"
+                                             if n_find else ")")
+            series.append((label, [i.path for i in ins]))
         start = next((k for k, i in enumerate(insts) if i.findings), 0)
         result = edit_redactions(
             self, [i.path for i in insts],
-            {i.path: self._manual[i.path] for i in insts if i.path in self._manual},
-            {i.path: i.findings for i in insts}, start)
+            {i.path: self._manual[i.path] for i in every
+             if i.path in self._manual},
+            {i.path: i.findings for i in every}, start, series)
         if result is None:                       # cancelled
             return
         for path, entry in result.items():
