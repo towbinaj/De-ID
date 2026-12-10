@@ -59,7 +59,9 @@ def _date_forms(yyyymmdd: str) -> tuple[set[str], list[tuple[str, ...]]]:
         return set(), []
     y, m, d = s[:4], s[4:6], s[6:8]
     yy, mi, di = y[2:], str(int(m)), str(int(d))     # 20, 1, 1
-    tokens = {s, f"{m}{d}{y}", f"{d}{m}{y}", f"{m}{d}{yy}", f"{d}{m}{yy}"}
+    tokens = {s, f"{m}{d}{y}", f"{d}{m}{y}", f"{m}{d}{yy}", f"{d}{m}{yy}",
+              # unpadded, as overlays print them: 1/1/1900 -> 111900
+              f"{mi}{di}{y}", f"{di}{mi}{y}", f"{mi}{di}{yy}", f"{di}{mi}{yy}"}
     phrases: list[tuple[str, ...]] = []
     for a, b, c in ((m, d, y), (d, m, y), (m, d, yy), (d, m, yy),
                     (mi, di, y), (di, mi, y), (y, m, d)):
@@ -109,13 +111,48 @@ def build_phi(ds, *, name_tags=PERSON_NAME_TAGS, id_tags=ID_TAGS,
     return phi
 
 
-def match_token(token: str, phi: PhiSet) -> str | None:
-    """Classify one OCR word against ``phi``: 'name' | 'id' | 'date' | None."""
+# Characters OCR commonly confuses inside a name (digit for letter).
+_OCR_LETTER = str.maketrans("0158", "OISB")
+FUZZY_NAME_MIN = 5        # names this long may match with one OCR error
+
+
+def _within_one_edit(a: str, b: str) -> bool:
+    """True when ``a`` and ``b`` differ by at most one insert/delete/replace."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = edits = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+            continue
+        edits += 1
+        if edits > 1:
+            return False
+        if len(a) == len(b):
+            i += 1
+        j += 1
+    return edits + (len(b) - j) <= 1
+
+
+def match_token(token: str, phi: PhiSet, *, fuzzy: bool = False) -> str | None:
+    """Classify one OCR word against ``phi``: 'name' | 'id' | 'date' | None.
+
+    With ``fuzzy`` (a confident read), a name of 5+ letters also matches with
+    one OCR error (``SMlTH`` / ``SMITHSO`` for ``SMITH`` / ``SMITHSON``)."""
     a = _alnum(token)
     if not a:
         return None
     if len(a) >= MIN_NAME_TOKEN and a in phi.name_tokens:
         return "name"
+    if fuzzy and len(a) >= FUZZY_NAME_MIN - 1:
+        letters = a.translate(_OCR_LETTER)
+        if letters.isalpha() and any(
+                len(n) >= FUZZY_NAME_MIN and _within_one_edit(letters, n)
+                for n in phi.name_tokens):
+            return "name"
     if a in phi.date_tokens:
         return "date"
     for pid in phi.ids:

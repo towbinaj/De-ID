@@ -275,31 +275,47 @@ def _detect_boxes(frame: np.ndarray, min_conf: float) -> list:
     return [w["box"] for w in _ocr_words(frame, min_conf)]
 
 
-def classify_words(words: list[dict], phi) -> list[dict]:
+def classify_words(words: list[dict], phi, min_conf: float = 0.0) -> list[dict]:
     """Tag each OCR word against a :class:`phimatch.PhiSet`.
 
-    Adds ``category`` to each word: 'name' / 'id' / 'date' when it matches this
-    study's metadata, 'suspect' when it looks like PHI by pattern but isn't in
-    the metadata (a review flag, not an auto-redact), or '' otherwise. Returns
-    only the words that got a non-empty category.
+    Adds ``category`` to each word and returns only the categorised ones:
+
+    * 'name' / 'id' / 'date' - PHI (auto-redacted): the word matches this
+      study's metadata (any confidence: a header value is strong evidence; a
+      faint read must be 3+ characters), follows a PHI label ("MRN:"), or is a
+      PHI-shaped pattern (full / partial date, phone, SSN, 6+ digit number);
+    * 'suspect' - a confident name-like word not in the metadata (review).
+
+    ``min_conf`` (0-1) is the floor for everything except metadata matches.
     """
     from . import phimatch
+    floor = min_conf * 100
     cats: dict[int, str] = {}
     # Per-word metadata matches.
     for i, w in enumerate(words):
-        c = phimatch.match_token(w["text"], phi)
+        confident = w["conf"] >= floor
+        if not confident and len(_ALPHANUM_RE.sub("", w["text"])) < 3:
+            continue
+        c = phimatch.match_token(w["text"], phi, fuzzy=confident)
         if c:
             cats[i] = c
-    # Multi-word spelled dates, matched per line then mapped back to word boxes.
     by_line: dict = {}
     for i, w in enumerate(words):
         by_line.setdefault(w["line"], []).append(i)
     for idxs in by_line.values():
         idxs.sort(key=lambda j: words[j]["box"][2])     # left-to-right
+    # Multi-word spelled dates, matched per line then mapped back to word boxes.
+    for idxs in by_line.values():
         toks = [words[j]["text"] for j in idxs]
-        for (s, e) in phimatch.match_phrases(toks, phi):
-            for j in idxs[s:e]:
+        for (st, en) in phimatch.match_phrases(toks, phi):
+            for j in idxs[st:en]:
                 cats.setdefault(j, "date")
+    # PHI-shaped patterns, matched over each line's text so a phone number
+    # split into words ("(555)" "123-4567") is caught whole.
+    for idxs in by_line.values():
+        sure = [j for j in idxs if words[j]["conf"] >= floor]
+        for j, cat in _pattern_phi([words[k]["text"] for k in sure], sure):
+            cats.setdefault(j, cat)
     # Values printed right after a PHI label ("MRN: 1234567", "DOB 01/02/2020",
     # "Name: Doe") are PHI even when the header no longer holds them (e.g. an
     # already de-identified header): up to 3 following words on the line.
@@ -322,13 +338,51 @@ def classify_words(words: list[dict], phi) -> list[dict]:
                 prev = box
     # Pattern-based suspects for anything still unmatched.
     for i, w in enumerate(words):
-        if i not in cats and _is_suspect(w["text"]):
+        if i not in cats and w["conf"] >= floor and _is_suspect(w["text"]):
             cats[i] = "suspect"
     out = []
     for i, c in cats.items():
         w = dict(words[i])
         w["category"] = c
         out.append(w)
+    return out
+
+
+_ALPHANUM_RE = re.compile(r"[^A-Za-z0-9]")
+_MONTH_WORD = (r"(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)"
+               r"[A-Z]*\.?")
+# PHI-shaped text: auto-redacted like a metadata match.
+_PATTERNS = [
+    ("id", re.compile(r"(?<![\d.])\d{3}-\d{2}-\d{4}(?![\d.])")),          # SSN
+    ("id", re.compile(r"(?<![\d.])(?:\(\d{3}\)\s?|\d{3}[\s.\-])?"
+                      r"\d{3}[\s.\-]\d{4}(?![\d.])")),                    # phone
+    ("date", re.compile(r"(?<![\d.])\d{1,4}([/.\-])\d{1,2}\1\d{2,4}(?![\d.])")),
+    ("date", re.compile(r"(?<![\d./])(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])"
+                        r"(?![\d/])")),                                    # m/d
+    ("date", re.compile(r"(?<![\d./])(?:0?[1-9]|1[0-2])[/\-](?:19|20)\d{2}"
+                        r"(?![\d])")),                                     # m/yyyy
+    ("date", re.compile(_MONTH_WORD + r"\s+\d{1,2}(?:ST|ND|RD|TH)?\b"
+                        r"|\b\d{1,2}\s+" + _MONTH_WORD + r"(?:\s+\d{2,4})?",
+                        re.IGNORECASE)),                                    # Jan 1
+    ("id", re.compile(r"(?<![\d.])\d{6,}(?![\d.])")),                       # long no.
+]
+
+
+def _pattern_phi(texts: list[str], idxs: list[int]) -> list[tuple[int, str]]:
+    """(word index, category) for words covered by a PHI-shaped pattern in the
+    line formed by ``texts`` (one space between words)."""
+    line, spans, pos = [], [], 0
+    for t in texts:
+        spans.append((pos, pos + len(t)))
+        line.append(t)
+        pos += len(t) + 1
+    text = " ".join(line)
+    out: list[tuple[int, str]] = []
+    for cat, rx in _PATTERNS:
+        for m in rx.finditer(text):
+            for (a, b), j in zip(spans, idxs):
+                if a < m.end() and b > m.start():
+                    out.append((j, cat))
     return out
 
 
@@ -382,7 +436,8 @@ _COMMON_LABELS = {
 # Labels that introduce a PHI value on burned-in overlays / face sheets.
 # (Not "MR" / "PT" / "PATIENT": modality text and "Patient Position" overlays.)
 _PHI_LABELS = {"MRN", "DOB", "BIRTH", "BORN", "NAME", "PATID", "PATIENTID",
-               "ID", "ACC", "ACCESSION", "SSN"}
+               "ID", "ACC", "ACCESSION", "SSN", "TEL", "PHONE", "MOBILE",
+               "CELL", "FAX"}
 _ALNUM = re.compile(r"[A-Za-z0-9]")
 
 
@@ -393,7 +448,8 @@ def _label_key(text: str) -> str:
 
 # Full dates (01/02/2020, 2020-01-02, 1.2.2020) or a slashed day/month (03/04);
 # a bare decimal ("1.2", "0.45") is a measurement, not a date.
-_DATE_RE = re.compile(r"^(\d{1,4}([/.\-])\d{1,2}\2\d{1,4}|\d{1,2}/\d{1,2})$")
+_DATE_RE = re.compile(r"^(\d{1,4}([/.\-])\d{1,2}\2\d{1,4}"
+                      r"|(0?[1-9]|1[0-2])/(0?[1-9]|[12]\d|3[01]))$")
 _NAME_RE = re.compile(r"^[A-Z][a-z]{2,}$")      # a single Capitalised word
 _ALPHA_RE = re.compile(r"[^A-Za-z']")
 
@@ -444,6 +500,7 @@ _OVERLAY_FRACTION = 0.05  # share of the word box that must be that bright
 
 
 _NAME_SUSPECT_MIN_CONF = 60
+_MATCH_FLOOR = 0.15       # OCR floor for words compared with the header
 
 
 def _strong_pattern(text: str) -> bool:
@@ -577,8 +634,11 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
     rep, single = _representative_frame(arr)
     cross = str(getattr(ds, "Modality", "")).upper() in CROSS_SECTIONAL
     try:
+        # Read down to a low floor so a faint name can still match the header;
+        # classify_words applies min_confidence to everything else.
         hits = classify_words(
-            _ocr_words(rep, min_confidence, faint=not cross), phi)
+            _ocr_words(rep, min(min_confidence, _MATCH_FLOOR),
+                       faint=not cross), phi, min_confidence)
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR scan failed: %s", exc)
         return [], 0
