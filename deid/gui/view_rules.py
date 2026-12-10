@@ -118,7 +118,7 @@ class _DropRuleRow:
 
 # Date-mode dropdown labels -> engine mode.
 _DATE_LABELS = {
-    "Remove (blank all dates)": "remove",
+    "Replace with dummy date (00010101)": "remove",
     "Keep real dates": "keep",
     "Fixed date of birth for all patients": "baseline",
     "Day 0 = each patient's first study": "first_study",
@@ -137,7 +137,9 @@ _DAY0_PRESETS = {"01/01/2000": "20000101", "01/01/1900": "19000101"}
 _JITTER_PRESETS = {"± 30 days": 30, "± 90 days": 90, "± 365 days": 365}
 
 _DATE_HINTS = {
-    "remove": "Dates are blanked by the profile.",
+    "remove": ("Every date becomes the placeholder 00010101 (01/01/0001) and "
+               "every time 00:00:00. Valid DICOM, but ages and intervals "
+               "are lost."),
     "keep": "Real dates are kept (study / series / acquisition / content).",
     "baseline": "Every patient's date of birth becomes this date; all of their "
                 "other dates move by the same amount, so age and the time "
@@ -259,7 +261,7 @@ class RulesView(View):
             command=lambda _v: self._date_params_refresh())
         place(self.date_menu, "Dates")
         # Per-mode parameter widgets share one grid row and are grid_remove()d
-        # when inactive, so the row collapses (no dead space) for Remove/Keep.
+        # when inactive, so the row collapses (no dead space) for Dummy/Keep.
         self._date_param_row = r
 
         def preset_row(label, presets):

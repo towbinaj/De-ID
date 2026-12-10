@@ -57,7 +57,9 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   studies keep their real gap, remembered per patient across runs when
   pseudonyms are on), a **random shift per patient** (±30 / 90 / 365 days or
   custom, optionally in whole weeks to keep the weekday), **reduce precision**
-  (year / month), keep, or remove. Shifting covers **every** date and
+  (year / month), keep, or **replace with a dummy date** (every date becomes
+  `00010101` and every time 00:00:00 — valid DICOM, but ages and intervals are
+  lost). Shifting covers **every** date and
   date-time element, including ones nested in sequences. Independently, ages
   **over 89 are capped at 90** (HIPAA Safe Harbor; on by default), Patient Age
   is recalculated, and times of day can be set to 00:00:00. Existing projects
