@@ -148,11 +148,13 @@ def _highpass(img):
 
 
 def _tsv_words(exe, img, min_conf: float, scale: float,
-               origin: tuple[int, int] = (0, 0)) -> list[dict]:
+               origin: tuple[int, int] = (0, 0), tag: str = "") -> list[dict]:
     """Run Tesseract on one prepared image and parse its TSV to word dicts,
     mapping boxes back to the original (pre-upscale) coordinates. ``origin``
     is the tile's (x, y) offset in the original frame, added after the
-    scale-back so tiled detections land in frame coordinates."""
+    scale-back so tiled detections land in frame coordinates. ``tag`` names the
+    pass; with the origin it keeps one pass's line numbers from mixing with
+    another's when their words are merged."""
     ox, oy = origin
     with tempfile.TemporaryDirectory() as td:
         png = os.path.join(td, "frame.png")
@@ -180,8 +182,8 @@ def _tsv_words(exe, img, min_conf: float, scale: float,
             out.append({
                 "text": text, "conf": conf,
                 "box": (y0 + oy, y1 + oy, x0 + ox, x1 + ox),
-                "line": (row.get("block_num"), row.get("par_num"),
-                         row.get("line_num"))})
+                "line": (tag, ox, oy, row.get("block_num"),
+                         row.get("par_num"), row.get("line_num"))})
         except (ValueError, KeyError, TypeError):
             continue
     return out
@@ -231,10 +233,10 @@ def _ocr_words(frame: np.ndarray, min_conf: float,
     # Whole-frame passes: plain + local-contrast high-pass. ``faint=False``
     # (cross-sectional images, whose burned-in text is a crisp overlay) skips
     # the high-pass and tiled passes: they only add texture misread as words.
-    merge(_tsv_words(exe, prep(base), min_conf, scale))
+    merge(_tsv_words(exe, prep(base), min_conf, scale, tag="plain"))
     if not faint:
         return words
-    merge(_tsv_words(exe, prep(_highpass(base)), hp_floor, scale))
+    merge(_tsv_words(exe, prep(_highpass(base)), hp_floor, scale, tag="hp"))
 
     # Large document pages (face sheets / scanned forms) upscale too little as a
     # whole frame for faint field text to read; an extra tiled high-pass pass
@@ -266,7 +268,8 @@ def _tiled_highpass_words(exe, base, floor: float) -> list[dict]:
             if s > 1.0:
                 hp = hp.resize((round(hp.width * s), round(hp.height * s)),
                                Image.LANCZOS)
-            out.extend(_tsv_words(exe, hp, floor, s, origin=(tx, ty)))
+            out.extend(_tsv_words(exe, hp, floor, s, origin=(tx, ty),
+                                  tag="tile"))
     return out
 
 
@@ -329,7 +332,10 @@ def classify_words(words: list[dict], phi, min_conf: float = 0.0) -> list[dict]:
             for m in idxs[k + 1:k + 4]:
                 t, box = words[m]["text"], words[m]["box"]
                 height = max(1, prev[1] - prev[0])
-                if (_label_key(t) in _PHI_LABELS or box[2] - prev[3] > 3 * height
+                key = _label_key(t)
+                if (key in _PHI_LABELS or key in _FIELD_JOINED
+                        or _ALPHA_RE.sub("", t).upper() in _COMMON_LABELS
+                        or box[2] - prev[3] > 3 * height
                         or (words[m]["conf"] < _NAME_SUSPECT_MIN_CONF
                             and not _strong_pattern(t))):
                     break
@@ -641,7 +647,10 @@ _FIELD_LABELS: dict[tuple, str] = {
     ("DATE", "OF", "BIRTH"): "date", ("BIRTH", "DATE"): "date",
     ("DOB",): "date", ("BIRTHDATE",): "date",
 }
-_FIELD_MAX_PHRASE = max(len(k) for k in _FIELD_LABELS)
+# Matched with spaces ignored: OCR often runs a label together
+# ("Last/FamilyName", "FirstName") or splits it.
+_FIELD_JOINED = {"".join(k): c for k, c in _FIELD_LABELS.items()}
+_FIELD_MAX_WORDS = 4
 _FIELD_TOL = 10           # gray levels: "same shade" as the field / background
 
 
@@ -651,7 +660,9 @@ def _gray_f(frame) -> np.ndarray:
 
 
 def _field_labels(words: list[dict]) -> list[tuple[str, str, tuple]]:
-    """``(label text, category, union box)`` for each PHI field label read."""
+    """``(label text, category, box)`` for each PHI field label read. The box
+    spans the label's words left to right, with the height of its tightest
+    word (a high-pass read can come back with a box several lines tall)."""
     by_line: dict = {}
     for w in words:
         by_line.setdefault(w["line"], []).append(w)
@@ -663,28 +674,44 @@ def _field_labels(words: list[dict]) -> list[tuple[str, str, tuple]]:
         i = 0
         while i < len(keyed):
             hit = None
-            for n in range(min(_FIELD_MAX_PHRASE, len(keyed) - i), 0, -1):
-                phrase = tuple(k for _w, k in keyed[i:i + n])
-                if phrase in _FIELD_LABELS:
-                    hit = (n, _FIELD_LABELS[phrase])
+            for n in range(min(_FIELD_MAX_WORDS, len(keyed) - i), 0, -1):
+                part = [w for w, _k in keyed[i:i + n]]
+                if not _one_run(part):
+                    continue
+                cat = _FIELD_JOINED.get("".join(k for _w, k in keyed[i:i + n]))
+                if cat:
+                    hit = (n, cat, part)
                     break
             if not hit:
                 i += 1
                 continue
-            n, cat = hit
-            part = [w for w, _k in keyed[i:i + n]]
+            n, cat, part = hit
             # A trailing ":" / "#" right after the label belongs to it.
             last = part[-1]
             for w in ws:
                 if (w["box"][2] >= last["box"][3] - 1 and not _label_key(w["text"])
                         and w["box"][2] - last["box"][3] <= 6):
-                    part.append(w)
+                    part = part + [w]
                     last = w
-            box = (min(w["box"][0] for w in part), max(w["box"][1] for w in part),
+            tight = min(part, key=lambda w: w["box"][1] - w["box"][0])
+            box = (tight["box"][0], tight["box"][1],
                    min(w["box"][2] for w in part), max(w["box"][3] for w in part))
             out.append((" ".join(w["text"] for w in part), cat, box))
             i += n
     return out
+
+
+def _one_run(part: list[dict]) -> bool:
+    """Words that sit on one row, each close after the previous."""
+    for a, b in zip(part, part[1:]):
+        ha = a["box"][1] - a["box"][0] + 1
+        hb = b["box"][1] - b["box"][0] + 1
+        overlap = min(a["box"][1], b["box"][1]) - max(a["box"][0], b["box"][0])
+        if overlap < 0.4 * min(ha, hb):
+            return False
+        if b["box"][2] - a["box"][3] > 2 * min(ha, hb):
+            return False
+    return True
 
 
 def _runs_end(diff_ok: np.ndarray, start: int, max_bad: int) -> int:
@@ -701,15 +728,38 @@ def _runs_end(diff_ok: np.ndarray, start: int, max_bad: int) -> int:
     return last
 
 
+def _dominant(values: np.ndarray):
+    """The most common shade among ``values`` (8-level bins, then the median
+    of the values near it), or None if there are none."""
+    if values.size == 0:
+        return None
+    bins = np.round(values / 8).astype(int)
+    mode = np.bincount(bins - bins.min()).argmax() + bins.min()
+    near = values[np.abs(values - mode * 8) <= _FIELD_TOL]
+    return float(np.median(near)) if near.size else float(mode * 8)
+
+
+def _last_run_end(same: np.ndarray, start: int, end: int, k: int):
+    """End of the last run of ``k``+ consecutive True values in
+    ``same[start:end + 1]`` (antialiased text beside a field is never a run)."""
+    last, run = None, 0
+    for x in range(start, end + 1):
+        run = run + 1 if same[x] else 0
+        if run >= k:
+            last = x
+    return last
+
+
 def _field_right_of(g: np.ndarray, box: tuple):
     """The input box right of a label at ``box`` → (y0, y1, x0, x1) or None.
 
     Reads a row profile through the label's middle (median over half the text
     height, so strokes of a value don't break it), skips the background gap,
-    and takes the first run of a clearly different shade as the field; its
-    vertical extent comes from row medians across that run. Adjacent boxes of
-    the same shade a short gap apart (a DOB split into "MM / DD / YYYY") are
-    included.
+    and takes the span up to where the background returns; the field shade is
+    the span's dominant shade and the field ends at its last run of it (so
+    text right after it, e.g. "Patient Age", is left alone). Rows count while
+    30%+ of them are that shade. Same-shade boxes a short gap apart (a DOB
+    split into "MM / DD / YYYY") are one field.
     """
     hgt, wid = g.shape
     y0, y1, _x0, x1 = box
@@ -730,24 +780,41 @@ def _field_right_of(g: np.ndarray, box: tuple):
             break
     if fx0 is None:
         return None
-    fc = float(np.median(prof[fx0:fx0 + k]))
-    if abs(fc - bg) <= _FIELD_TOL:
+    # The field ends where the panel background comes back for a stretch -
+    # not where its own shade first changes, so a value's dense or dark
+    # letters inside it never cut it short.
+    not_bg = np.abs(prof - bg) > _FIELD_TOL
+    end = min(_runs_end(not_bg, fx0, max(6, h // 2)), fx0 + int(0.7 * wid))
+    fc = _dominant(prof[fx0:end + 1][not_bg[fx0:end + 1]])
+    if fc is None or abs(fc - bg) <= _FIELD_TOL:
         return None
     same = np.abs(prof - fc) <= _FIELD_TOL
-    fx1 = _runs_end(same, fx0, max(6, h))
-    # Chain same-shade boxes split by a short separator ("/").
+    fx1 = _last_run_end(same, fx0, end, k)
+    if fx1 is None:
+        return None
+    # Chain same-shade boxes split by a wider separator ("  /  ").
     while True:
         nxt = next((x for x in range(fx1 + 1, min(wid - k, fx1 + 2 + int(1.5 * h)))
                     if np.all(same[x:x + k])), None)
         if nxt is None:
             break
-        fx1 = _runs_end(same, nxt, max(6, h))
+        end = _runs_end(not_bg, nxt, max(6, h // 2))
+        fx1 = _last_run_end(same, nxt, end, k) or fx1
+        if fx1 < nxt:
+            break
     if fx1 - fx0 + 1 < 2 * h or fx1 - fx0 + 1 > 0.7 * wid:
         return None
-    rows = np.median(g[:, fx0:fx1 + 1], axis=1)
-    row_ok = np.abs(rows - fc) <= _FIELD_TOL
+    # A row belongs to the field while a fair share of it is the field shade
+    # (a value's letters cover the rest); the gap between stacked fields is
+    # background all the way across.
+    near = np.abs(g[:, fx0:fx1 + 1] - fc) <= _FIELD_TOL
+    row_ok = near.mean(axis=1) >= 0.3
     if not row_ok[yc]:
-        return None
+        cand = [y for y in range(max(0, yc - h // 2), min(hgt, yc + h // 2 + 1))
+                if row_ok[y]]
+        if not cand:
+            return None
+        yc = min(cand, key=lambda y: abs(y - yc))
     fy0 = fy1 = yc
     while fy0 > 0 and row_ok[fy0 - 1] and yc - fy0 < 12 * h:
         fy0 -= 1
@@ -755,7 +822,9 @@ def _field_right_of(g: np.ndarray, box: tuple):
         fy1 += 1
     if fy1 - fy0 + 1 < 0.6 * h:
         return None
-    return (fy0, fy1, fx0, fx1)
+    p = 2                                    # cover the border / highlight
+    return (max(0, fy0 - p), min(hgt - 1, fy1 + p), max(0, fx0 - p),
+            min(wid - 1, fx1 + p))
 
 
 def field_hits(frame, words: list[dict]) -> list[dict]:

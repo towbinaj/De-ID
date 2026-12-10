@@ -367,7 +367,7 @@ def test_field_right_of_a_phi_label_is_found_whole():
     name = hits["[Last Family Name field]"]
     assert name["category"] == "name"
     y0, y1, x0, x1 = name["box"]
-    assert abs(x0 - 200) <= 1 and abs(x1 - 500) <= 1 and y0 <= 21 and y1 >= 49
+    assert 196 <= x0 <= 200 and 500 <= x1 <= 504 and y0 <= 20 and y1 >= 50
     dob = hits["[Date of Birth field]"]["box"]
     assert dob[2] <= 201 and dob[3] >= 358            # all three DOB boxes
 
@@ -394,3 +394,30 @@ def test_face_sheet_fields_blanked_when_values_unreadable():
     out = ds.pixel_array
     assert out[70:90, 210:350].max() == 0             # Patient ID box blanked
     assert out[155:175, 210:390].max() > 0            # Study Description kept
+
+
+def test_field_labels_read_run_together_or_with_a_tall_box():
+    words = _label_words([
+        ("Last/FamilyName", (27, 40, 40, 190), ("p", 0, 0, "2", "1", "1")),
+        ("FirstName", (72, 85, 100, 190), ("p", 0, 0, "6", "1", "1")),
+        # a high-pass read of "Patient" boxed three lines tall
+        ("Patient", (60, 140, 110, 160), ("h", 0, 0, "9", "1", "1")),
+        ("ID", (110, 123, 166, 190), ("h", 0, 0, "9", "1", "1"))])
+    labels = {t: (c, box) for t, c, box in ocr._field_labels(words)}
+    assert labels["Last/FamilyName"][0] == "name"
+    assert labels["FirstName"][0] == "name"
+    cat, box = labels["Patient ID"]
+    assert cat == "id" and box[:2] == (110, 123)       # the tight word's rows
+
+
+def test_field_stops_before_text_that_follows_it():
+    arr = _face_sheet()
+    from PIL import Image, ImageDraw
+    im = Image.fromarray(arr)
+    ImageDraw.Draw(im).text((366, 117), "Patient Age: 0w4d", fill=(225, 225, 225))
+    arr = np.array(im)
+    words = _label_words([("Date", (117, 130, 90, 125), "c"),
+                          ("of", (117, 130, 129, 142), "c"),
+                          ("Birth", (117, 130, 146, 190), "c")])
+    (hit,) = ocr.field_hits(arr, words)
+    assert hit["box"][3] <= 362                        # ends at the last box
