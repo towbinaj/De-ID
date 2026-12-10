@@ -92,7 +92,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   documents, and decimals ("1.2") and common on-screen labels ("Gain",
   "Healthcare") are not flagged. **Redact PHI** blacks out matched PHI that is
   not yet redacted, suspects you marked PHI, and boxes you drew, into corrected
-  copies; **All OK** clears a series' suspects in one click. On **CT / MR / PET / NM** a suspect must sit on overlay-bright
+  copies; **All OK** clears a series' suspects in one click. On electronic
+  **face sheets** (patient / worklist screens), when a PHI field label is read
+  ("Last / Family Name", "Patient ID", "Date of Birth", "Accession #",
+  "Referring Physician", "Comments", …) the **input box beside it** — a solid
+  block of a different shade — is blanked whole, so a value too faint for OCR is
+  still removed (a split MM / DD / YYYY date counts as one field). On **CT / MR / PET / NM** a suspect must sit on overlay-bright
   pixels (scanner annotations are drawn at full brightness), so anatomy texture
   that OCR misreads as short words is not flagged, and the faint-text passes
   (meant for face sheets) are skipped there. Files are scanned in parallel. In

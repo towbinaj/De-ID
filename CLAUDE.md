@@ -41,7 +41,9 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   review** status, can redact matches into corrected copies, and flags pattern
   "suspects"; header matches (any confidence ≥ 15%, unpadded dates, 1-edit
   fuzzy names), label values (MRN:/DOB:) and PHI-shaped patterns (dates,
-  phone, SSN, 6+ digits; `ocr._PATTERNS`) are PHI and auto-redactable;
+  phone, SSN, 6+ digits; `ocr._PATTERNS`) are PHI and auto-redactable, and on
+  non-cross-sectional images the input box right of a PHI field label is blanked
+  whole (`ocr.field_hits`, labels in `ocr._FIELD_LABELS`);
   suspects (on CT/MR/PT/NM only where the word box is overlay-bright,
   `ocr.overlay_like`; files scanned in parallel, one thread per Tesseract); its overview + findings reports list burned-in text (PHI) → local
   `pixelscan/` folder only, never logged.

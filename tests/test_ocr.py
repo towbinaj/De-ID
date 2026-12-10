@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from deid.engine import ocr
@@ -98,7 +99,8 @@ def test_unavailable_is_noop(monkeypatch):
 
 def test_redacts_detected_region(monkeypatch):
     monkeypatch.setattr(ocr, "available", lambda: True)
-    monkeypatch.setattr(ocr, "_detect_boxes", lambda frame, conf: [(0, 3, 0, 3)])
+    monkeypatch.setattr(ocr, "_ocr_words", lambda frame, conf: [
+        {"text": "X", "conf": 99.0, "box": (0, 3, 0, 3), "line": ("1", "1", "1")}])
     ds = _gray8(16, fill=255)
     n = ocr.redact_burned_in_text(ds, min_confidence=0.1)
     assert n == 1
@@ -313,3 +315,82 @@ def test_low_confidence_name_suspects_dropped_outside_documents(monkeypatch):
     hits, _ = ocr.scan_and_redact(ds, min_confidence=0.4)
     texts = {h["text"] for h in hits}
     assert "SMITH" in texts and "01/02/2020" in texts and "Sat" not in texts
+
+
+# --- label-anchored field blanking (face sheets) -----------------------------
+def _face_sheet(value_contrast=4):
+    """Dark panel, light labels, gray input boxes holding barely-visible values."""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        fnt = ImageFont.truetype("DejaVuSans-Bold.ttf", 15)
+    except OSError:
+        try:
+            fnt = ImageFont.truetype("arialbd.ttf", 15)
+        except OSError:
+            fnt = ImageFont.load_default(size=15)
+    im = Image.new("RGB", (700, 260), (43, 43, 43))
+    d = ImageDraw.Draw(im)
+    fld = (140, 140, 140)
+    val = tuple(c - value_contrast for c in fld)
+    rows = [("Last / Family Name", 300, "DOE"), ("Patient ID", 160, "Z998877"),
+            ("Date of Birth", None, None), ("Study Description", 200, "ECHO")]
+    for k, (label, w, value) in enumerate(rows):
+        y = 20 + 45 * k
+        tw = d.textlength(label, font=fnt)
+        d.text((190 - tw, y + 7), label, font=fnt, fill=(225, 225, 225))
+        if w is None:                                   # MM / DD / YYYY
+            for x in (200, 257, 314):
+                d.rectangle([x, y, x + 45, y + 30], fill=fld)
+                d.text((x + 5, y + 6), "07", font=fnt, fill=val)
+            continue
+        d.rectangle([200, y, 200 + w, y + 30], fill=fld)
+        d.text((206, y + 6), value, font=fnt, fill=val)
+    return np.array(im)
+
+
+def _label_words(frame_words):
+    return [{"text": t, "conf": 95.0, "box": box, "line": line}
+            for t, box, line in frame_words]
+
+
+def test_field_right_of_a_phi_label_is_found_whole():
+    arr = _face_sheet()
+    words = _label_words([
+        ("Last", (27, 40, 60, 100), "a"), ("/", (27, 40, 104, 110), "a"),
+        ("Family", (27, 40, 114, 160), "a"), ("Name", (27, 40, 165, 190), "a"),
+        ("Date", (117, 130, 90, 125), "c"), ("of", (117, 130, 129, 142), "c"),
+        ("Birth", (117, 130, 146, 190), "c"),
+        ("Study", (162, 175, 60, 100), "d"),
+        ("Description", (162, 175, 104, 190), "d")])
+    hits = {h["text"]: h for h in ocr.field_hits(arr, words)}
+    assert set(hits) == {"[Last Family Name field]", "[Date of Birth field]"}
+    name = hits["[Last Family Name field]"]
+    assert name["category"] == "name"
+    y0, y1, x0, x1 = name["box"]
+    assert abs(x0 - 200) <= 1 and abs(x1 - 500) <= 1 and y0 <= 21 and y1 >= 49
+    dob = hits["[Date of Birth field]"]["box"]
+    assert dob[2] <= 201 and dob[3] >= 358            # all three DOB boxes
+
+
+def test_label_without_a_field_yields_nothing():
+    arr = np.full((60, 400, 3), 43, np.uint8)         # value text, no box
+    words = _label_words([("MRN:", (20, 33, 10, 50), "a")])
+    assert ocr.field_hits(arr, words) == []
+
+
+@pytest.mark.skipif(not ocr.available(), reason="no tesseract engine")
+def test_face_sheet_fields_blanked_when_values_unreadable():
+    from conftest import make_ct
+    arr = _face_sheet(value_contrast=2)
+    ds = make_ct(Modality="US", PatientName="ZEBULON^QUIXOTE", PatientID="X1")
+    ds.Rows, ds.Columns = arr.shape[:2]
+    ds.SamplesPerPixel, ds.PhotometricInterpretation = 3, "RGB"
+    ds.BitsAllocated = ds.BitsStored = 8
+    ds.HighBit, ds.PixelRepresentation, ds.PlanarConfiguration = 7, 0, 0
+    ds.PixelData = arr.tobytes()
+    hits, _n = ocr.scan_and_redact(ds, redact=True)
+    fields = {h["text"] for h in hits if h.get("field")}
+    assert "[Patient ID field]" in fields
+    out = ds.pixel_array
+    assert out[70:90, 210:350].max() == 0             # Patient ID box blanked
+    assert out[155:175, 210:390].max() > 0            # Study Description kept
