@@ -348,13 +348,13 @@ def test_index_ignores_log_and_workdir(tmp_path):
 # --------------------------------------------------------------------------
 def _count_header_reads(monkeypatch):
     calls = []
-    real = reclean._read_study_uid
+    real = reclean._read_header
 
     def spy(path):
         calls.append(path)
         return real(path)
 
-    monkeypatch.setattr(reclean, "_read_study_uid", spy)
+    monkeypatch.setattr(reclean, "_read_header", spy)
     return calls
 
 
@@ -515,3 +515,34 @@ def test_resumes_append_to_one_crosswalk(tmp_path):
     assert first.crosswalk_path == second.crosswalk_path
     with open(second.crosswalk_path, encoding="utf-8") as fh:
         assert len(list(csv.reader(fh))) == 3   # header + 2 studies
+
+
+def test_reclean_day_zero_uses_each_patients_earliest_study(tmp_path):
+    data = tmp_path / "data"
+    (data / "a").mkdir(parents=True)
+    (data / "b").mkdir(parents=True)
+    # Folder order puts the LATER study first.
+    save(make_ct(PatientID="P1", StudyInstanceUID=generate_uid(),
+                 StudyDate="20200301"), data / "a" / "x")
+    save(make_ct(PatientID="P1", StudyInstanceUID=generate_uid(),
+                 StudyDate="20200101"), data / "b" / "y")
+    res = _run(data, _proj(date_mode="first_study"))
+    assert res.studies_done == 2
+    assert str(dcmread(str(data / "b" / "y")).StudyDate) == "20000101"
+    assert str(dcmread(str(data / "a" / "x")).StudyDate) == "20000301"
+
+
+def test_log_records_a_settings_fingerprint(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 1, False), ("b", "B", 1, False)])
+    ctl, ev = _stop_after_studies(1)
+    proj = _proj(date_mode="baseline")
+    _run(data, proj, control=ctl, on_event=ev)
+    st = reclean.read_log(data)
+    assert st.profile == reclean.profile_fingerprint(proj.to_receiver_config())
+    changed = _proj(date_mode="jitter")
+    assert st.profile != reclean.profile_fingerprint(
+        changed.to_receiver_config())
+    # Pixel settings don't matter to Re-clean (tags only).
+    pix = _proj(date_mode="baseline", ocr_enabled=True)
+    assert st.profile == reclean.profile_fingerprint(pix.to_receiver_config())

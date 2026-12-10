@@ -120,11 +120,62 @@ class _DropRuleRow:
 _DATE_LABELS = {
     "Remove (blank all dates)": "remove",
     "Keep real dates": "keep",
-    "Shift to baseline (keep age)": "baseline",
-    "Jitter ± days (per patient)": "jitter",
-    "Round (reduce precision)": "round",
+    "Fixed date of birth for all patients": "baseline",
+    "Day 0 = each patient's first study": "first_study",
+    "Random shift per patient (jitter)": "jitter",
+    "Reduce precision (round)": "round",
 }
 _DATE_LABEL_FOR = {mode: label for label, mode in _DATE_LABELS.items()}
+
+_CUSTOM = "Custom…"
+_DOB_PRESETS = {"01/01/1900 (recommended)": "19000101",
+                "01/01/2000": "20000101"}
+_DAY0_PRESETS = {"01/01/2000": "20000101", "01/01/1900": "19000101"}
+_JITTER_PRESETS = {"± 30 days": 30, "± 90 days": 90, "± 365 days": 365}
+
+_DATE_HINTS = {
+    "remove": "Dates are blanked by the profile.",
+    "keep": "Real dates are kept (study / series / acquisition / content).",
+    "baseline": "Every patient's date of birth becomes this date; all of their "
+                "other dates move by the same amount, so age and the time "
+                "between studies stay exact.",
+    "first_study": "Each patient's first study lands on day 0; later studies "
+                   "keep their real gap from it, and date of birth moves with "
+                   "them (age stays exact).",
+    "jitter": "Each patient's dates all move by the same random amount "
+              "(stable across runs); age and intervals stay exact.",
+    "round": "Dates are cut back to the first of the year or month.",
+}
+
+
+def _us(yyyymmdd: str) -> str:
+    s = str(yyyymmdd or "")
+    return f"{s[4:6]}/{s[6:8]}/{s[:4]}" if len(s) == 8 and s.isdigit() else s
+
+
+def parse_user_date(text: str) -> str | None:
+    """MM/DD/YYYY (or YYYYMMDD / YYYY-MM-DD) -> 'YYYYMMDD', or None."""
+    from datetime import date
+    t = (text or "").strip()
+    try:
+        if "/" in t:
+            m, d, y = (int(x) for x in t.split("/"))
+        elif "-" in t:
+            y, m, d = (int(x) for x in t.split("-"))
+        elif len(t) == 8 and t.isdigit():
+            y, m, d = int(t[:4]), int(t[4:6]), int(t[6:8])
+        else:
+            return None
+        return date(y, m, d).strftime("%Y%m%d")
+    except ValueError:
+        return None
+
+
+def _preset_label(presets: dict, value) -> str:
+    for label, v in presets.items():
+        if v == value:
+            return label
+    return _CUSTOM
 
 
 class RulesView(View):
@@ -205,36 +256,62 @@ class RulesView(View):
         # Per-mode parameter widgets share one grid row and are grid_remove()d
         # when inactive, so the row collapses (no dead space) for Remove/Keep.
         self._date_param_row = r
-        self._date_baseline_wrap = ctk.CTkFrame(f, fg_color="transparent")
-        ctk.CTkLabel(self._date_baseline_wrap,
-                     text="Baseline date (YYYYMMDD)").pack(side="left", padx=(0, 6))
-        self.date_baseline = ctk.CTkEntry(self._date_baseline_wrap, width=120)
-        self.date_baseline.pack(side="left")
-        self._date_jitter_wrap = ctk.CTkFrame(f, fg_color="transparent")
-        ctk.CTkLabel(self._date_jitter_wrap,
-                     text="Shift within ± days").pack(side="left", padx=(0, 6))
-        self.date_jitter = ctk.CTkEntry(self._date_jitter_wrap, width=80)
-        self.date_jitter.pack(side="left")
+
+        def preset_row(label, presets):
+            wrap = ctk.CTkFrame(f, fg_color="transparent")
+            ctk.CTkLabel(wrap, text=label).pack(side="left", padx=(0, 6))
+            menu = ctk.CTkOptionMenu(wrap, width=210,
+                                     values=list(presets) + [_CUSTOM],
+                                     command=lambda _v: self._date_params_refresh())
+            menu.pack(side="left")
+            entry = ctk.CTkEntry(wrap, width=120)
+            return wrap, menu, entry
+
+        (self._date_baseline_wrap, self.dob_menu,
+         self.dob_custom) = preset_row("Date of birth", _DOB_PRESETS)
+        self.dob_custom.configure(placeholder_text="MM/DD/YYYY")
+        (self._date_day0_wrap, self.day0_menu,
+         self.day0_custom) = preset_row("Day 0 date", _DAY0_PRESETS)
+        self.day0_custom.configure(placeholder_text="MM/DD/YYYY")
+        (self._date_jitter_wrap, self.jitter_menu,
+         self.jitter_custom) = preset_row("Shift within", _JITTER_PRESETS)
+        self.jitter_custom.configure(placeholder_text="days")
+        self.jitter_weeks = ctk.CTkCheckBox(
+            self._date_jitter_wrap, text="Keep weekday",
+            command=self._date_params_refresh)
+        self.jitter_weeks.pack(side="left", padx=(PAD, 0))
         self._date_round_wrap = ctk.CTkFrame(f, fg_color="transparent")
         ctk.CTkLabel(self._date_round_wrap, text="Round to").pack(side="left",
                                                                  padx=(0, 6))
         self.date_round = ctk.CTkOptionMenu(self._date_round_wrap, width=100,
                                             values=["year", "month"])
         self.date_round.pack(side="left")
-        for _w in (self._date_baseline_wrap, self._date_jitter_wrap,
-                   self._date_round_wrap):
+        for _w in (self._date_baseline_wrap, self._date_day0_wrap,
+                   self._date_jitter_wrap, self._date_round_wrap):
             _w.grid(row=self._date_param_row, column=1, sticky="w", padx=PAD,
                     pady=3)
             _w.grid_remove()
         r += 1
-        ctk.CTkLabel(
-            f, text="Baseline keeps age (DOB→anchor). Jitter shifts all of a "
-            "patient's dates by the same random ±days (intervals + age kept, "
-            "real dates hidden). Round coarsens to year or month.",
-            anchor="w", justify="left", text_color=MUTED,
-            font=ctk.CTkFont(size=11)).grid(row=r, column=0, columnspan=2,
-                                            sticky="w", padx=PAD)
+        self.date_hint = ctk.CTkLabel(
+            f, text="", anchor="w", justify="left", text_color=MUTED,
+            wraplength=640, font=ctk.CTkFont(size=11))
+        self.date_hint.grid(row=r, column=0, columnspan=2, sticky="w",
+                            padx=PAD)
         r += 1
+        self.date_warn = ctk.CTkLabel(
+            f, text="", anchor="w", justify="left", text_color="#d9a441",
+            wraplength=640, font=ctk.CTkFont(size=11))
+        self.date_warn.grid(row=r, column=0, columnspan=2, sticky="w",
+                            padx=PAD)
+        r += 1
+        datebar = ctk.CTkFrame(f, fg_color="transparent")
+        self.age_cap = ctk.CTkCheckBox(
+            datebar, text="Cap ages over 89 at 90 (HIPAA Safe Harbor)")
+        self.age_cap.pack(side="left")
+        self.zero_times = ctk.CTkCheckBox(
+            datebar, text="Set times of day to 00:00:00")
+        self.zero_times.pack(side="left", padx=PAD)
+        place(datebar, span_full=True)
 
         self.rm_private = ctk.CTkCheckBox(f, text="Remove private tags")
         place(self.rm_private, span_full=True)
@@ -329,6 +406,7 @@ class RulesView(View):
         self.pseudo_enable = ctk.CTkCheckBox(
             pbar, text="Assign stable pseudonyms to identifier tags")
         self.pseudo_enable.pack(side="left")
+        self.pseudo_enable.configure(command=self._date_params_refresh)
         ctk.CTkLabel(pbar, text="mode").pack(side="left", padx=(PAD, 4))
         self.pseudo_mode = ctk.CTkOptionMenu(
             pbar, width=120, values=["sequential", "hash", "custom"])
@@ -444,9 +522,19 @@ class RulesView(View):
         self._set_check(self.basic, p.basic_profile)
         self.date_menu.set(_DATE_LABEL_FOR.get(p.effective_date_mode(),
                                                _DATE_LABEL_FOR["remove"]))
-        self._set_entry(self.date_baseline, p.date_baseline or "19000101")
-        self._set_entry(self.date_jitter, p.date_jitter_days)
+        dob = p.date_baseline or "19000101"
+        self.dob_menu.set(_preset_label(_DOB_PRESETS, dob))
+        self._set_entry(self.dob_custom, _us(dob))
+        day0 = p.date_first_study or "20000101"
+        self.day0_menu.set(_preset_label(_DAY0_PRESETS, day0))
+        self._set_entry(self.day0_custom, _us(day0))
+        days = int(p.date_jitter_days or 30)
+        self.jitter_menu.set(_preset_label(_JITTER_PRESETS, days))
+        self._set_entry(self.jitter_custom, days)
+        self._set_check(self.jitter_weeks, p.date_jitter_weeks)
         self.date_round.set(p.date_round or "year")
+        self._set_check(self.age_cap, p.age_cap)
+        self._set_check(self.zero_times, p.date_zero_times)
         self._date_params_refresh()
         self._set_check(self.rm_private, p.remove_private)
         self._set_entry(self.rm_groups, "|".join(p.remove_groups))
@@ -483,6 +571,7 @@ class RulesView(View):
             self._add_drop_rule(d if isinstance(d, orl.DropRule)
                                 else orl.DropRule.from_dict(d))
         self.saved_lbl.configure(text="")
+        self._date_params_refresh()   # warnings depend on the pseudonym box
         self._sync_proj_menu()
         # What the form says right after loading: "unsaved changes" means the
         # form differs from this (not from the file, whose formatting may
@@ -538,22 +627,78 @@ class RulesView(View):
     def _date_params_refresh(self) -> None:
         mode = _DATE_LABELS.get(self.date_menu.get(), "remove")
         mapping = {"baseline": self._date_baseline_wrap,
+                   "first_study": self._date_day0_wrap,
                    "jitter": self._date_jitter_wrap,
                    "round": self._date_round_wrap}
         for m, w in mapping.items():
             w.grid() if m == mode else w.grid_remove()
+        for menu, entry in ((self.dob_menu, self.dob_custom),
+                            (self.day0_menu, self.day0_custom),
+                            (self.jitter_menu, self.jitter_custom)):
+            if menu.get() == _CUSTOM:
+                entry.pack(side="left", padx=(6, 0), after=menu)
+                menu.configure(width=120)
+            else:
+                entry.pack_forget()
+                menu.configure(width=210)
+        self.date_hint.configure(text=_DATE_HINTS.get(mode, ""))
+        warn = ""
+        if mode == "baseline" and self._date_value(
+                self.dob_menu, self.dob_custom, _DOB_PRESETS,
+                "19000101")[:4] >= "1950":
+            warn = ("⚠ With a recent date of birth, adults' study dates land "
+                    "in the future (a 60-year-old's scan ≈ 60 years after "
+                    "it). Some PACS and viewers reject or flag future dates.")
+        elif mode == "first_study" and not self.pseudo_enable.get():
+            warn = ("⚠ Turn on Pseudonyms (below) so day 0 is remembered per "
+                    "patient across runs; without them it only holds within "
+                    "one run.")
+        self.date_warn.configure(text=warn)
+        self.date_warn.grid() if warn else self.date_warn.grid_remove()
+
+    @staticmethod
+    def _date_value(menu, entry, presets: dict, default: str) -> str:
+        if menu.get() != _CUSTOM:
+            return presets.get(menu.get(), default)
+        return parse_user_date(entry.get()) or default
+
+    def _jitter_days(self) -> int:
+        if self.jitter_menu.get() != _CUSTOM:
+            return _JITTER_PRESETS.get(self.jitter_menu.get(), 30)
+        try:
+            return max(0, int(self.jitter_custom.get() or "30"))
+        except ValueError:
+            return 30
+
+    def _validate_dates(self) -> str:
+        """An error message for a bad custom date entry, else ''."""
+        mode = _DATE_LABELS.get(self.date_menu.get(), "remove")
+        checks = {"baseline": (self.dob_menu, self.dob_custom),
+                  "first_study": (self.day0_menu, self.day0_custom)}
+        if mode in checks:
+            menu, entry = checks[mode]
+            if menu.get() == _CUSTOM and not parse_user_date(entry.get()):
+                return "Enter the custom date as MM/DD/YYYY."
+        if mode == "jitter" and self.jitter_menu.get() == _CUSTOM:
+            t = self.jitter_custom.get().strip()
+            if not t.isdigit() or int(t) <= 0:
+                return "Enter the custom shift as a whole number of days."
+        return ""
 
     def _collect_into(self, p) -> None:
         """Write every widget value into a project (no persistence)."""
         p.basic_profile = bool(self.basic.get())
         mode = _DATE_LABELS.get(self.date_menu.get(), "remove")
         p.date_mode = mode
-        p.date_baseline = self.date_baseline.get().strip() or "19000101"
-        try:
-            p.date_jitter_days = max(0, int(self.date_jitter.get() or "30"))
-        except ValueError:
-            p.date_jitter_days = 30
+        p.date_baseline = self._date_value(self.dob_menu, self.dob_custom,
+                                           _DOB_PRESETS, "19000101")
+        p.date_first_study = self._date_value(self.day0_menu, self.day0_custom,
+                                              _DAY0_PRESETS, "20000101")
+        p.date_jitter_days = self._jitter_days()
+        p.date_jitter_weeks = bool(self.jitter_weeks.get())
         p.date_round = self.date_round.get()
+        p.age_cap = bool(self.age_cap.get())
+        p.date_zero_times = bool(self.zero_times.get())
         # Keep the legacy flags consistent for older readers.
         p.retain_dates = (mode == "keep")
         p.calculated_dates = (mode == "baseline")
@@ -628,6 +773,10 @@ class RulesView(View):
         return True
 
     def _save(self) -> None:
+        err = self._validate_dates()
+        if err:
+            messagebox.showerror("Dates", err, parent=self)
+            return
         self._collect_into(self.app.active_project)
         self.app.save_active_project()
         # Refresh other views (e.g. the Run view's action summary). This also

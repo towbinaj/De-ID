@@ -109,7 +109,9 @@ hooks or signing unless asked.
   `anon_profiles.py` (vendored profiles), plus (added over the phases) `objectrules.py`,
   `pseudonyms.py`, `ocr.py`, `ctpscript.py`, `phimatch.py` (match OCR text to a
   study's own metadata), `scan.py` (header-only folder preview + patient-separation),
-  `reclean.py` (in-place, resumable study-by-study re-clean).
+  `reclean.py` (in-place, resumable study-by-study re-clean), `dates.py`
+  (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
+  sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
   portable for source, `DEID_DATA` override), `config.py` (local settings),
   `destio.py` (CSV/JSON import+export of destinations), `support.py` (scrub + bug

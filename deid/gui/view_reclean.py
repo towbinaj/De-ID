@@ -300,6 +300,20 @@ class RecleanView(View):
                 f"Start fresh to re-apply a different project to every "
                 f"study.", parent=self)
             return
+        st = reclean.read_log(self.folder)
+        if (st.resumable and st.profile
+                and st.profile != reclean.profile_fingerprint(
+                    p.to_receiver_config())):
+            if not messagebox.askyesno(
+                    "Project rules changed",
+                    f"The rules of “{p.name}” (for example its date "
+                    f"settings) changed since this Re-clean started.\n\n"
+                    f"Studies already cleaned keep the OLD settings; the rest "
+                    f"would get the NEW ones, so this folder would be mixed."
+                    f"\n\nContinue with the new settings anyway? (Use Start "
+                    f"fresh to re-apply the new settings to every study.)",
+                    icon="warning", parent=self):
+                return
         try:
             streak = max(0, int(self.streak_var.get() or 0))
         except ValueError:

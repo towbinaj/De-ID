@@ -36,6 +36,7 @@ _PREFIXES = {
 }
 _DEFAULT_PREFIX = "PSN"
 _UID_KIND = "__uid__"
+_ANCHOR_KIND = "__date_anchor__"   # first_study date mode: per-patient day 0
 
 
 def _prefix_for(kind: str) -> str:
@@ -161,6 +162,25 @@ class PseudonymIndex:
                      datetime.now().isoformat(timespec="seconds")))
             return new_uid
 
+    def date_anchor(self, project: str, patient: str, candidate: str) -> str:
+        """The patient's remembered first-study date (YYYYMMDD), storing
+        ``candidate`` on first use. Never moved once set, so dates already
+        shared stay consistent with later runs."""
+        patient = (patient or "").strip()
+        if not patient or not candidate:
+            return candidate
+        with self._lock:
+            found = self._existing(project, _ANCHOR_KIND, patient)
+            if found is not None:
+                return found
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO mappings(project, kind, original, pseudonym,"
+                    " created) VALUES(?,?,?,?,?)",
+                    (project, _ANCHOR_KIND, patient, candidate,
+                     datetime.now().isoformat(timespec="seconds")))
+            return candidate
+
     # -- lookups / maintenance ------------------------------------------
     def lookup(self, project: str, kind: str, original: str):
         with self._lock:
@@ -183,6 +203,8 @@ class PseudonymIndex:
         if not include_uids:
             sql += " AND kind<>?"
             args.append(_UID_KIND)
+        sql += " AND kind<>?"          # internal date anchors: never listed
+        args.append(_ANCHOR_KIND)
         if query:
             sql += " AND (original LIKE ? OR pseudonym LIKE ?)"
             args += [f"%{query}%", f"%{query}%"]
@@ -192,8 +214,8 @@ class PseudonymIndex:
             return [tuple(r) for r in self._conn.execute(sql, args).fetchall()]
 
     def count(self, project: str, include_uids: bool = False) -> int:
-        sql = "SELECT COUNT(*) FROM mappings WHERE project=?"
-        args: list = [project]
+        sql = "SELECT COUNT(*) FROM mappings WHERE project=? AND kind<>?"
+        args: list = [project, _ANCHOR_KIND]
         if not include_uids:
             sql += " AND kind<>?"
             args.append(_UID_KIND)
@@ -244,3 +266,9 @@ class ProjectPseudonymizer:
 
     def uid_for(self, original: str) -> str:
         return self.index.uid(self.project, original)
+
+    def date_anchor_for(self, patient: str, candidate):
+        """Remembered day-0 anchor for ``patient`` (a ``date``)."""
+        from .dates import fmt, parse_da
+        got = self.index.date_anchor(self.project, patient, fmt(candidate))
+        return parse_da(got) or candidate

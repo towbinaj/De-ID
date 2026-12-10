@@ -32,9 +32,10 @@ log = get_logger("engine.processing")
 # Basic Profile is safe under the parallel de-identify worker pool.
 _ANON_LOCK = threading.Lock()
 
+from . import dates as _dates
+from .dates import DATE_MODES  # noqa: F401 - re-exported
+
 BASELINE = date(1900, 1, 1)
-_DATE_TAGS = ["StudyDate", "SeriesDate", "AcquisitionDate", "ContentDate"]
-DATE_MODES = ["remove", "keep", "baseline", "jitter", "round"]
 
 # A clean DICOM preamble is 128 zero bytes. A non-zero preamble can smuggle a
 # valid PE/MZ executable header (CVE-2019-11687, "PE/DICOM polyglot"): the file
@@ -55,11 +56,6 @@ def neutralize_preamble(ds: Dataset) -> bool:
     had_payload = bool(current) and any(current)
     ds.preamble = _ZERO_PREAMBLE
     return had_payload
-
-
-def _round_date(d: date, how: str) -> date:
-    """Coarsen a date: 'month' -> first of the month, else first of the year."""
-    return date(d.year, d.month, 1) if how == "month" else date(d.year, 1, 1)
 
 
 @dataclass
@@ -95,6 +91,10 @@ class ReceiverConfig:
     date_jitter_days: int = 30        # jitter mode: per-patient shift, +/- days
     date_jitter_salt: str = ""        # keeps each patient's jitter offset stable
     date_round: str = "year"          # round mode: year | month
+    date_first_study: str = "20000101"  # first_study mode: "day 0"
+    date_jitter_weeks: bool = False   # jitter in whole weeks (keep weekday)
+    date_zero_times: bool = False     # set times of day to 000000
+    age_cap: bool = True              # ages > 89 -> 090Y (HIPAA Safe Harbor)
     remove_image_top: int = 0
     remove_image_top_modality: list[str] = field(default_factory=list)
     remove_image_left: int = 0
@@ -143,16 +143,6 @@ def _vr_for(tag: Tag) -> str:
         return "LO"
 
 
-def _parse_date(v: str) -> date | None:
-    v = (v or "").strip()
-    if len(v) >= 8 and v[:8].isdigit():
-        try:
-            return date(int(v[:4]), int(v[4:6]), int(v[6:8]))
-        except ValueError:
-            return None
-    return None
-
-
 class Processor:
     """Stateful processor; keeps UID and morph tables across objects."""
 
@@ -166,6 +156,7 @@ class Processor:
         self._morph_format = self._load_morph_format()
         self._morph_table = self._load_morph_table()
         self._pseudo_tags = self._resolve_pseudo_tags()
+        self._anchors: dict = {}    # first_study anchors (no pseudonymizer)
         self._region_rules = None   # lazily parsed known-region library
         self._sanitize_cfg = None   # lazily built structural-sanitize config
 
@@ -269,9 +260,15 @@ class Processor:
         # Capture the date plan from the ORIGINAL dates up front - the Basic
         # Profile empties PatientBirthDate / StudyDate, so we must read them
         # before anything runs to preserve the patient's age.
-        date_plan = (self._compute_date_plan(ds)
-                     if self._date_mode() in ("baseline", "jitter", "round")
-                     else None)
+        # Every date / date-time element (incl. nested ones) is snapshotted
+        # here; the age cap and time zeroing are planned too.
+        date_plan = _dates.compute_plan(
+            ds, mode=self._date_mode(),
+            baseline=self.cfg.date_baseline or _dates.DEFAULT_BASELINE,
+            first_study=self.cfg.date_first_study or _dates.DEFAULT_FIRST_STUDY,
+            round_how=(self.cfg.date_round or "year").lower(),
+            zero_times=self.cfg.date_zero_times, age_cap=self.cfg.age_cap,
+            jitter_offset=self._jitter_offset, anchor_for=self._date_anchor)
         # Capture the pseudonym plan from ORIGINAL values too - the Basic
         # Profile empties PatientID/AccessionNumber/PatientName, so we must read
         # them before anything runs, then stamp the pseudonyms back in at the end.
@@ -303,8 +300,7 @@ class Processor:
         if self.cfg.anonymize_tags:
             self._apply_anon_rules(ds)
             self._remap_uids(ds)
-        if date_plan is not None:
-            self._apply_date_plan(ds, date_plan)
+        _dates.apply_plan(ds, date_plan)
         if pseudo_plan:
             self._apply_pseudonym_plan(ds, pseudo_plan)
         self._apply_pixel_blanking(ds)
@@ -500,72 +496,38 @@ class Processor:
         return "remove"
 
     def _jitter_offset(self, ds: Dataset) -> int:
-        """A stable per-patient shift in [-N, +N] days (same across runs)."""
+        """A stable per-patient shift in [-N, +N] days (same across runs);
+        in whole weeks when ``date_jitter_weeks`` (keeps the day of week)."""
         n = max(0, int(self.cfg.date_jitter_days or 0))
-        if n == 0:
-            return 0
         pid = str(getattr(ds, "PatientID", "") or "")
         h = int(hashlib.sha256(
             f"{self.cfg.date_jitter_salt}|{pid}".encode()).hexdigest(), 16)
+        if self.cfg.date_jitter_weeks:
+            k = n // 7
+            return 7 * ((h % (2 * k + 1)) - k) if k else 0
+        if n == 0:
+            return 0
         return (h % (2 * n + 1)) - n
 
-    def _compute_date_plan(self, ds: Dataset) -> dict:
-        """Work out replacement dates from the ORIGINAL object (read before the
-        Basic Profile empties them). Returns {attr: 'YYYYMMDD'}, including
-        'PatientBirthDate' only when the object had one. Behavior by mode:
+    def _date_anchor(self, pid: str, candidate: date) -> date:
+        """The patient's remembered first-study date ("day 0" anchor): the
+        first one seen sticks, persisted in the pseudonym index when there is
+        one so later runs line up."""
+        fn = getattr(self._pseudonymizer, "date_anchor_for", None)
+        if fn is not None:
+            got = fn(pid, candidate)
+            if got:
+                return got
+        with self._uid_lock:
+            return self._anchors.setdefault(pid, candidate)
 
-        * baseline - DOB -> the configured baseline, StudyDate -> baseline + age
-          (age preserved), every other date shifted by the same offset.
-        * jitter   - every date (incl. DOB) shifted by the same per-patient
-          random offset within +/-N days (intervals and age preserved exactly).
-        * round    - each date coarsened to the year (or year+month).
-        """
-        mode = self._date_mode()
-        birth = _parse_date(getattr(ds, "PatientBirthDate", ""))
-        study = _parse_date(getattr(ds, "StudyDate", ""))
-        had_birth = bool(getattr(ds, "PatientBirthDate", ""))
-        plan: dict = {}
-
-        if mode == "baseline":
-            base = _parse_date(self.cfg.date_baseline) or BASELINE
-            if birth and study:
-                new_study = base + timedelta(days=max((study - birth).days, 0))
-            else:
-                new_study = base
-            offset = (new_study - study).days if study else None
-            for attr in _DATE_TAGS:
-                cur = _parse_date(getattr(ds, attr, ""))
-                if cur and offset is not None:
-                    plan[attr] = (cur + timedelta(days=offset)).strftime("%Y%m%d")
-                elif attr == "StudyDate":
-                    plan[attr] = new_study.strftime("%Y%m%d")
-            if had_birth:
-                plan["PatientBirthDate"] = base.strftime("%Y%m%d")
-
-        elif mode == "jitter":
-            off = self._jitter_offset(ds)
-            for attr in _DATE_TAGS:
-                cur = _parse_date(getattr(ds, attr, ""))
-                if cur:
-                    plan[attr] = (cur + timedelta(days=off)).strftime("%Y%m%d")
-            if birth:
-                plan["PatientBirthDate"] = (
-                    birth + timedelta(days=off)).strftime("%Y%m%d")
-
-        elif mode == "round":
-            how = (self.cfg.date_round or "year").lower()
-            for attr in _DATE_TAGS:
-                cur = _parse_date(getattr(ds, attr, ""))
-                if cur:
-                    plan[attr] = _round_date(cur, how).strftime("%Y%m%d")
-            if birth:
-                plan["PatientBirthDate"] = _round_date(birth, how).strftime("%Y%m%d")
-
-        return plan
-
-    def _apply_date_plan(self, ds: Dataset, plan: dict) -> None:
-        for attr, val in plan.items():
-            setattr(ds, attr, val)
+    def seed_date_anchors(self, earliest: dict) -> None:
+        """Pre-seed day-0 anchors with each patient's EARLIEST study date in a
+        batch (from a header pre-scan), so day 0 is the first study, not just
+        the first one processed. Existing anchors are never moved."""
+        for pid, d in (earliest or {}).items():
+            if pid and d:
+                self._date_anchor(pid, d)
 
     def _remap(self, uid: str) -> str:
         # With a pseudonymizer, persist UID mappings in the crosswalk so the

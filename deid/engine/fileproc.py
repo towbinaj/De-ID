@@ -79,6 +79,23 @@ def _prescan_series(files: list[Path], series_rules) -> dict:
     return drop
 
 
+def earliest_studies(files) -> dict:
+    """PatientID -> earliest StudyDate (``date``) from a header-only pre-scan.
+    Seeds the "day 0" date mode so day 0 is each patient's FIRST study."""
+    from .dates import parse_da
+    out: dict = {}
+    for f in files:
+        try:
+            hdr = dcmread(str(f), stop_before_pixels=True,
+                          specific_tags=["PatientID", "StudyDate"])
+        except Exception:  # noqa: BLE001
+            continue
+        pid, d = _s(hdr, "PatientID"), parse_da(_s(hdr, "StudyDate"))
+        if pid and d and (pid not in out or d < out[pid]):
+            out[pid] = d
+    return out
+
+
 def deidentify_files(files: list[Path], out_dir: str | Path,
                      cfg: ReceiverConfig, on_item: OnItem,
                      should_cancel: Callable[[], bool] | None = None,
@@ -97,6 +114,8 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
     qroot = Path(quarantine_root) if quarantine_root else paths.quarantine_dir()
 
     proc = processor or Processor(cfg, pseudonymizer=pseudonymizer)
+    if proc._date_mode() == "first_study":
+        proc.seed_date_anchors(earliest_studies(files))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     total = len(files)

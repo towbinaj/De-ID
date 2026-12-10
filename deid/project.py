@@ -31,6 +31,11 @@ def _slug(name: str) -> str:
     return s or "project"
 
 
+def _us_date(yyyymmdd: str) -> str:
+    s = str(yyyymmdd or "")
+    return f"{s[4:6]}/{s[6:8]}/{s[:4]}" if len(s) == 8 and s.isdigit() else s
+
+
 def _split_csvish(text: str) -> list[str]:
     """Split a 'a|b, c' style field into a clean list of tokens."""
     return [t.strip() for t in re.split(r"[|,]", text or "") if t.strip()]
@@ -50,6 +55,11 @@ class Project:
     date_baseline: str = "19000101"   # baseline mode anchor (DOB maps here)
     date_jitter_days: int = 30        # jitter mode: per-patient +/- days
     date_round: str = "year"          # round mode: year | month
+    date_first_study: str = "20000101"  # first_study mode: each patient's
+                                        # first study lands on this "day 0"
+    date_jitter_weeks: bool = False   # jitter in whole weeks (keep weekday)
+    date_zero_times: bool = False     # set times of day to 00:00:00
+    age_cap: bool = True              # ages > 89 shown as 90 (HIPAA)
     retain_dates: bool = False
     calculated_dates: bool = False
     # Per-tag rules: REMOVE / BLANK / REPLACE / KEEP (list[AnonRule]).
@@ -133,7 +143,8 @@ class Project:
     def effective_date_mode(self) -> str:
         """Resolve the date mode, honoring the legacy flags for old projects."""
         m = (self.date_mode or "").lower()
-        if m in ("remove", "keep", "baseline", "jitter", "round"):
+        if m in ("remove", "keep", "baseline", "first_study", "jitter",
+                 "round"):
             return m
         if self.calculated_dates:
             return "baseline"
@@ -152,6 +163,10 @@ class Project:
             date_jitter_days=int(self.date_jitter_days or 0),
             date_jitter_salt=self.name,   # stable per-project per-patient offset
             date_round=self.date_round or "year",
+            date_first_study=self.date_first_study or "20000101",
+            date_jitter_weeks=self.date_jitter_weeks,
+            date_zero_times=self.date_zero_times,
+            age_cap=self.age_cap,
             retain_dates=(mode == "keep"),
             calculated_dates=(mode == "baseline"),
             custom_rules=self.custom_rules(),
@@ -215,9 +230,12 @@ class Project:
                      else "NO Basic Profile")
         mode = self.effective_date_mode()
         if mode == "baseline":
-            parts.append(f"shift dates (baseline {self.date_baseline[:4]})")
+            parts.append(f"fixed DOB {_us_date(self.date_baseline)}")
+        elif mode == "first_study":
+            parts.append(f"day 0 = {_us_date(self.date_first_study)}")
         elif mode == "jitter":
-            parts.append(f"jitter dates ±{self.date_jitter_days}d")
+            unit = " (whole weeks)" if self.date_jitter_weeks else ""
+            parts.append(f"jitter dates ±{self.date_jitter_days}d{unit}")
         elif mode == "round":
             parts.append(f"round dates ({self.date_round})")
         elif mode == "keep":

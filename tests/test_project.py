@@ -110,4 +110,30 @@ def test_summary_mentions_actions():
     p = Project(name="x", basic_profile=True, calculated_dates=True,
                 remove_image_top=5)
     s = p.summary()
-    assert "Basic Profile" in s and "shift dates" in s and "pixel" in s
+    assert "Basic Profile" in s and "fixed DOB 01/01/1900" in s and "pixel" in s
+
+
+def test_existing_project_files_take_the_new_date_options(tmp_path, monkeypatch):
+    """A project saved before the date presets existed loads with safe
+    defaults and can switch to any new date option."""
+    import json
+    from deid.project import ProjectStore
+    monkeypatch.setenv("DEID_DATA", str(tmp_path))
+    store = ProjectStore()
+    old = {"name": "Old trial", "basic_profile": True,
+           "calculated_dates": True, "date_baseline": "19000101",
+           "rules": [], "drop_rules": []}          # no new keys at all
+    store.path_for("Old trial").write_text(json.dumps(old), encoding="utf-8")
+    p = store.load("Old trial")
+    assert p.effective_date_mode() == "baseline"
+    assert p.date_first_study == "20000101" and p.age_cap is True
+    assert not p.date_jitter_weeks and not p.date_zero_times
+    # Apply a new choice and save; it sticks.
+    p.date_mode, p.date_first_study, p.date_zero_times = (
+        "first_study", "20100101", True)
+    store.save(p)
+    q = store.load("Old trial")
+    assert (q.date_mode, q.date_first_study, q.date_zero_times) == (
+        "first_study", "20100101", True)
+    cfg = q.to_receiver_config()
+    assert cfg.date_mode == "first_study" and cfg.date_first_study == "20100101"
