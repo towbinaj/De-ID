@@ -81,9 +81,15 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   no engine is found (the built app bundles a copy).
 - **Pixel PHI Scan** — a read-only QA pass that reports burned-in PHI per **study →
   series → instance** with a status — **pass** / **corrected** / **needs review** —
-  and can redact the metadata-matched PHI into corrected copies. Pattern-based
-  "suspects" (date / long-number / name-like text not in the metadata) are flagged
-  for a human. On **CT / MR / PET / NM** a suspect must sit on overlay-bright
+  and can redact the metadata-matched PHI into corrected copies. Text right
+  after a PHI label (**MRN**, **DOB**, **Name**, **ID**, **Acc**…) also counts as
+  PHI, even when the header no longer holds it. Pattern-based "suspects" (date /
+  long-number / name-like text not in the metadata) are flagged for a human; a
+  name-like suspect needs a confident read (≥ 60%) except on full-page
+  documents, and decimals ("1.2") and common on-screen labels ("Gain",
+  "Healthcare") are not flagged. **Redact PHI** blacks out matched PHI that is
+  not yet redacted, suspects you marked PHI, and boxes you drew, into corrected
+  copies; **All OK** clears a series' suspects in one click. On **CT / MR / PET / NM** a suspect must sit on overlay-bright
   pixels (scanner annotations are drawn at full brightness), so anatomy texture
   that OCR misreads as short words is not flagged, and the faint-text passes
   (meant for face sheets) are skipped there. Files are scanned in parallel. In

@@ -351,3 +351,24 @@ def test_corrected_dest_falls_back_to_name_when_not_under_base(tmp_path):
     out = tmp_path / "out"
     base = tmp_path / "somewhere" / "else"      # f is not under this base
     assert pixelscan._corrected_dest(f, out, base) == out / "x.dcm"
+
+
+def test_redact_includes_matched_phi_not_yet_redacted(tmp_path):
+    # Header-matched PHI found with "Redact matched PHI" off is still pending:
+    # the Redact PHI step blanks it without any adjudication.
+    study, series, sop = "ST9", "SE9", "SOP9"
+    src = _solid_ct(tmp_path / "m.dcm", study, series, sop, value=700)
+    inst = InstanceReport(
+        path=src, sop=sop, study_uid=study, series_uid=series,
+        series_number="1", series_desc="", modality="CT",
+        findings=[{"category": "id", "text": "12345678", "conf": 95,
+                   "box": (1, 3, 1, 3)},
+                  {"category": "date", "text": "01/02/2020", "conf": 95,
+                   "box": (5, 6, 5, 6), "cleaned": True}], redacted=0)
+    studies = build_studies([inst])
+    assert pixelscan.pending_matched(studies) == 1
+    summary = pixelscan.redact_adjudicated(studies, {}, tmp_path / "o",
+                                           Path(src).parent)
+    assert summary["boxes"] == 1
+    assert (dcmread(inst.out_path).pixel_array[1:4, 1:4] == 0).all()
+    assert pixelscan.pending_matched(studies) == 0

@@ -274,3 +274,42 @@ def test_mr_texture_is_not_flagged_but_overlay_text_is():
     hits, _ = ocr.scan_and_redact(_mr_ds(np.array(im).astype(np.uint16)),
                                   min_confidence=0.4)
     assert any("01/02/2020" in h["text"] for h in hits)
+
+
+def _w(text, x, conf=95.0, line=("1", "1", "1"), y=10):
+    return {"text": text, "conf": conf, "box": (y, y + 10, x, x + 8 * len(text)),
+            "line": line}
+
+
+def test_label_values_count_as_phi_without_a_header_match():
+    from deid.engine import phimatch
+    phi = phimatch.build_phi(make_ct(PatientID="X1", PatientName="A^B"))
+    words = [_w("MRN:", 0), _w("12345678", 40), _w("DOB", 200, line=("2",) * 3),
+             _w("03/04/1990", 232, line=("2",) * 3),
+             _w("Far", 600, line=("2",) * 3)]          # far away: not the value
+    cats = {w["text"]: w["category"] for w in ocr.classify_words(words, phi)}
+    assert cats["12345678"] == "id" and cats["03/04/1990"] == "date"
+    assert "MRN:" not in cats and "DOB" not in cats    # labels are not PHI
+    assert cats.get("Far") != "id"
+
+
+def test_suspect_patterns_skip_decimals_and_known_labels():
+    s = ocr._is_suspect
+    assert not s("1.2") and not s("0.45")             # measurements
+    assert s("01/02/2020") and s("2020-01-02") and s("03/04")
+    for w in ("Gain", "Upper", "Healthcare", "Pole", "TIS", "ABD"):
+        assert not s(w), w
+
+
+def test_low_confidence_name_suspects_dropped_outside_documents(monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "_ocr_words", lambda frame, conf, faint=True: [
+        _w("Sat", 0, conf=45), _w("SMITH", 60, conf=92),
+        _w("01/02/2020", 120, conf=45)])
+    ds = make_ct(Modality="US")
+    ds.Rows = ds.Columns = 64
+    ds.PixelData = np.zeros((64, 64), dtype=np.uint16).tobytes()
+    hits, _ = ocr.scan_and_redact(ds, min_confidence=0.4)
+    texts = {h["text"] for h in hits}
+    assert "SMITH" in texts and "01/02/2020" in texts and "Sat" not in texts

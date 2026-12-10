@@ -300,6 +300,26 @@ def classify_words(words: list[dict], phi) -> list[dict]:
         for (s, e) in phimatch.match_phrases(toks, phi):
             for j in idxs[s:e]:
                 cats.setdefault(j, "date")
+    # Values printed right after a PHI label ("MRN: 1234567", "DOB 01/02/2020",
+    # "Name: Doe") are PHI even when the header no longer holds them (e.g. an
+    # already de-identified header): up to 3 following words on the line.
+    # Only words that continue the label's run of text count: a gap wider than
+    # ~3 character heights, or a low-confidence read, ends the value.
+    for idxs in by_line.values():
+        for k, j in enumerate(idxs):
+            if _label_key(words[j]["text"]) not in _PHI_LABELS:
+                continue
+            prev = words[j]["box"]
+            for m in idxs[k + 1:k + 4]:
+                t, box = words[m]["text"], words[m]["box"]
+                height = max(1, prev[1] - prev[0])
+                if (_label_key(t) in _PHI_LABELS or box[2] - prev[3] > 3 * height
+                        or (words[m]["conf"] < _NAME_SUSPECT_MIN_CONF
+                            and not _strong_pattern(t))):
+                    break
+                if cats.get(m, "suspect") == "suspect" and _ALNUM.search(t):
+                    cats[m] = "date" if _DATE_RE.match(t.strip()) else "id"
+                prev = box
     # Pattern-based suspects for anything still unmatched.
     for i, w in enumerate(words):
         if i not in cats and _is_suspect(w["text"]):
@@ -345,9 +365,35 @@ _COMMON_LABELS = {
     "ECHO", "SCAN", "COMPLETE", "LIMITED", "PORTABLE", "STAT",
     # common ultrasound on-screen control labels
     "GEN", "DYN", "OFF", "RES", "PEN", "MAP", "FRQ", "THI", "CRI", "SRI",
+    "GAIN", "PRF", "WF", "SV", "CF", "PW", "CW", "PD", "MI", "TIS", "TIB",
+    "TIC", "DR", "FR", "AO", "HD", "VEL", "PSV", "EDV", "RI", "PI", "HR",
+    "DIST", "VOL", "LENGTH", "WIDTH", "HEIGHT", "TRV", "LT", "RT", "ABD",
+    "OB", "GYN", "VASC", "CARD", "MSK", "SMALL", "PARTS", "LINEAR", "CURVED",
+    "PHASED", "PROBE", "PRESET", "POLE", "LOBE", "CORTEX", "VEIN", "ARTERY",
+    "VENOUS", "PORTAL", "BILIARY", "CBD", "IVC", "CCA", "ICA", "ECA", "SMA",
+    "RUQ", "LUQ", "RLQ", "LLQ", "SPEED", "ANGLE", "SCALE", "BASELINE",
+    "VELOCITY", "RATE", "TIME", "LEVEL", "WIDTH", "PERSIST", "FILTER",
+    # vendor / system names printed on screen
+    "HEALTHCARE", "MEDICAL", "SYSTEMS", "SIEMENS", "PHILIPS", "TOSHIBA",
+    "CANON", "SAMSUNG", "MINDRAY", "ESAOTE", "HITACHI", "ALOKA", "SONOSITE",
+    "ACUSON", "LOGIQ", "VOLUSON", "VIVID", "EPIQ", "AFFINITI", "APLIO",
 }
 
-_DATE_RE = re.compile(r"^\d{1,4}[/.\-]\d{1,2}([/.\-]\d{1,4})?$")
+# Labels that introduce a PHI value on burned-in overlays / face sheets.
+# (Not "MR" / "PT" / "PATIENT": modality text and "Patient Position" overlays.)
+_PHI_LABELS = {"MRN", "DOB", "BIRTH", "BORN", "NAME", "PATID", "PATIENTID",
+               "ID", "ACC", "ACCESSION", "SSN"}
+_ALNUM = re.compile(r"[A-Za-z0-9]")
+
+
+def _label_key(text: str) -> str:
+    """'MRN:' / 'Acc#' / 'D.O.B.' -> 'MRN' / 'ACC' / 'DOB' for label lookup."""
+    return re.sub(r"[^A-Z]", "", text.upper())
+
+
+# Full dates (01/02/2020, 2020-01-02, 1.2.2020) or a slashed day/month (03/04);
+# a bare decimal ("1.2", "0.45") is a measurement, not a date.
+_DATE_RE = re.compile(r"^(\d{1,4}([/.\-])\d{1,2}\2\d{1,4}|\d{1,2}/\d{1,2})$")
 _NAME_RE = re.compile(r"^[A-Z][a-z]{2,}$")      # a single Capitalised word
 _ALPHA_RE = re.compile(r"[^A-Za-z']")
 
@@ -364,6 +410,8 @@ def _is_suspect(text: str) -> bool:
     # Name checks run on the alphabetic core so trailing punctuation does not
     # hide a name - e.g. "Doe," ("Lastname, Firstname") or "SMITH:".
     alpha = _ALPHA_RE.sub("", t)
+    if alpha.upper() in _COMMON_LABELS or _label_key(t) in _PHI_LABELS:
+        return False                            # "Gain", "Healthcare", "MRN:"
     if _NAME_RE.match(alpha):                   # Title-case word (e.g. "Smith")
         return True
     if (3 <= len(alpha) <= 20 and alpha.isupper()   # ALL-CAPS name ("O'BRIEN")
@@ -393,6 +441,17 @@ def _warn_unavailable() -> None:
 CROSS_SECTIONAL = {"CT", "MR", "PT", "NM"}
 _OVERLAY_LEVEL = 0.9      # of the frame's range: overlay text is at/near max
 _OVERLAY_FRACTION = 0.05  # share of the word box that must be that bright
+
+
+_NAME_SUSPECT_MIN_CONF = 60
+
+
+def _strong_pattern(text: str) -> bool:
+    """Date-like or a long bare number (MRN / accession-like)."""
+    t = text.strip()
+    digits = re.sub(r"[^0-9]", "", t)
+    return bool(_DATE_RE.match(t)) or (digits == re.sub(r"[^A-Z0-9]", "",
+                                       t.upper()) and len(digits) >= 6)
 
 
 def overlay_like(frame, box) -> bool:
@@ -526,6 +585,13 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
     if cross:   # metadata matches always stay; texture "words" do not
         hits = [h for h in hits
                 if h["category"] != "suspect" or overlay_like(rep, h["box"])]
+    # Outside full-page documents (whose faint field text reads low), a
+    # name-like suspect needs a confident read: speckle and texture misread
+    # as short words score low. Date / long-number patterns always stay.
+    if min(rep.shape[:2]) <= _TILE_MIN_SIDE:
+        hits = [h for h in hits if h["category"] != "suspect"
+                or h["conf"] >= _NAME_SUSPECT_MIN_CONF
+                or _strong_pattern(h["text"])]
     redacted = 0
     if redact:
         boxes = [h["box"] for h in hits if h["category"] != "suspect"]
@@ -533,6 +599,9 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
             _blank_boxes(arr, boxes, single)
             if _write_back(ds, arr, ts):
                 redacted = len(boxes)
+                for h in hits:
+                    if h["category"] != "suspect":
+                        h["cleaned"] = True
                 log.info("OCR redacted %d PHI region(s).", redacted)
     return hits, redacted
 
