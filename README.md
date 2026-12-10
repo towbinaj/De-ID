@@ -79,6 +79,33 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   and expand on click — so large reports stay responsive. Overview + per-finding
   CSV reports are written to a local, secure folder. The same known-region toggle
   is available on a **Project** recipe (Rules view) so batch de-id uses it too.
+- **Re-clean (in place, resumable)** — de-identify the DICOM *tags* of an
+  existing folder **in place**, built for folders of hundreds of thousands of
+  images. Pick the folder and a project profile; De-ID indexes the folder from
+  headers only, then cleans **one study at a time**, holding one file in memory
+  at a time. Originals are replaced only after **every** file in a study has
+  succeeded, so a study is never left half-cleaned; if any file fails, the whole
+  study is **held for review** (left unchanged) and the run moves on. Each
+  study is logged to `De-ID_reclean_log.csv` **in that folder**, and **Resume**
+  picks up where a crash, stop or pause left off (an interrupted commit is
+  finished first). The log holds no original identifiers: completed studies are
+  listed by their new StudyInstanceUID, held studies by a one-way hash. Held
+  study details and the re-id crosswalk stay in the local data folder.
+  **Fast resume:** the header index is saved on this computer (never in the
+  data folder, since folder and file names can carry PHI), linked to the
+  folder by a random run ID in its log, so resuming only lists the folder and
+  reads headers of new files. If the index is missing or no longer matches the
+  folder, Re-clean re-reads the headers instead — slower, never wrong. The
+  index is **deleted automatically** when every study is complete; anything
+  left (unfinished runs, held-study reports) is removed after **30 days**
+  unused, or now via **Settings → Clear Re-clean indexes**. A folder is
+  **locked to its project**: continuing with another project is refused
+  (use *Start fresh* to re-apply a different one). Options:
+  **keep a copy of the originals** in another folder, **pause** (immediate and
+  safe) or **stop**, retry held studies, and auto-pause to ask after *N*
+  studies fail in a row. Drop/quarantine rules follow the project; files named
+  after their SOPInstanceUID are renamed when the profile remaps UIDs. Pixel
+  steps (blanking/OCR) are never applied in Re-clean — they need human review.
 - **Receive → anonymize → export queue** — a C-STORE inbox / watch-folder that
   de-identifies incoming studies against the active project and forwards them to a
   research PACS/VNA. The inbox listens on **loopback only** (`127.0.0.1`) by
