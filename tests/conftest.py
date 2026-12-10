@@ -99,3 +99,87 @@ def storage_scp(received=None):
                    port=port, timeout=20), store
     finally:
         server.shutdown()
+
+
+@contextlib.contextmanager
+def qr_scp(datasets, find_log=None):
+    """A throwaway local Query/Retrieve SCP (C-FIND + C-GET, both roots).
+
+    ``datasets`` is the synthetic "archive" (a list, may be changed while the
+    server runs). C-FIND matches exact values or a trailing ``*`` on the
+    identifier's non-empty keys at STUDY level and returns one response per
+    study; C-GET sends every object of the matching studies. Each C-FIND
+    identifier is appended to ``find_log`` when given.
+    """
+    from pynetdicom import AE, ALL_TRANSFER_SYNTAXES, evt
+    from pynetdicom.presentation import StoragePresentationContexts
+    from pynetdicom.sop_class import (
+        PatientRootQueryRetrieveInformationModelFind,
+        PatientRootQueryRetrieveInformationModelGet,
+        StudyRootQueryRetrieveInformationModelFind,
+        StudyRootQueryRetrieveInformationModelGet)
+    from deid.model import Node
+
+    def matches(ds, ident):
+        for elem in ident:
+            kw = elem.keyword
+            if kw in ("QueryRetrieveLevel", "") or elem.value in ("", None):
+                continue
+            want, have = str(elem.value), str(getattr(ds, kw, ""))
+            if want.endswith("*"):
+                if not have.startswith(want[:-1]):
+                    return False
+            elif have != want:
+                return False
+        return True
+
+    def studies(ident):
+        seen = {}
+        for ds in list(datasets):
+            if matches(ds, ident):
+                seen.setdefault(str(ds.StudyInstanceUID), []).append(ds)
+        return seen
+
+    def handle_find(event):
+        ident = event.identifier
+        if find_log is not None:
+            find_log.append(ident)
+        for _uid, objs in studies(ident).items():
+            first = objs[0]
+            rsp = Dataset()
+            rsp.QueryRetrieveLevel = "STUDY"
+            for elem in ident:
+                if elem.keyword and elem.keyword != "QueryRetrieveLevel":
+                    setattr(rsp, elem.keyword,
+                            getattr(first, elem.keyword, ""))
+            rsp.StudyInstanceUID = first.StudyInstanceUID
+            rsp.NumberOfStudyRelatedInstances = len(objs)
+            yield 0xFF00, rsp
+
+    def handle_get(event):
+        objs = [o for v in studies(event.identifier).values() for o in v]
+        yield len(objs)
+        for o in objs:
+            if event.is_cancelled:
+                yield 0xFE00, None
+                return
+            yield 0xFF00, o
+
+    ae = AE(ae_title="TESTQR")
+    for m in (PatientRootQueryRetrieveInformationModelFind,
+              StudyRootQueryRetrieveInformationModelFind,
+              PatientRootQueryRetrieveInformationModelGet,
+              StudyRootQueryRetrieveInformationModelGet):
+        ae.add_supported_context(m)
+    for cx in StoragePresentationContexts[:115]:
+        ae.add_supported_context(cx.abstract_syntax, ALL_TRANSFER_SYNTAXES,
+                                 scu_role=True, scp_role=True)
+    server = ae.start_server(
+        ("127.0.0.1", 0), block=False,
+        evt_handlers=[(evt.EVT_C_FIND, handle_find),
+                      (evt.EVT_C_GET, handle_get)])
+    try:
+        yield Node(name="testqr", aetitle="TESTQR", host="127.0.0.1",
+                   port=server.server_address[1], timeout=20)
+    finally:
+        server.shutdown()

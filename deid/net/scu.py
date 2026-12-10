@@ -1,8 +1,10 @@
-"""DICOM SCU operations used by De-ID: C-ECHO and C-STORE (export).
+"""DICOM SCU operations used by De-ID: C-ECHO, C-STORE (export), and
+C-FIND / C-GET (Query → De-ID → Send).
 
-Lean subset of the DICOM Toolkit's SCU: enough to test a destination and to
-C-STORE de-identified output to a research PACS/VNA. Synchronous; run on a
-worker thread by the caller.
+Lean subset of the DICOM Toolkit's SCU: enough to test a destination, to
+C-STORE de-identified output to a research PACS/VNA, and to query and retrieve
+studies from a source archive. Synchronous; run on a worker thread by the
+caller.
 """
 
 from __future__ import annotations
@@ -12,11 +14,17 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from pydicom import dcmread
-from pynetdicom import AE
+from pydicom.dataset import Dataset
+from pydicom.uid import generate_uid
+from pynetdicom import ALL_TRANSFER_SYNTAXES, AE, build_role, evt
 from pynetdicom.presentation import (StoragePresentationContexts,
                                      VerificationPresentationContexts,
                                      build_context)
-from pynetdicom.sop_class import register_uid
+from pynetdicom.sop_class import (
+    PatientRootQueryRetrieveInformationModelFind,
+    PatientRootQueryRetrieveInformationModelGet,
+    StudyRootQueryRetrieveInformationModelFind,
+    StudyRootQueryRetrieveInformationModelGet, register_uid)
 
 from ..logging_setup import get_logger
 from ..model import Node
@@ -177,4 +185,164 @@ def c_store(my_aetitle: str, node: Node, files: Iterable[Path],
     finally:
         assoc.release()
     progress(f"Done. Sent {result.sent:,}, failed {result.failed:,}.")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# C-FIND
+# ---------------------------------------------------------------------------
+_FIND_MODELS = {
+    "PATIENT": PatientRootQueryRetrieveInformationModelFind,
+    "STUDY": StudyRootQueryRetrieveInformationModelFind,
+}
+_GET_MODELS = {
+    "PATIENT": PatientRootQueryRetrieveInformationModelGet,
+    "STUDY": StudyRootQueryRetrieveInformationModelGet,
+}
+
+
+@dataclass
+class FindResult:
+    datasets: list = field(default_factory=list)
+    message: str = ""
+    ok: bool = False          # the query itself completed (even with 0 hits)
+
+
+def build_query(level: str, **criteria: str) -> Dataset:
+    """A C-FIND/C-GET identifier. ``level`` is PATIENT/STUDY/SERIES/IMAGE;
+    ``criteria`` are keyword=value pairs ("" = return this attribute)."""
+    ds = Dataset()
+    ds.QueryRetrieveLevel = level
+    for key, value in criteria.items():
+        setattr(ds, key, value)
+    return ds
+
+
+def c_find(my_aetitle: str, node: Node, identifier: Dataset,
+           model: str = "STUDY", timeout: int = 60,
+           progress: Progress = _noop, tls_args=None) -> FindResult:
+    result = FindResult()
+    find_model = _FIND_MODELS[model.upper()]
+    ae = AE(ae_title=node.calling(my_aetitle))
+    ae.add_requested_context(find_model)
+    ae.acse_timeout = ae.dimse_timeout = ae.network_timeout = timeout
+    assoc = ae.associate(node.host, node.port, ae_title=node.aetitle,
+                         tls_args=tls_args)
+    if not assoc.is_established:
+        result.message = "Association rejected / aborted / failed."
+        return result
+    try:
+        for status, ds in assoc.send_c_find(identifier, find_model):
+            if not status:
+                result.message = "No response (timeout or abort)."
+                return result
+            if status.Status in (0xFF00, 0xFF01):
+                if ds is not None:
+                    result.datasets.append(ds)
+            elif status.Status == 0x0000:
+                result.ok = True
+            else:
+                result.message = f"C-FIND status 0x{status.Status:04x}"
+                return result
+        result.message = f"{len(result.datasets)} match(es)."
+    finally:
+        if assoc.is_established:
+            assoc.release()
+    return result
+
+
+# ---------------------------------------------------------------------------
+# C-GET (retrieve over the same association)
+# ---------------------------------------------------------------------------
+@dataclass
+class GetResult:
+    completed: int = 0
+    failed: int = 0
+    warning: int = 0
+    saved: int = 0
+    message: str = ""
+    saved_files: list = field(default_factory=list)
+    ok: bool = False          # final status was success / warning
+    cancelled: bool = False
+
+
+def c_get(my_aetitle: str, node: Node, identifier: Dataset, out_dir: Path,
+          model: str = "STUDY", timeout: int = 300,
+          progress: Progress = _noop, tls_args=None, on_object=None,
+          should_cancel: Callable[[], bool] | None = None) -> GetResult:
+    """Retrieve objects with C-GET, saving them under ``out_dir`` as
+    ``<SOPInstanceUID>.dcm`` (written to a temp name, then renamed, so a
+    half-received object never looks complete).
+
+    C-GET streams objects back on the same association, so the archive needs
+    no route to this machine. Objects are accepted in any transfer syntax
+    (compressed ones are kept as sent). ``on_object(saved, remaining)`` runs
+    after each object; ``should_cancel()`` aborts the association.
+    """
+    result = GetResult()
+    get_model = _GET_MODELS[model.upper()]
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    state = {"remaining": 0}
+
+    def handle_store(event):
+        if should_cancel and should_cancel():
+            return 0xA700                  # refuse: we're stopping
+        try:
+            ds = event.dataset
+            ds.file_meta = event.file_meta
+            uid = str(getattr(ds, "SOPInstanceUID", "") or generate_uid())
+            dest = out_dir / f"{uid}.dcm"
+            tmp = out_dir / f".{uid}.part"
+            ds.save_as(str(tmp), enforce_file_format=True)
+            tmp.replace(dest)
+        except Exception:  # noqa: BLE001 - tell the archive it failed
+            log.exception("C-GET: could not save a received object")
+            return 0xA701
+        result.saved += 1
+        result.saved_files.append(str(dest))
+        if on_object:
+            on_object(result.saved, state["remaining"])
+        return 0x0000
+
+    ae = AE(ae_title=node.calling(my_aetitle))
+    ae.add_requested_context(get_model)
+    roles = []
+    for cx in StoragePresentationContexts[:115]:   # 128-context cap
+        ae.add_requested_context(cx.abstract_syntax, ALL_TRANSFER_SYNTAXES)
+        roles.append(build_role(cx.abstract_syntax, scp_role=True))
+    ae.acse_timeout = ae.dimse_timeout = ae.network_timeout = timeout
+    assoc = ae.associate(node.host, node.port, ae_title=node.aetitle,
+                         ext_neg=roles, tls_args=tls_args,
+                         evt_handlers=[(evt.EVT_C_STORE, handle_store)])
+    if not assoc.is_established:
+        result.message = "Association rejected / aborted / failed."
+        return result
+    final = None
+    try:
+        for status, _ds in assoc.send_c_get(identifier, get_model):
+            if should_cancel and should_cancel():
+                result.cancelled = True
+                assoc.abort()
+                result.message = "Cancelled."
+                return result
+            if not status:
+                result.message = "No response (timeout or abort)."
+                break
+            final = status.Status
+            for attr, key in (("NumberOfCompletedSuboperations", "completed"),
+                              ("NumberOfFailedSuboperations", "failed"),
+                              ("NumberOfWarningSuboperations", "warning")):
+                if attr in status:
+                    setattr(result, key, int(getattr(status, attr) or 0))
+            if "NumberOfRemainingSuboperations" in status:
+                state["remaining"] = int(
+                    status.NumberOfRemainingSuboperations or 0)
+        result.ok = final in (0x0000, 0xB000) and not result.failed
+        if not result.message:
+            result.message = (f"Saved {result.saved} object(s) (completed "
+                              f"{result.completed}, failed {result.failed}).")
+    finally:
+        if assoc.is_established:
+            assoc.release()
     return result
