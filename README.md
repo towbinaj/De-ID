@@ -90,7 +90,17 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   picks up where a crash, stop or pause left off (an interrupted commit is
   finished first). The log holds no original identifiers: completed studies are
   listed by their new StudyInstanceUID, held studies by a one-way hash. Held
-  study details and the re-id crosswalk stay in the local data folder. Options:
+  study details and the re-id crosswalk stay in the local data folder.
+  **Fast resume:** the header index is saved on this computer (never in the
+  data folder, since folder and file names can carry PHI), linked to the
+  folder by a random run ID in its log, so resuming only lists the folder and
+  reads headers of new files. If the index is missing or no longer matches the
+  folder, Re-clean re-reads the headers instead — slower, never wrong. The
+  index is **deleted automatically** when every study is complete; anything
+  left (unfinished runs, held-study reports) is removed after **30 days**
+  unused, or now via **Settings → Clear Re-clean indexes**. A folder is
+  **locked to its project**: continuing with another project is refused
+  (use *Start fresh* to re-apply a different one). Options:
   **keep a copy of the originals** in another folder, **pause** (immediate and
   safe) or **stop**, retry held studies, and auto-pause to ask after *N*
   studies fail in a row. Drop/quarantine rules follow the project; files named

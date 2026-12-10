@@ -217,7 +217,8 @@ def test_failed_file_holds_the_whole_study_and_moves_on(tmp_path, monkeypatch):
     assert res.studies_held == 1 and res.studies_done == 1
     assert {f: f.read_bytes() for f in built[0][1]} == orig_a
     held = _rows(data, "study_held")
-    assert len(held) == 1 and held[0]["study_uid"].startswith("h:")
+    assert len(held) == 1 and held[0]["key"].startswith("h:")
+    assert held[0]["study_uid"] == ""
     assert built[0][0] not in reclean.log_path(data).read_text()
     # Review details (paths + errors) are local, not in the data folder.
     with open(res.review_path, encoding="utf-8") as fh:
@@ -233,7 +234,7 @@ def test_failed_file_holds_the_whole_study_and_moves_on(tmp_path, monkeypatch):
     monkeypatch.setenv("DEID_DATA", str(tmp_path / "localdata"))
     res3 = _run(data, options=reclean.RecleanOptions(retry_held=True))
     assert res3.studies_done == 1
-    assert reclean.read_log(data).held == set()
+    assert reclean.read_log(data).held_keys == set()
 
 
 def test_failure_streak_pauses_and_asks(tmp_path, monkeypatch):
@@ -340,3 +341,177 @@ def test_index_ignores_log_and_workdir(tmp_path):
     (data / "junk.bin").write_bytes(os.urandom(300))
     studies, tmps = reclean.index_folder(data)
     assert len(studies) == 1 and len(studies[0].files) == 2 and not tmps
+
+
+# --------------------------------------------------------------------------
+# Local index, run ID, project lock, cleanup
+# --------------------------------------------------------------------------
+def _count_header_reads(monkeypatch):
+    calls = []
+    real = reclean._read_study_uid
+
+    def spy(path):
+        calls.append(path)
+        return real(path)
+
+    monkeypatch.setattr(reclean, "_read_study_uid", spy)
+    return calls
+
+
+def _stop_after_studies(n):
+    ctl = reclean.RunControl()
+
+    def on_event(kind, info):
+        if kind == "study_done" and info["index"] >= n:
+            ctl.stop()
+    return ctl, on_event
+
+
+def test_index_is_local_and_linked_by_run_id(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("SMITH_A", "A", 2, False), ("SMITH_B", "B", 2, False)])
+    ctl, ev = _stop_after_studies(1)
+    res = _run(data, control=ctl, on_event=ev)
+    assert reclean.valid_run_id(res.run_id)
+    assert _rows(data, "run_start")[0]["run_id"] == res.run_id
+    idx = tmp_path / "localdata" / "reclean" / res.run_id / reclean.INDEX_NAME
+    assert idx.exists()
+    # Nothing index-like (paths with folder names) is written to the folder.
+    assert "SMITH_" not in reclean.log_path(data).read_text()
+    assert not list(data.rglob("*.gz"))
+
+
+def test_resume_uses_index_without_rereading_headers(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 3, True), ("b", "B", 3, True),
+                  ("c", "C", 3, False)])
+    ctl, ev = _stop_after_studies(1)
+    first = _run(data, control=ctl, on_event=ev)
+    calls = _count_header_reads(monkeypatch)
+    res = _run(data)
+    assert res.used_index and res.run_id == first.run_id
+    assert calls == []        # incl. study a's renamed files (done list)
+    assert res.studies_skipped == 1 and res.studies_done == 2
+    assert _rows(data, "run_resume")
+
+
+def test_new_files_are_indexed_on_resume(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    built = _build(data, [("a", "A", 2, False), ("b", "B", 2, False)])
+    ctl, ev = _stop_after_studies(1)
+    _run(data, control=ctl, on_event=ev)
+    # One more file of the unfinished study b, plus a brand-new study d.
+    save(make_ct(PatientID="B", StudyInstanceUID=built[1][0]),
+         data / "b" / "extra")
+    _build(data, [("d", "D", 2, False)])
+    calls = _count_header_reads(monkeypatch)
+    res = _run(data)
+    assert res.used_index and res.new_files == 3 and len(calls) == 3
+    assert res.studies_done == 2
+    uids = {dcmread(str(f)).StudyInstanceUID for f in (data / "b").iterdir()}
+    assert len(uids) == 1     # the extra file joined its own study
+
+
+def test_missing_index_falls_back_to_rescan(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 2, False), ("b", "B", 2, False)])
+    ctl, ev = _stop_after_studies(1)
+    first = _run(data, control=ctl, on_event=ev)
+    import shutil
+    shutil.rmtree(tmp_path / "localdata" / "reclean" / first.run_id)
+    res = _run(data)
+    assert not res.used_index and "no saved index" in res.index_note
+    assert res.run_id != first.run_id
+    assert res.studies_skipped == 1 and res.studies_done == 1
+    assert len(_rows(data, "study_complete")) == 2
+
+
+def test_changed_folder_falls_back_to_rescan(tmp_path):
+    data = tmp_path / "data"
+    built = _build(data, [("a", "A", 2, False), ("b", "B", 2, False)])
+    ctl, ev = _stop_after_studies(1)
+    first = _run(data, control=ctl, on_event=ev)
+    built[1][1][0].unlink()     # a pending file vanished
+    res = _run(data)
+    assert not res.used_index and "missing" in res.index_note
+    assert res.studies_done == 1
+    # The stale index of the abandoned run ID was removed.
+    assert reclean.load_index(first.run_id) is None
+
+
+def test_index_deleted_when_every_study_completes(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 2, False)])
+    res = _run(data)
+    assert res.index_deleted and reclean.load_index(res.run_id) is None
+
+
+def test_index_kept_while_studies_are_held(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    _build(data, [("a", "BAD", 2, False), ("b", "B", 1, False)])
+    _fail_for(monkeypatch, {"BAD"})
+    res = _run(data)
+    assert not res.index_deleted and reclean.load_index(res.run_id)
+    monkeypatch.undo()
+    monkeypatch.setenv("DEID_DATA", str(tmp_path / "localdata"))
+    res2 = _run(data, options=reclean.RecleanOptions(retry_held=True))
+    assert res2.used_index and res2.studies_done == 1
+    assert res2.index_deleted and reclean.load_index(res.run_id) is None
+    # The held-study review report outlives the index (30-day cleanup).
+    assert os.path.exists(res.review_path)
+
+
+def test_other_project_is_refused_until_start_fresh(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 1, False), ("b", "B", 1, False)])
+    ctl, ev = _stop_after_studies(1)
+    _run(data, control=ctl, on_event=ev)
+    before = {f: f.read_bytes() for f in _dicoms(data)}
+    with pytest.raises(reclean.ProjectMismatch):
+        _run(data, _proj(name="Other"))
+    assert {f: f.read_bytes() for f in _dicoms(data)} == before
+    reclean.archive_log(data)
+    res = _run(data, _proj(name="Other"))
+    assert res.studies_done == 2      # fresh log: everything is re-applied
+
+
+def test_crafted_run_id_cannot_steer_paths(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 1, False)])
+    reclean.RecleanLog(data).append("run_start", run_id="../../escape",
+                                    detail="Reclean", files=1, studies=1)
+    assert reclean.read_log(data).run_id == ""
+    res = _run(data)
+    assert res.studies_done == 1 and reclean.valid_run_id(res.run_id)
+    with pytest.raises(ValueError):
+        reclean.run_dir("../x")
+
+
+def test_cleanup_removes_runs_untouched_for_30_days(tmp_path):
+    import time
+    root = tmp_path / "localdata" / "reclean"
+    old, fresh, active = (root / "RC-000000000001", root / "RC-000000000002",
+                          root / "RC-000000000003")
+    for d in (old, fresh, active):
+        d.mkdir(parents=True)
+        (d / "held_x.csv").write_text("study,relative_path\n")
+    long_ago = time.time() - 31 * 86400
+    for d in (old, active):
+        os.utime(d / "held_x.csv", (long_ago, long_ago))
+        os.utime(d, (long_ago, long_ago))
+    removed, freed = reclean.cleanup_stale(keep={active.name})
+    assert removed == 1 and freed > 0
+    assert not old.exists() and fresh.exists() and active.exists()
+    assert reclean.local_usage()[0] == 2
+    assert reclean.clear_local()[0] == 2 and reclean.local_usage() == (0, 0)
+
+
+def test_resumes_append_to_one_crosswalk(tmp_path):
+    data = tmp_path / "data"
+    _build(data, [("a", "A", 1, False), ("b", "B", 1, False)])
+    ctl, ev = _stop_after_studies(1)
+    first = _run(data, control=ctl, on_event=ev)
+    second = _run(data)
+    assert first.crosswalk_path == second.crosswalk_path
+    with open(second.crosswalk_path, encoding="utf-8") as fh:
+        assert len(list(csv.reader(fh))) == 3   # header + 2 studies

@@ -45,7 +45,10 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   an existing folder, study by study (header index → per-file temp writes →
   manifest-driven commit swap), with a per-study `De-ID_reclean_log.csv` in the
   target folder (no original identifiers) that drives crash-safe resume. Failed
-  studies are held unchanged; pause/stop/fail-streak via `RunControl`.
+  studies are held unchanged; pause/stop/fail-streak via `RunControl`. The
+  header index (paths = possible PHI) lives only in the LOCAL data folder
+  (`reclean/<run id>/`), linked by a run ID in the log; deleted on completion,
+  30-day stale cleanup at launch. A folder is locked to its project.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
 
 ## Security & privacy — non-negotiable

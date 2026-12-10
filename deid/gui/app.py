@@ -106,6 +106,10 @@ class App(*_APP_BASES):
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
+        # Delete local Re-clean indexes / held-study reports (PHI) that have
+        # gone unused for 30 days. Off the UI thread; counts only in the log.
+        threading.Thread(target=self._cleanup_reclean, daemon=True).start()
+
         # Self-update: clean any leftover folders from a prior swap, then do a
         # quiet background check (built exe only; a no-op from source).
         self._update_info = None
@@ -116,6 +120,19 @@ class App(*_APP_BASES):
             except Exception:  # noqa: BLE001
                 pass
             self.after(2500, lambda: self.check_for_updates(manual=False))
+
+    @staticmethod
+    def _cleanup_reclean() -> None:
+        from ..engine import reclean
+        from ..logging_setup import get_logger
+        try:
+            removed, freed = reclean.cleanup_stale()
+        except Exception:  # noqa: BLE001
+            return
+        if removed:
+            get_logger("reclean").info(
+                "Removed %d unused Re-clean run folder(s) older than %d days "
+                "(%.1f MB).", removed, reclean.STALE_DAYS, freed / 1e6)
 
     # -- self-update -----------------------------------------------------
     def check_for_updates(self, manual: bool = False) -> None:

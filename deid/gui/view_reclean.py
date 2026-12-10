@@ -214,20 +214,28 @@ class RecleanView(View):
                 text="No previous Re-clean in this folder.", text_color=MUTED)
             self.start_btn.configure(text="Start")
             return
-        held = f", {len(st.held):,} held for review" if st.held else ""
+        held = (f", {len(st.held_keys):,} held for review"
+                if st.held_keys else "")
         if st.finished:
-            msg = (f"A previous Re-clean finished here ({len(st.completed):,} "
+            msg = (f"A previous Re-clean finished here ({st.completed:,} "
                    f"studies complete{held}). Start again to clean anything "
                    f"new; completed studies are skipped.")
         else:
-            msg = (f"An unfinished Re-clean was found ({len(st.completed):,} "
+            msg = (f"An unfinished Re-clean was found ({st.completed:,} "
                    f"studies complete{held}). Resume continues where it "
                    f"stopped; completed studies are skipped.")
+        if st.run_id and reclean.load_index(st.run_id) is not None:
+            msg += ("\nA saved index for this folder is on this computer — "
+                    "resume will not need to re-read every file.")
+        elif st.run_id and not st.finished:
+            msg += ("\nNo saved index on this computer — resume will re-read "
+                    "file headers first (slower, but safe).")
         if pending:
             msg += "\nAn interrupted study commit will be finished first."
         if st.project and st.project != self.app.active_project.name:
-            msg += (f"\n⚠ That run used project “{st.project}” — the selected "
-                    f"project is “{self.app.active_project.name}”.")
+            msg += (f"\n⚠ This folder is locked to project “{st.project}”. "
+                    f"Select that project to continue, or use Start fresh to "
+                    f"re-clean it with “{self.app.active_project.name}”.")
         self.state_lbl.configure(text=msg, text_color=_WARN
                                  if "⚠" in msg else ("gray10", "gray90"))
         self.start_btn.configure(text="Start" if st.finished else "Resume")
@@ -282,6 +290,16 @@ class RecleanView(View):
                                  parent=self)
             return
         p = self.app.active_project
+        try:
+            reclean.check_project(self.folder, p.name)
+        except reclean.ProjectMismatch as exc:
+            messagebox.showerror(
+                "Different project",
+                f"{exc}\n\nProfiles must not be mixed within one folder. "
+                f"Select “{exc.logged}” to continue this Re-clean, or use "
+                f"Start fresh to re-apply a different project to every "
+                f"study.", parent=self)
+            return
         try:
             streak = max(0, int(self.streak_var.get() or 0))
         except ValueError:
@@ -421,6 +439,12 @@ class RecleanView(View):
 
     def _handle(self, kind: str, info) -> None:
         if kind == "plan":
+            if info.get("used_index"):
+                extra = (f", plus {info['new_files']:,} new file(s) indexed"
+                         if info.get("new_files") else "")
+                self.log.write(f"Resuming from the saved index{extra}.")
+            elif info.get("note"):
+                self.log.write(f"Re-read file headers: {info['note']}.")
             self.log.write(
                 f"Found {info['studies']:,} studies. {info['todo']:,} to "
                 f"clean ({info['files']:,} files); {info['skipped']:,} "
@@ -497,6 +521,13 @@ class RecleanView(View):
         # Folder names can carry PHI: name the log file, not its full path.
         self.log.write(f"Per-study log: {reclean.LOG_NAME} in the re-cleaned "
                        f"folder.")
+        if res.index_deleted:
+            self.log.write("Every study is complete — the local resume index "
+                           "was deleted.")
+        elif not res.stopped and res.studies_held:
+            self.log.write(f"The local resume index is kept while studies "
+                           f"are held (removed after "
+                           f"{reclean.STALE_DAYS} days unused).")
         if res.studies_held:
             self.log.write("Held-study details (PHI — local only):")
             self.log.write(f"  {res.review_path}")
