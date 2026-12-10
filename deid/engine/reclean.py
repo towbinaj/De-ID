@@ -199,6 +199,15 @@ def tag_only_config(cfg: ReceiverConfig) -> ReceiverConfig:
                    remove_image_top_modality=[], remove_image_left_modality=[])
 
 
+def profile_fingerprint(cfg: ReceiverConfig) -> str:
+    """One-way fingerprint of the settings a Re-clean applies (tag-only), so a
+    resume can tell when the project's rules changed mid-folder."""
+    from dataclasses import asdict
+    blob = json.dumps(asdict(tag_only_config(cfg)), sort_keys=True,
+                      default=str)
+    return "p:" + hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
 def new_run_id() -> str:
     return "RC-" + secrets.token_hex(6)
 
@@ -269,6 +278,7 @@ class LogState:
     run_id: str = ""                                # latest run
     project: str = ""                               # latest run's project
     finished: bool = False                          # latest run finished
+    profile: str = ""                               # latest settings print
     completed_uids: set = field(default_factory=set)   # post-clean UIDs
     completed_keys: set = field(default_factory=set)
     held_keys: set = field(default_factory=set)
@@ -300,6 +310,7 @@ def read_log(folder: Path) -> LogState:
             rid = r.get("run_id", "")
             st.run_id = rid if valid_run_id(rid) else ""
             st.project = r.get("detail", "")
+            st.profile = r.get("key", "")
             st.finished = False
             if st.run_id:
                 st.run_counts[st.run_id] = (_int(r.get("files")),
@@ -467,34 +478,50 @@ def list_folder(folder: Path) -> tuple[list[str], list[str]]:
     return rels, tmps
 
 
-def _read_study_uid(path: str):
-    """(is_dicom, StudyInstanceUID) from a header-only read of ``path``."""
+def _read_header(path: str):
+    """(is_dicom, StudyInstanceUID, PatientID, StudyDate) - header-only."""
     try:
         with open(path, "rb") as fh:
             fh.seek(128)
             if fh.read(4) != b"DICM":
-                return False, ""
+                return False, "", "", ""
             fh.seek(0)
             ds = dcmread(fh, stop_before_pixels=True,
-                         specific_tags=["StudyInstanceUID"])
-            return True, _s(ds, "StudyInstanceUID")
+                         specific_tags=["StudyInstanceUID", "PatientID",
+                                        "StudyDate"])
+            return (True, _s(ds, "StudyInstanceUID"), _s(ds, "PatientID"),
+                    _s(ds, "StudyDate"))
     except Exception:  # noqa: BLE001 - unreadable header: let the study fail
-        return True, ""
+        return True, "", "", ""
+
+
+def _read_study_uid(path: str):
+    """(is_dicom, StudyInstanceUID) from a header-only read of ``path``."""
+    is_dcm, suid, _pid, _sd = _read_header(path)
+    return is_dcm, suid
 
 
 def index_files(folder: Path, rels: list[str],
                 on_progress: Callable[[int], None] | None = None,
-                control: RunControl | None = None):
+                control: RunControl | None = None,
+                earliest: dict | None = None):
     """Header-read ``rels`` and group them into studies.
 
     Returns ``(studies, ignored)``: studies sorted by first path (unnumbered),
-    and the non-DICOM files (so a resume need not look at them again).
+    and the non-DICOM files (so a resume need not look at them again). When
+    ``earliest`` is given it is filled with PatientID -> earliest StudyDate
+    (in memory only; seeds the "day 0" date mode).
     """
+    from .dates import parse_da
     folder = Path(folder)
     groups: dict[str, Study] = {}
     ignored: list[str] = []
     for n, rel in enumerate(rels, 1):
-        is_dcm, suid = _read_study_uid(str(folder / rel))
+        is_dcm, suid, pid, sdate = _read_header(str(folder / rel))
+        if earliest is not None and pid:
+            d = parse_da(sdate)
+            if d and (pid not in earliest or d < earliest[pid]):
+                earliest[pid] = d
         if not is_dcm:
             ignored.append(rel)
         else:
@@ -622,7 +649,8 @@ def _release_uid_maps(proc: Processor, before: set | None) -> None:
 # --------------------------------------------------------------------------
 def _plan_from_index(folder: Path, state: LogState, rels: list[str],
                      res: RecleanResult, emit: OnEvent,
-                     ctl: RunControl) -> list[Study] | None:
+                     ctl: RunControl, earliest: dict | None = None
+                     ) -> list[Study] | None:
     """Studies for ``state.run_id`` from its saved index, or ``None`` (with
     ``res.index_note`` set) when the index is missing or doesn't match."""
     run_id = state.run_id
@@ -653,7 +681,7 @@ def _plan_from_index(folder: Path, state: LogState, rels: list[str],
         res.new_files = len(new)
         found, ignored = index_files(folder, new,
                                      lambda n: emit("index", {"files": n}),
-                                     ctl)
+                                     ctl, earliest)
         by_key = {s.key: s for s in studies}
         nxt = max((s.n for s in studies), default=0)
         for s in found:
@@ -755,7 +783,8 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
 
     # 3) Plan: resume from the saved local index, else (re)build it.
     state = read_log(folder)
-    studies = (_plan_from_index(folder, state, rels, res, emit, ctl)
+    earliest: dict = {}     # PatientID -> first StudyDate (day-0 seeding)
+    studies = (_plan_from_index(folder, state, rels, res, emit, ctl, earliest)
                if state.run_id else None)
     if studies is not None:
         run_id = state.run_id
@@ -767,7 +796,7 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
         start_event = "run_start"
         found, ignored = index_files(folder, rels,
                                      lambda n: emit("index", {"files": n}),
-                                     ctl)
+                                     ctl, earliest)
         studies = []
         for s in found:
             if s.uid in state.completed_uids or s.key in state.completed_keys:
@@ -796,6 +825,8 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
 
     tcfg = tag_only_config(cfg)
     proc = Processor(tcfg, pseudonymizer=pseudonymizer)
+    if proc._date_mode() == "first_study":
+        proc.seed_date_anchors(earliest)
     rules = objectrules.parse_rules(drop_rules)
     inst_rules, series_rules = objectrules.split_by_scope(rules)
     qroot = paths.quarantine_dir() / "reclean" / run_id
@@ -809,6 +840,7 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
     res.review_path = str(review)
 
     rlog.append(start_event, run_id=run_id, detail=project_name,
+                key=profile_fingerprint(cfg),
                 files=sum(len(s.files) for s in studies),
                 studies=len(studies))
     streak = 0

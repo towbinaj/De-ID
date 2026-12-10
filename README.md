@@ -50,6 +50,19 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   Edit a project's recipe with **Edit rules** (or double-click it) in Projects,
   or pick it from **Editing project** at the top of Rules; switching projects
   with unsaved edits asks whether to save them.
+- **Date shifting** (Rules → *Dates*) — choose how dates are hidden:
+  **fixed date of birth for all patients** (01/01/1900 by default, 01/01/2000,
+  or a custom date; every other date moves with it, so age and intervals stay
+  exact), **day 0 = each patient's first study** (01/01/2000 by default; later
+  studies keep their real gap, remembered per patient across runs when
+  pseudonyms are on), a **random shift per patient** (±30 / 90 / 365 days or
+  custom, optionally in whole weeks to keep the weekday), **reduce precision**
+  (year / month), keep, or remove. Shifting covers **every** date and
+  date-time element, including ones nested in sequences. Independently, ages
+  **over 89 are capped at 90** (HIPAA Safe Harbor; on by default), Patient Age
+  is recalculated, and times of day can be set to 00:00:00. Existing projects
+  pick these up in Rules (they open with the defaults above). A Re-clean warns
+  before resuming if its project's rules changed since it started.
 - **Consistent pseudonyms, your way** — a persistent local crosswalk so the same
   patient or accession always maps to the same anonymized ID across runs and days.
   Sequential (`ID-000001`), salted hash, or a **trial scheme** like `TRIAL_0001`
