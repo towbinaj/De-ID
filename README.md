@@ -155,22 +155,28 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   flagged, not applied). The schema warns when a value would exceed DICOM's
   limits (16 characters for an accession). In *Day 0* date mode, day 0 is each
   patient's first study processed.
-- **Object types** (Rules) — keep, delete or quarantine dose reports, face
-  sheets, scanned documents, key objects (KO), presentation states (PR),
-  structured reports (SR) and secondary captures (SC). **All seven are deleted
-  by default** — these objects routinely carry PHI that tag de-identification
-  can't clean — so keeping one is a deliberate choice per profile. Types are recognized by
-  SOP class (dose SR, encapsulated PDF/CDA, KO, PR, SR, SC), plus editable
+- **Object types** (Rules) — keep, delete or quarantine whole objects by type:
+  dose reports, face sheets, scanned documents, **photos & video**, objects
+  with **burned-in annotation flagged**, key objects (KO), presentation states
+  (PR), structured reports (SR) and secondary captures (SC). These routinely
+  carry PHI that tag de-identification can't clean, so **every type is deleted
+  by default** and keeping one is a deliberate choice per profile — except
+  burned-in annotation, which defaults to **quarantine** (kept out of the
+  output, originals set aside for review), because nearly every ultrasound
+  image is flagged. Types are recognized by SOP class (dose SR, encapsulated
+  PDF/CDA, VL photographic and video, KO, PR, SR, SC), Modality (DOC, XC
+  external-camera photos), the Burned In Annotation = YES flag, and editable
   keyword lists matched against the series description of **secondary**
   objects only (screen saves, SC, documents) — so a dose screen saved as an SC
   follows the dose setting, and an ordinary CT series named "low dose" is
-  untouched. Applies to every run path (Quick, Run, Re-clean, Queue, Query →
+  untouched. Each object belongs to one type, checked in the order listed
+  (e.g. a flagged SC counts as burned-in, a flagged dose screen as a dose
+  report). Applies to every run path (Quick, Run, Re-clean, Queue, Query →
   De-ID → Send). For anything the types don't cover, **custom object rules**
   delete or quarantine objects whose tag matches a condition (any tag; equals /
   contains / regex / in / exists), per object or for the **whole series**, with
-  common rules ready to add (burned-in annotation flagged, clinical photos &
-  video, localizer / scout series, Modality OT, series description contains…).
-  Custom rules are checked before the types.
+  common rules ready to add (localizer / scout series, Modality OT, series
+  description contains…). Custom rules are checked before the types.
 - **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect
   one header (drop a file, or a folder and step through it with ◀ ▶), filter by
   text, tag class and VR validity, and **⚑ Flag PHI** to mark direct

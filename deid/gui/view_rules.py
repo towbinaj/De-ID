@@ -497,7 +497,9 @@ class RulesView(View):
         r += 1
         ctk.CTkLabel(
             f, text="These objects often carry PHI that tag de-identification "
-            "can't clean, so they are deleted unless you choose Keep. Keywords "
+            "can't clean, so they are deleted unless you choose Keep (burned-in "
+            "annotation: quarantined, since ultrasound is nearly always "
+            "flagged). Keywords "
             "(separated by |) are matched against the series description of "
             "secondary objects only (SC, documents, SR, screen saves).",
             anchor="w", justify="left", text_color=MUTED, wraplength=640,
@@ -624,7 +626,7 @@ class RulesView(View):
                                 else orl.DropRule.from_dict(d))
         filters = p.object_filters or {}
         for key, menu in self.obj_menus.items():
-            menu.set(_OBJ_LABELS.get(filters.get(key, orl.DEFAULT_FILTER),
+            menu.set(_OBJ_LABELS.get(filters.get(key, orl.default_filter(key)),
                                      "Delete"))
         for key, entry in self.obj_kw.items():
             self._set_entry(entry, (p.object_keywords or {}).get(
@@ -796,7 +798,7 @@ class RulesView(View):
         p.drop_rules = [d.to_dict() for d in drops if d is not None]
         # Every type stored explicitly, so a saved profile never changes
         # meaning if the default does.
-        p.object_filters = {k: _OBJ_ACTIONS.get(m.get(), orl.DEFAULT_FILTER)
+        p.object_filters = {k: _OBJ_ACTIONS.get(m.get(), orl.default_filter(k))
                             for k, m in self.obj_menus.items()}
         # Only store keyword lists that differ from the defaults.
         p.object_keywords = {

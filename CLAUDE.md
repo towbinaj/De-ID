@@ -76,12 +76,14 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   Pending results live in `qds/<hash>/pending.json` while the master is locked.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
-  `Project.object_filters` / `object_keywords`): keep / drop / quarantine KO,
-  PR, SR, dose, SC, face sheets, scanned docs with exclusive precedence; an
-  unmentioned type is DELETED (`objectrules.DEFAULT_FILTER`) and Rules saves all
-  seven explicitly. Custom object rules (`drop_rules`, any tag condition,
-  instance or series scope) run first; every run path uses
-  `Project.effective_drop_rules()`.
+  `Project.object_filters` / `object_keywords`): keep / drop / quarantine
+  dose, face sheets, scanned docs, photos & video (VL photographic/video SOPs,
+  Modality XC), burned-in annotation flagged (`BurnedInAnnotation == YES`), KO,
+  PR, SR, SC — one type per object, in that precedence. An unmentioned type
+  uses `objectrules.default_filter()`: DELETE, except burned-in = QUARANTINE
+  (ultrasound is nearly always flagged). Rules saves every type explicitly.
+  Custom object rules (`drop_rules`, any tag condition, instance or series
+  scope) run first; every run path uses `Project.effective_drop_rules()`.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
 
 ## Terminology

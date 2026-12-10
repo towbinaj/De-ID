@@ -93,7 +93,7 @@ class Project:
     # -- Object / series drop rules (wired up in the drop-rules phase) ---
     drop_rules: list = field(default_factory=list)       # list[dict]
     # Object types (engine/objectrules.CATEGORIES) -> keep | drop | quarantine;
-    # missing = objectrules.DEFAULT_FILTER (drop). Keyword lists override
+    # missing = objectrules.default_filter() (drop; burned-in: quarantine). Keyword lists override
     # objectrules.DEFAULT_KEYWORDS.
     object_filters: dict = field(default_factory=dict)
     object_keywords: dict = field(default_factory=dict)
@@ -265,7 +265,8 @@ class Project:
         from .engine import objectrules
         removed = [k for k, _ in objectrules.CATEGORIES
                    if (self.object_filters or {}).get(
-                       k, objectrules.DEFAULT_FILTER) in ("drop", "quarantine")]
+                       k, objectrules.default_filter(k))
+                   in ("drop", "quarantine")]
         if removed:
             parts.append(f"{len(removed)} object type(s) removed")
         if self.remove_image_top or self.remove_image_left:
