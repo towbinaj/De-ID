@@ -800,6 +800,7 @@ class RulesView(View):
         except Exception:  # noqa: BLE001 - a half-typed field: treat as dirty
             return None
         d.pop("name", None)
+        d.pop("naming", None)        # edited in Query → De-ID → Send
         return d
 
     def is_dirty(self) -> bool:

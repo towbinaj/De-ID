@@ -50,6 +50,7 @@ for pkg in ("customtkinter", "tkinterdnd2"):
 # pynetdicom registers SOP classes dynamically; pull in all submodules.
 hiddenimports += collect_submodules("pynetdicom")
 hiddenimports += collect_submodules("pydicom")
+hiddenimports += collect_submodules("openpyxl")   # master lists (.xlsx)
 
 # dicom-anonymizer (PS3.15 Basic Profile) ships action-table data files.
 _da, _db, _dh = collect_all("dicomanonymizer")

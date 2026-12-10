@@ -29,6 +29,7 @@ from .view_projects import ProjectsView
 from .view_rules import RulesView
 from .view_run import RunView
 from .view_reclean import RecleanView
+from .view_qds import QdsView
 from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
@@ -40,7 +41,7 @@ from .view_builder import ProfileBuilderView
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
-             RecleanView, PseudonymsView, QueueView]
+             RecleanView, QdsView, PseudonymsView, QueueView]
 # Header tools: inspection (ported from the DICOM Toolkit) + Profile Builder.
 TOOL_VIEWS = [TagListView, CompareView, ProfileBuilderView]
 CONFIG_VIEWS = [SettingsView]
@@ -290,7 +291,8 @@ class App(*_APP_BASES):
                              fg_color=view_color(key)).pack(side="left",
                                                             padx=(0, 6))
                 btn = ctk.CTkButton(
-                    item, text=cls.title, anchor="w", height=32,
+                    item, text=getattr(cls, "nav_title", "") or cls.title,
+                    anchor="w", height=32,
                     font=ctk.CTkFont(size=14), fg_color="transparent",
                     text_color=("gray10", "gray90"),
                     hover_color=("gray75", "gray25"),

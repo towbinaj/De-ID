@@ -122,6 +122,49 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   studies fail in a row. Drop/quarantine rules follow the project; files named
   after their SOPInstanceUID are renamed when the profile remaps UIDs. Pixel
   steps (blanking/OCR) are never applied in Re-clean — they need human review.
+- **Query → De-ID → Send** (master-list workflow) — point it at a CSV or Excel
+  list of accession numbers (MRN, Subject ID and Study ID columns optional) and
+  a source archive. For each row it **queries** the archive (C-FIND by
+  accession, plus MRN when the row has one), **retrieves** the study (C-GET —
+  the archive needs no route back to this machine), **de-identifies** it with
+  the chosen project (tags only, no pixel steps), writes it to the output
+  folder and optionally **sends** it (C-STORE) to a research archive, keeping
+  the output copy. The new name, MRN and accession — the study key — are
+  written back into **new columns at the end of the row** (`DeID Status`,
+  `DeID New Name`, `DeID New MRN`, `DeID New Accession`, `DeID Date`,
+  `DeID Note`); existing data is never overwritten, the list is backed up
+  first (to the local data folder), and Excel workbooks keep their other
+  sheets. Rows are matched safely: an accession shared by **different
+  patients** is flagged `ambiguous` and nothing is pulled (add the MRN and run
+  again); several studies for one patient are all retrieved and flagged
+  `done - review`; no match is `not found`. **Pause / Resume / Stop**, studies
+  in parallel (2 by default — one downloads while another is de-identified),
+  an auto-pause after *N* failures in a row, and *Retry failed / not-found
+  rows*. A later run only takes rows that aren't done, so you can **add new
+  subjects to the list** and run again. If the list is open in Excel when
+  results are due, they are kept locally and written when you close it and
+  Resume. Staged originals are deleted once a study is de-identified.
+  **Naming schema** (per project, *Naming schema…*): templates such as
+  `{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}` for the MRN and
+  `{TRIAL_NAME}_{SUBJECT_ID}_{STUDY_ID}` for the accession; the patient name is
+  the new MRN or its own template. Subject IDs are sequential or taken from a
+  list column; study IDs are sequential per subject, sequential across all
+  studies, or from a column. **Patient linkage** can be kept (all of a
+  patient's studies share one MRN) or broken (each study gets a new MRN). IDs
+  are remembered in the local pseudonym index, so numbering continues across
+  runs and a patient keeps one Subject ID (a conflicting value in the list is
+  flagged, not applied). The schema warns when a value would exceed DICOM's
+  limits (16 characters for an accession). In *Day 0* date mode, day 0 is each
+  patient's first study processed.
+- **Object types** (Rules) — keep, **delete** or quarantine dose reports, face
+  sheets, scanned documents, key objects (KO), presentation states (PR),
+  structured reports (SR) and secondary captures (SC). Types are recognized by
+  SOP class (dose SR, encapsulated PDF/CDA, KO, PR, SR, SC), plus editable
+  keyword lists matched against the series description of **secondary**
+  objects only (screen saves, SC, documents) — so a dose screen saved as an SC
+  follows the dose setting, and an ordinary CT series named "low dose" is
+  untouched. Applies to every run path (Quick, Run, Re-clean, Queue, Query →
+  De-ID → Send) alongside the custom drop rules.
 - **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect
   one header (drop a file, or a folder and step through it with ◀ ▶), filter by
   text, tag class and VR validity, and **⚑ Flag PHI** to mark direct
@@ -174,7 +217,8 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 ## Privacy & security
 
 Everything identifying stays **local**. The pseudonym crosswalk, re-id crosswalk
-CSVs, pixel-scan reports, quarantined originals, destinations, and settings live in
+CSVs, pixel-scan reports, quarantined originals, Query → De-ID → Send staging,
+pending results and master-list backups, destinations, and settings live in
 a git-ignored data folder — in the installed app, a per-user folder
 (`%LOCALAPPDATA%\De-ID`) kept outside the program folder so updates never touch
 it; when run from source, a portable `De-ID-data/` in the project tree. The public

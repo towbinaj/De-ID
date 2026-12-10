@@ -43,6 +43,7 @@ VIEW_COLORS: dict[str, str] = {
     "pseudonyms": "#5aa9c9",    # cyan
     "run": "#5cb85c",           # green
     "reclean": "#3fae9a",       # teal (in-place re-clean)
+    "qds": "#d08b3e",           # amber (query → de-id → send)
     "pixelscan": "#c96f5a",     # terracotta (pixel inspection)
     "queue": "#7fa650",         # olive
     "taglist": "#8e7cc3",       # lavender (header inspection)
