@@ -133,6 +133,26 @@ class Sample:
     flat: dict        # path -> (vr, keyword, value)
 
 
+def describe_sample(samples, total: int = 0) -> str:
+    """'1 image', '1 series · 40 images', '2 studies · 5 series · 300 images'
+    (counts only - no identifiers)."""
+    def uids(kw):
+        return {str(getattr(s.ds, kw, "") or "") for s in samples} - {""}
+    n = len(samples)
+    studies, series = len(uids("StudyInstanceUID")), len(uids("SeriesInstanceUID"))
+    imgs = f"{n:,} image" + ("s" if n != 1 else "")
+    if n == 1:
+        text = imgs
+    elif studies <= 1:
+        text = (f"1 series · {imgs}" if series <= 1
+                else f"1 study · {series} series · {imgs}")
+    else:
+        text = f"{studies} studies · {series} series · {imgs}"
+    if total > n:
+        text += f" (sampled from {total:,})"
+    return text
+
+
 def read_samples(files, on_progress=None, should_cancel=None) -> list[Sample]:
     out: list[Sample] = []
     n = len(files)
@@ -334,7 +354,7 @@ def evaluate(samples: list[Sample], project, edits: dict | None = None,
                         "targets are left to the profile until then.")
     if proj.pseudonymize and proj.pseudonym_tags:
         ev.notes.append("Pseudonyms use preview numbering; a real run "
-                        "continues from the project's pseudonym index.")
+                        "continues from the profile's pseudonym index.")
     cfg = _preview_config(proj)
     index = None
     pseudo = None

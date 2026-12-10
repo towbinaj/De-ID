@@ -1,4 +1,4 @@
-"""Master list (CSV / XLSX) for the Query → De-ID → Send workflow.
+"""Master list (CSV / XLSX) for the Q/R De-ID workflow.
 
 A master list is the user's own spreadsheet: one row per study to fetch, with
 an accession number and (optionally) an MRN, a predefined Subject ID / Study ID,
@@ -32,6 +32,8 @@ from .. import paths
 from ..logging_setup import get_logger
 
 log = get_logger("engine.masterlist")
+
+DATA_SUBDIR = "qrdeid"   # local data folder for Q/R De-ID
 
 COL_STATUS = "DeID Status"
 COL_NAME = "DeID New Name"
@@ -203,7 +205,7 @@ def guess_column(headers: list, *candidates: str) -> str:
 def backup(path) -> Path:
     """Copy the master file into the local data folder (PHI stays local)."""
     path = Path(path)
-    d = paths.data_dir() / "qds" / "backups"
+    d = paths.data_dir() / DATA_SUBDIR / "backups"
     d.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = d / f"{path.stem}_{stamp}{path.suffix}"

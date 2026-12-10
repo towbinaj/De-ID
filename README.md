@@ -6,7 +6,7 @@ double-click program built for *frequent* de-id work.
 It reuses the proven de-identification engine from the DICOM Toolkit (PS3.15 Basic
 Confidentiality Profile, consistent UID remapping, age-preserving date shifting,
 crosswalk morphing, pixel blanking) and wraps it in a workflow designed around
-saved, re-runnable **Projects** instead of one dense form.
+saved, re-runnable **Profiles** instead of one dense form.
 
 ## Download
 
@@ -45,10 +45,10 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   **distinct patients** a folder holds and warns (with a one-click fix) when a
   setting would collapse a mixed folder into one blank identity. On by default via
   per-patient pseudonyms.
-- **Projects** — define a de-id recipe once (profile, dates, drop rules, pixel/OCR,
+- **Profiles** — define a de-id recipe once (tag rules, dates, object types, pixel/OCR,
   pseudonym policy, source, destination) and re-run it on new files with one click.
-  Edit a project's recipe with **Edit rules** (or double-click it) in Projects,
-  or pick it from **Editing project** at the top of Rules; switching projects
+  Edit a profile's recipe with **Edit rules** (or double-click it) in Profiles,
+  or pick it from **Editing profile** at the top of Rules; switching profiles
   with unsaved edits asks whether to save them.
 - **Date shifting** (Rules → *Dates*) — choose how dates are hidden:
   **fixed date of birth for all patients** (01/01/1900 by default, 01/01/2000,
@@ -57,12 +57,14 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   studies keep their real gap, remembered per patient across runs when
   pseudonyms are on), a **random shift per patient** (±30 / 90 / 365 days or
   custom, optionally in whole weeks to keep the weekday), **reduce precision**
-  (year / month), keep, or remove. Shifting covers **every** date and
+  (year / month), keep, or **replace with a dummy date** (every date becomes
+  `00010101` and every time 00:00:00 — valid DICOM, but ages and intervals are
+  lost). Shifting covers **every** date and
   date-time element, including ones nested in sequences. Independently, ages
   **over 89 are capped at 90** (HIPAA Safe Harbor; on by default), Patient Age
-  is recalculated, and times of day can be set to 00:00:00. Existing projects
-  pick these up in Rules (they open with the defaults above). A Re-clean warns
-  before resuming if its project's rules changed since it started.
+  is recalculated, and times of day can be set to 00:00:00. Existing profiles
+  pick these up in Rules (they open with the defaults above). A De-ID on Disk run warns
+  before resuming if its profile's rules changed since it started.
 - **Consistent pseudonyms, your way** — a persistent local crosswalk so the same
   patient or accession always maps to the same anonymized ID across runs and days.
   Sequential (`ID-000001`), salted hash, or a **trial scheme** like `TRIAL_0001`
@@ -71,9 +73,6 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 - **Re-identification crosswalk** — after a run, a CSV maps each study back to the
   original patient/accession (one row per study), written to a local, secure
   folder — never into the de-identified output that gets shared.
-- **Object/series drop rules** — automatically drop or quarantine whole instances
-  or series by rule (Secondary Capture, encapsulated PDFs, scanned documents, …),
-  which commonly carry burned-in PHI.
 - **Burned-in pixel text (OCR)** — detect and redact burned-in PHI beyond fixed
   rectangle blanking. Two modes: redact **all** detected text, or **PHI-only**,
   which compares OCR'd text to the study's **own metadata** (name / MRN /
@@ -94,15 +93,15 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   rule** vs **by OCR**. The results list is collapsible — studies start collapsed
   and expand on click — so large reports stay responsive. Overview + per-finding
   CSV reports are written to a local, secure folder. The same known-region toggle
-  is available on a **Project** recipe (Rules view) so batch de-id uses it too.
-- **Re-clean (in place, resumable)** — de-identify the DICOM *tags* of an
+  is available on a **Profile** recipe (Rules view) so batch de-id uses it too.
+- **De-ID on Disk (in place, resumable)** — de-identify the DICOM *tags* of an
   existing folder **in place**, built for folders of hundreds of thousands of
-  images. Pick the folder and a project profile; De-ID indexes the folder from
+  images. Pick the folder and a De-ID profile; De-ID indexes the folder from
   headers only, then cleans **one study at a time**, holding one file in memory
   at a time. Originals are replaced only after **every** file in a study has
   succeeded, so a study is never left half-cleaned; if any file fails, the whole
   study is **held for review** (left unchanged) and the run moves on. Each
-  study is logged to `De-ID_reclean_log.csv` **in that folder**, and **Resume**
+  study is logged to `De-ID_ondisk_log.csv` **in that folder**, and **Resume**
   picks up where a crash, stop or pause left off (an interrupted commit is
   finished first). The log holds no original identifiers: completed studies are
   listed by their new StudyInstanceUID, held studies by a one-way hash. Held
@@ -111,23 +110,23 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   data folder, since folder and file names can carry PHI), linked to the
   folder by a random run ID in its log, so resuming only lists the folder and
   reads headers of new files. If the index is missing or no longer matches the
-  folder, Re-clean re-reads the headers instead — slower, never wrong. The
+  folder, De-ID on Disk re-reads the headers instead — slower, never wrong. The
   index is **deleted automatically** when every study is complete; anything
   left (unfinished runs, held-study reports) is removed after **30 days**
-  unused, or now via **Settings → Clear Re-clean indexes**. A folder is
-  **locked to its project**: continuing with another project is refused
+  unused, or now via **Settings → Clear De-ID on Disk indexes**. A folder is
+  **locked to its profile**: continuing with another profile is refused
   (use *Start fresh* to re-apply a different one). Options:
   **keep a copy of the originals** in another folder, **pause** (immediate and
   safe) or **stop**, retry held studies, and auto-pause to ask after *N*
-  studies fail in a row. Drop/quarantine rules follow the project; files named
+  studies fail in a row. Drop/quarantine rules follow the profile; files named
   after their SOPInstanceUID are renamed when the profile remaps UIDs. Pixel
-  steps (blanking/OCR) are never applied in Re-clean — they need human review.
-- **Query → De-ID → Send** (master-list workflow) — point it at a CSV or Excel
+  steps (blanking/OCR) are never applied in De-ID on Disk — they need human review.
+- **Q/R De-ID** (master-list workflow) — point it at a CSV or Excel
   list of accession numbers (MRN, Subject ID and Study ID columns optional) and
   a source archive. For each row it **queries** the archive (C-FIND by
   accession, plus MRN when the row has one), **retrieves** the study (C-GET —
   the archive needs no route back to this machine), **de-identifies** it with
-  the chosen project (tags only, no pixel steps), writes it to the output
+  the chosen profile (tags only, no pixel steps), writes it to the output
   folder and optionally **sends** it (C-STORE) to a research archive, keeping
   the output copy. The new name, MRN and accession — the study key — are
   written back into **new columns at the end of the row** (`DeID Status`,
@@ -144,7 +143,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   subjects to the list** and run again. If the list is open in Excel when
   results are due, they are kept locally and written when you close it and
   Resume. Staged originals are deleted once a study is de-identified.
-  **Naming schema** (per project, *Naming schema…*): templates such as
+  **Naming schema** (per profile, *Naming schema…*): templates such as
   `{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}` for the MRN and
   `{TRIAL_NAME}_{SUBJECT_ID}_{STUDY_ID}` for the accession; the patient name is
   the new MRN or its own template. Subject IDs are sequential or taken from a
@@ -156,15 +155,28 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   flagged, not applied). The schema warns when a value would exceed DICOM's
   limits (16 characters for an accession). In *Day 0* date mode, day 0 is each
   patient's first study processed.
-- **Object types** (Rules) — keep, **delete** or quarantine dose reports, face
-  sheets, scanned documents, key objects (KO), presentation states (PR),
-  structured reports (SR) and secondary captures (SC). Types are recognized by
-  SOP class (dose SR, encapsulated PDF/CDA, KO, PR, SR, SC), plus editable
+- **Object types** (Rules) — keep, delete or quarantine whole objects by type:
+  dose reports, face sheets, scanned documents, **photos & video**, objects
+  with **burned-in annotation flagged**, key objects (KO), presentation states
+  (PR), structured reports (SR) and secondary captures (SC). These routinely
+  carry PHI that tag de-identification can't clean, so **every type is deleted
+  by default** and keeping one is a deliberate choice per profile — except
+  burned-in annotation, which defaults to **quarantine** (kept out of the
+  output, originals set aside for review), because nearly every ultrasound
+  image is flagged. Types are recognized by SOP class (dose SR, encapsulated
+  PDF/CDA, VL photographic and video, KO, PR, SR, SC), Modality (DOC, XC
+  external-camera photos), the Burned In Annotation = YES flag, and editable
   keyword lists matched against the series description of **secondary**
   objects only (screen saves, SC, documents) — so a dose screen saved as an SC
   follows the dose setting, and an ordinary CT series named "low dose" is
-  untouched. Applies to every run path (Quick, Run, Re-clean, Queue, Query →
-  De-ID → Send) alongside the custom drop rules.
+  untouched. Each object belongs to one type, checked in the order listed
+  (e.g. a flagged SC counts as burned-in, a flagged dose screen as a dose
+  report). Applies to every run path (Quick, Run, De-ID on Disk, Queue,
+  Q/R De-ID). For anything the types don't cover, **custom object rules**
+  delete or quarantine objects whose tag matches a condition (any tag; equals /
+  contains / regex / in / exists), per object or for the **whole series**, with
+  common rules ready to add (localizer / scout series, Modality OT, series
+  description contains…). Custom rules are checked before the types.
 - **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect
   one header (drop a file, or a folder and step through it with ◀ ▶), filter by
   text, tag class and VR validity, and **⚑ Flag PHI** to mark direct
@@ -174,23 +186,25 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   Lister CSV. Tag values stay on screen and in the CSVs you choose to save; they
   are never written to the log. (The Toolkit's IOD conformance check and
   DICOMDIR builder are not included.)
-- **Profile Builder** (Tools) — build or check a project's tag profile on a
-  real data sample. Load a folder (up to 500 files, spread across its series)
-  and pick a baseline project: the real engine runs on in-memory copies and
+- **Profile Builder** (Tools) — build or check a De-ID profile's tag rules on a
+  real data sample. Drop an image, a series, a study or any folder onto the
+  drop zone, or use Folder… / Files… — no need to say which it is (up to 500
+  files are sampled, spread across its series)
+  and pick a baseline profile: the real engine runs on in-memory copies and
   every tag shows its value **before and after** side by side, the action that
   applies, and **residual PHI** (⛔ an identifier that survives or free text
   carrying the patient's name/ID; ⚠ real dates, un-remapped UIDs, kept private
   tags or free text to review). Select tags and set **Keep / Remove / Blank /
   Replace / Pseudonymize / Morph** (morph = look up values in a crosswalk CSV by
-  the key tag's original value); the preview updates. Save as a **new project**
+  the key tag's original value); the preview updates. Save as a **new profile**
   or back into the baseline (with a warning). Rules → **Open in Profile
-  Builder** evaluates the project you are editing. Previews write nothing, use a
+  Builder** evaluates the profile you are editing. Previews write nothing, use a
   throwaway pseudonym index (numbering is preview-only) and log no values.
   Per-tag rules apply wherever the tag occurs, including inside sequences;
   private tags can be kept individually, or **Strip ALL private tags** overrides
   those Keeps.
 - **Receive → anonymize → export queue** — a C-STORE inbox / watch-folder that
-  de-identifies incoming studies against the active project and forwards them to a
+  de-identifies incoming studies against the active profile and forwards them to a
   research PACS/VNA. The inbox listens on **loopback only** (`127.0.0.1`) by
   default so it isn't reachable from other machines; widen the bind address and
   set an **allowed calling-AE list** in Settings when you intend to receive from
@@ -208,7 +222,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   **Icon Image Sequence**, **overlay** and **curve** planes, and **encapsulated
   document** streams (PDF/CDA/STL/…). It also flags a non-zero 128-byte
   **preamble** (the PE/DICOM polyglot, CVE-2019-11687); the preamble is zeroed on
-  every written object regardless. Enable it per **Project** (Rules view) when
+  every written object regardless. Enable it per **Profile** (Rules view) when
   de-identifying externally-sourced data. It does **not** sanitize primary pixel
   data — a crafted JPEG/JPEG2000/RLE bitstream is only neutralized by transcoding,
   which this pass does not do — and it is a structural control, not a malware
@@ -217,7 +231,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 ## Privacy & security
 
 Everything identifying stays **local**. The pseudonym crosswalk, re-id crosswalk
-CSVs, pixel-scan reports, quarantined originals, Query → De-ID → Send staging,
+CSVs, pixel-scan reports, quarantined originals, Q/R De-ID staging,
 pending results and master-list backups, destinations, and settings live in
 a git-ignored data folder — in the installed app, a per-user folder
 (`%LOCALAPPDATA%\De-ID`) kept outside the program folder so updates never touch

@@ -42,8 +42,8 @@ VIEW_COLORS: dict[str, str] = {
     "rules": "#d4a017",         # gold
     "pseudonyms": "#5aa9c9",    # cyan
     "run": "#5cb85c",           # green
-    "reclean": "#3fae9a",       # teal (in-place re-clean)
-    "qds": "#d08b3e",           # amber (query → de-id → send)
+    "ondisk": "#3fae9a",       # teal (in-place De-ID on Disk)
+    "qrdeid": "#d08b3e",           # amber (Q/R De-ID)
     "pixelscan": "#c96f5a",     # terracotta (pixel inspection)
     "queue": "#7fa650",         # olive
     "taglist": "#8e7cc3",       # lavender (header inspection)

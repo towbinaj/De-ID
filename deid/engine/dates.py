@@ -13,7 +13,9 @@ Two phases, because the attribute profile (PS3.15 Basic) blanks most dates:
 
 Modes:
 
-* ``remove``      - leave it to the profile (dates blanked).
+* ``remove``      - leave it to the profile: every date becomes the
+                    dummy 00010101 and every time 000000 (UI: "Replace
+                    with dummy date").
 * ``keep``        - real dates (the profile's retain list).
 * ``baseline``    - fixed DOB for every patient (default 1900-01-01); all of a
                     patient's dates move by the same offset, so age and

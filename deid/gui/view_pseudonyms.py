@@ -23,7 +23,7 @@ _SHOWN_LIMIT = 500
 class PseudonymsView(View):
     key = "pseudonyms"
     title = "Pseudonyms"
-    description = ("The original → pseudonym crosswalk for the active project "
+    description = ("The original → pseudonym crosswalk for the active profile "
                   "(local only; this is how you re-identify).")
 
     def build(self) -> None:
@@ -82,7 +82,7 @@ class PseudonymsView(View):
 
         if total == 0:
             self.count_lbl.configure(
-                text="No pseudonyms yet — run a project with pseudonymization "
+                text="No pseudonyms yet — run a profile with pseudonymization "
                 "enabled (set it in Rules).")
         else:
             shown = len(rows)

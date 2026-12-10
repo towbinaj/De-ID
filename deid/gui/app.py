@@ -28,8 +28,8 @@ from .view_quick import QuickView
 from .view_projects import ProjectsView
 from .view_rules import RulesView
 from .view_run import RunView
-from .view_reclean import RecleanView
-from .view_qds import QdsView
+from .view_ondisk import OnDiskView
+from .view_qrdeid import QrDeidView
 from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
@@ -41,7 +41,7 @@ from .view_builder import ProfileBuilderView
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
-             RecleanView, QdsView, PseudonymsView, QueueView]
+             OnDiskView, QrDeidView, PseudonymsView, QueueView]
 # Header tools: inspection (ported from the DICOM Toolkit) + Profile Builder.
 TOOL_VIEWS = [TagListView, CompareView, ProfileBuilderView]
 CONFIG_VIEWS = [SettingsView]
@@ -112,9 +112,9 @@ class App(*_APP_BASES):
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
-        # Delete local Re-clean indexes / held-study reports (PHI) that have
+        # Delete local De-ID on Disk indexes / held-study reports (PHI) that have
         # gone unused for 30 days. Off the UI thread; counts only in the log.
-        threading.Thread(target=self._cleanup_reclean, daemon=True).start()
+        threading.Thread(target=self._cleanup_ondisk, daemon=True).start()
 
         # Self-update: clean any leftover folders from a prior swap, then do a
         # quiet background check (built exe only; a no-op from source).
@@ -128,17 +128,17 @@ class App(*_APP_BASES):
             self.after(2500, lambda: self.check_for_updates(manual=False))
 
     @staticmethod
-    def _cleanup_reclean() -> None:
-        from ..engine import reclean
+    def _cleanup_ondisk() -> None:
+        from ..engine import ondisk
         from ..logging_setup import get_logger
         try:
-            removed, freed = reclean.cleanup_stale()
+            removed, freed = ondisk.cleanup_stale()
         except Exception:  # noqa: BLE001
             return
         if removed:
-            get_logger("reclean").info(
-                "Removed %d unused Re-clean run folder(s) older than %d days "
-                "(%.1f MB).", removed, reclean.STALE_DAYS, freed / 1e6)
+            get_logger("ondisk").info(
+                "Removed %d unused De-ID on Disk run folder(s) older than %d days "
+                "(%.1f MB).", removed, ondisk.STALE_DAYS, freed / 1e6)
 
     # -- self-update -----------------------------------------------------
     def check_for_updates(self, manual: bool = False) -> None:
@@ -240,7 +240,7 @@ class App(*_APP_BASES):
             anchor="w", padx=16, pady=(0, 10))
 
         # Active-project selector: the one project every view operates on.
-        ctk.CTkLabel(self.sidebar, text="ACTIVE PROJECT",
+        ctk.CTkLabel(self.sidebar, text="ACTIVE PROFILE",
                      font=ctk.CTkFont(size=11, weight="bold"),
                      text_color=MUTED).pack(anchor="w", padx=16, pady=(6, 2))
         self.project_menu = ctk.CTkOptionMenu(
@@ -378,7 +378,7 @@ class App(*_APP_BASES):
 
     def _update_proj_status(self) -> None:
         self.proj_status.configure(
-            text=f"Project: {self.active_project.name}")
+            text=f"Profile: {self.active_project.name}")
 
     # -- destinations ----------------------------------------------------
     def remember_destination(self, key: str, name: str) -> None:
@@ -406,12 +406,12 @@ class App(*_APP_BASES):
         return -50 <= x <= sw - 100 and -20 <= y <= sh - 100
 
     def _on_close(self) -> None:
-        rv = self.views.get("reclean")
+        rv = self.views.get("ondisk")
         if rv is not None and getattr(rv, "running", False):
             from tkinter import messagebox
             if not messagebox.askyesno(
-                    "Re-clean is running",
-                    "A Re-clean is in progress. Close anyway?\n\nIt is safe: "
+                    "De-ID on Disk is running",
+                    "A De-ID on Disk is in progress. Close anyway?\n\nIt is safe: "
                     "the study in progress is left unchanged and redone when "
                     "you resume from the folder's log.", parent=self):
                 return

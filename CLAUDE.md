@@ -20,9 +20,9 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   preview → one click). The preview counts **distinct patients** and warns, with a
   one-click fix, when a run would collapse a mixed folder into one blank identity
   (`engine/scan.py`); the default project keeps patients separate out of the box.
-- **Projects**: a named JSON config bundling profile + dates + object-drop rules +
+- **Profiles** (`Project` in code): a named JSON config bundling tag rules + dates + object types +
   pixel/OCR + pseudonym policy + source + destination; pick one and run with a click.
-- **Object/series drop rules**: drop or quarantine whole SOP instances / series by
+- **Custom object rules** (`drop_rules`): drop or quarantine whole SOP instances / series by
   rule (e.g. `Modality == SC`, Secondary Capture / Encapsulated PDF, scanned docs).
 - **Pseudonym index**: a persistent SQLite crosswalk so the same patient/accession
   maps to the same pseudonym across runs and days (re-id is local-only). Modes:
@@ -41,13 +41,13 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   review** status, can redact matches into corrected copies, and flags pattern
   "suspects"; its overview + findings reports list burned-in text (PHI) → local
   `pixelscan/` folder only, never logged.
-- **Re-clean** (`engine/reclean.py`, Re-clean view): in-place, tag-only de-id of
+- **De-ID on Disk** (`engine/ondisk.py`, `view_ondisk.py`): in-place, tag-only de-id of
   an existing folder, study by study (header index → per-file temp writes →
-  manifest-driven commit swap), with a per-study `De-ID_reclean_log.csv` in the
+  manifest-driven commit swap), with a per-study `De-ID_ondisk_log.csv` in the
   target folder (no original identifiers) that drives crash-safe resume. Failed
   studies are held unchanged; pause/stop/fail-streak via `RunControl`. The
   header index (paths = possible PHI) lives only in the LOCAL data folder
-  (`reclean/<run id>/`), linked by a run ID in the log; deleted on completion,
+  (`ondisk/<run id>/`), linked by a run ID in the log; deleted on completion,
   30-day stale cleanup at launch. A folder is locked to its project.
 - **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
   `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
@@ -64,22 +64,33 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   baseline. Engine semantics it relies on: custom rules apply inside sequences
   too; private-tag KEEP survives at its exact tag unless `strip_all_private`;
   morph looks its key up in the ORIGINAL values.
-- **Query → De-ID → Send** (`engine/qds.py`, `view_qds.py`; master list I/O in
+- **Q/R De-ID** (`engine/qrdeid.py`, `view_qrdeid.py`; master list I/O in
   `engine/masterlist.py`, naming in `engine/naming.py`, C-FIND/C-GET in
   `net/scu.py`): per master-list row, C-FIND (accession + MRN) → naming-schema
   IDs (assigned in row order, persisted in the pseudonym index as kinds
-  "Subject ID" / "Study ID") → C-GET into LOCAL staging (`qds/<hash>/staging`)
+  "Subject ID" / "Study ID") → C-GET into LOCAL staging (`qrdeid/<hash>/staging`)
   → de-id (tags only, identifiers stamped; the schema owns PatientID /
   PatientName / AccessionNumber) → publish into the output folder → optional
   C-STORE → results appended as new `DeID *` columns (write-once study key,
   never overwrites). Ambiguous accession (≥2 patients, no MRN) is never pulled.
-  Pending results live in `qds/<hash>/pending.json` while the master is locked.
+  Pending results live in `qrdeid/<hash>/pending.json` while the master is locked.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
-  `Project.object_filters` / `object_keywords`): keep / drop / quarantine KO,
-  PR, SR, dose, SC, face sheets, scanned docs with exclusive precedence; every
-  run path uses `Project.effective_drop_rules()`.
+  `Project.object_filters` / `object_keywords`): keep / drop / quarantine
+  dose, face sheets, scanned docs, photos & video (VL photographic/video SOPs,
+  Modality XC), burned-in annotation flagged (`BurnedInAnnotation == YES`), KO,
+  PR, SR, SC — one type per object, in that precedence. An unmentioned type
+  uses `objectrules.default_filter()`: DELETE, except burned-in = QUARANTINE
+  (ultrasound is nearly always flagged). Rules saves every type explicitly.
+  Custom object rules (`drop_rules`, any tag condition, instance or series
+  scope) run first; every run path uses `Project.effective_drop_rules()`.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
+
+## Terminology
+In the UI and docs a saved recipe is a **profile** ("De-ID profile"); the code
+still calls it `Project` (`project.py`, `ProjectStore`, the `projects/` data
+folder, view key `"projects"`) so saved files stay compatible. Use "profile" in
+any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
 
 ## Security & privacy — non-negotiable
 - **The GitHub repo is public and must stay secret-free.** Never commit real AE
@@ -139,11 +150,11 @@ hooks or signing unless asked.
   `anon_profiles.py` (vendored profiles), plus (added over the phases) `objectrules.py`,
   `pseudonyms.py`, `ocr.py`, `ctpscript.py`, `phimatch.py` (match OCR text to a
   study's own metadata), `scan.py` (header-only folder preview + patient-separation),
-  `reclean.py` (in-place, resumable study-by-study re-clean), `compare.py` /
+  `ondisk.py` (in-place, resumable study-by-study De-ID on Disk), `compare.py` /
   `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister + Tag Compare, vendored
   from the Toolkit: header listing, diff, class, VR validity, PHI flag),
-  `profilebuilder.py` (sample-based profile evaluation + editing), `qds.py` /
-  `masterlist.py` / `naming.py` (Query → De-ID → Send), `dates.py`
+  `profilebuilder.py` (sample-based profile evaluation + editing), `qrdeid.py` /
+  `masterlist.py` / `naming.py` (Q/R De-ID), `dates.py`
   (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
   sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
@@ -156,7 +167,7 @@ hooks or signing unless asked.
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · Re-clean · Query → Send · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare ·
+  Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare ·
   Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled

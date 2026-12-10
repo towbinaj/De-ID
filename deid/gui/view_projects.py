@@ -17,7 +17,7 @@ from .widgets import PAD
 
 class ProjectsView(View):
     key = "projects"
-    title = "Projects"
+    title = "Profiles"
     description = ("Saved de-id recipes. Select one, then Edit rules (or "
                    "double-click it) to change what it does.")
 
@@ -43,7 +43,7 @@ class ProjectsView(View):
                       command=self._export).pack(side="right", padx=6)
 
         self.listframe = ctk.CTkScrollableFrame(self.body,
-                                                label_text="Projects")
+                                                label_text="Profiles")
         self.listframe.grid(row=1, column=0, sticky="nsew", padx=PAD,
                             pady=(0, PAD))
         self.listframe.grid_columnconfigure(0, weight=1)
@@ -134,7 +134,7 @@ class ProjectsView(View):
         return f"{base} {i}"
 
     def _new(self) -> None:
-        proj = Project(name=self._unique_name("New project"))
+        proj = Project(name=self._unique_name("New profile"))
         self.app.projects.save(proj)
         self.app.set_active_project(proj.name)
 
@@ -147,13 +147,13 @@ class ProjectsView(View):
 
     def _rename(self) -> None:
         cur = self.app.active_project
-        new = simpledialog.askstring("Rename project", "New name:",
+        new = simpledialog.askstring("Rename profile", "New name:",
                                      initialvalue=cur.name, parent=self)
         if not new or new.strip() == cur.name:
             return
         new = new.strip()
         if new in self.app.projects.names():
-            messagebox.showerror("Rename", "A project with that name exists.",
+            messagebox.showerror("Rename", "A profile with that name exists.",
                                  parent=self)
             return
         old = cur.name
@@ -165,8 +165,8 @@ class ProjectsView(View):
     def _export(self) -> None:
         cur = self.app.active_project
         path = filedialog.asksaveasfilename(
-            title="Export project", defaultextension=".json",
-            filetypes=[("De-ID project", "*.json")],
+            title="Export profile", defaultextension=".json",
+            filetypes=[("De-ID profile", "*.json")],
             initialfile=f"{cur.name}.json")
         if not path:
             return
@@ -182,18 +182,18 @@ class ProjectsView(View):
 
     def _import(self) -> None:
         path = filedialog.askopenfilename(
-            title="Import project",
-            filetypes=[("De-ID project", "*.json"), ("All files", "*.*")])
+            title="Import profile",
+            filetypes=[("De-ID profile", "*.json"), ("All files", "*.*")])
         if not path:
             return
         try:
             with open(path, encoding="utf-8") as fh:
                 proj = Project.from_dict(json.load(fh))
         except (OSError, ValueError, TypeError) as exc:
-            messagebox.showerror("Import", f"Not a valid project file: {exc}",
+            messagebox.showerror("Import", f"Not a valid profile file: {exc}",
                                  parent=self)
             return
-        proj.name = self._unique_name(proj.name or "Imported project")
+        proj.name = self._unique_name(proj.name or "Imported profile")
         self.app.projects.save(proj)
         self.app.set_active_project(proj.name)
         messagebox.showinfo("Import", f"Imported as '{proj.name}'.",
@@ -202,10 +202,10 @@ class ProjectsView(View):
     def _delete(self) -> None:
         cur = self.app.active_project
         if len(self.app.projects.names()) <= 1:
-            messagebox.showinfo("Projects", "Keep at least one project.",
+            messagebox.showinfo("Profiles", "Keep at least one profile.",
                                 parent=self)
             return
-        if not messagebox.askyesno("Delete project",
+        if not messagebox.askyesno("Delete profile",
                                    f"Delete '{cur.name}'?", parent=self):
             return
         self.app.projects.delete(cur.name)

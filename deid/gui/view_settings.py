@@ -121,7 +121,7 @@ class SettingsView(View):
         self._build_prefs()
         self._build_receiver()
         self._build_destinations()
-        self._build_reclean()
+        self._build_ondisk()
         self._build_about()
 
     # -- preferences -----------------------------------------------------
@@ -202,58 +202,58 @@ class SettingsView(View):
                                       sticky="w", padx=PAD, pady=(4, 0))
         self._render_dests()
 
-    def _build_reclean(self) -> None:
-        from ..engine import reclean
+    def _build_ondisk(self) -> None:
+        from ..engine import ondisk
         f = self.form
-        section(f, "Re-clean local data").grid(
+        section(f, "De-ID on Disk local data").grid(
             row=15, column=0, columnspan=2, sticky="w", padx=PAD,
             pady=(12, 4))
         ctk.CTkLabel(
             f, anchor="w", justify="left", wraplength=620,
             text=(f"Resume indexes and held-study reports (PHI — kept on this "
-                  f"computer only). Removed automatically when a Re-clean "
-                  f"completes, or after {reclean.STALE_DAYS} days unused.")
+                  f"computer only). Removed automatically when a De-ID on Disk "
+                  f"completes, or after {ondisk.STALE_DAYS} days unused.")
         ).grid(row=16, column=0, columnspan=2, sticky="w", padx=PAD)
         row = ctk.CTkFrame(f, fg_color="transparent")
         row.grid(row=17, column=0, columnspan=2, sticky="w", padx=PAD,
                  pady=(4, 0))
-        self.reclean_lbl = ctk.CTkLabel(row, text="")
-        self.reclean_lbl.pack(side="left")
-        ctk.CTkButton(row, text="Clear Re-clean indexes…", width=180,
+        self.ondisk_lbl = ctk.CTkLabel(row, text="")
+        self.ondisk_lbl.pack(side="left")
+        ctk.CTkButton(row, text="Clear De-ID on Disk indexes…", width=180,
                       fg_color="#a33", hover_color="#c44",
-                      command=self._clear_reclean).pack(side="left", padx=PAD)
-        self._refresh_reclean_usage()
+                      command=self._clear_ondisk).pack(side="left", padx=PAD)
+        self._refresh_ondisk_usage()
 
-    def _refresh_reclean_usage(self) -> None:
-        from ..engine import reclean
-        n, size = reclean.local_usage()
-        self.reclean_lbl.configure(
+    def _refresh_ondisk_usage(self) -> None:
+        from ..engine import ondisk
+        n, size = ondisk.local_usage()
+        self.ondisk_lbl.configure(
             text=f"{n} run folder(s), {size / 1e6:.1f} MB")
 
-    def _clear_reclean(self) -> None:
+    def _clear_ondisk(self) -> None:
         from tkinter import messagebox
-        from ..engine import reclean
-        rv = self.app.views.get("reclean")
+        from ..engine import ondisk
+        rv = self.app.views.get("ondisk")
         if rv is not None and getattr(rv, "running", False):
-            messagebox.showinfo("Re-clean", "A Re-clean is running — stop it "
+            messagebox.showinfo("De-ID on Disk", "A De-ID on Disk is running — stop it "
                                 "first.", parent=self)
             return
-        n, size = reclean.local_usage()
+        n, size = ondisk.local_usage()
         if not n:
-            messagebox.showinfo("Re-clean", "There is no local Re-clean data.",
+            messagebox.showinfo("De-ID on Disk", "There is no local De-ID on Disk data.",
                                 parent=self)
             return
         if not messagebox.askyesno(
-                "Clear Re-clean indexes",
-                f"Delete {n} local Re-clean run folder(s) "
+                "Clear De-ID on Disk indexes",
+                f"Delete {n} local De-ID on Disk run folder(s) "
                 f"({size / 1e6:.1f} MB): resume indexes and held-study "
-                f"reports?\n\nUnfinished Re-cleans can still resume — they "
+                f"reports?\n\nUnfinished De-ID on Disk runs can still resume — they "
                 f"re-read file headers first. The logs in the data folders "
                 f"are not touched.", parent=self):
             return
-        removed, freed = reclean.clear_local()
-        self._refresh_reclean_usage()
-        messagebox.showinfo("Re-clean", f"Removed {removed} run folder(s) "
+        removed, freed = ondisk.clear_local()
+        self._refresh_ondisk_usage()
+        messagebox.showinfo("De-ID on Disk", f"Removed {removed} run folder(s) "
                             f"({freed / 1e6:.1f} MB).", parent=self)
 
     def _build_about(self) -> None:
@@ -443,7 +443,7 @@ class SettingsView(View):
             f"Destinations added: {summary['destinations_added']} "
             f"(skipped {summary['destinations_skipped']})\n"
             f"Settings applied: {', '.join(summary['settings']) or 'none'}\n"
-            f"Projects added: {summary['projects_added']}", parent=self)
+            f"Profiles added: {summary['projects_added']}", parent=self)
 
     def _reload_prefs_widgets(self) -> None:
         s = self.app.settings

@@ -1,4 +1,4 @@
-"""Naming schema for the Query → De-ID → Send workflow.
+"""Naming schema for the Q/R De-ID workflow.
 
 The new PatientID (MRN), AccessionNumber and PatientName are built from
 templates such as ``{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}``. The IDs behind

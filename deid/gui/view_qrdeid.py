@@ -1,9 +1,9 @@
-"""Query → De-ID → Send view: process a master list of accession numbers.
+"""Q/R De-ID view: process a master list of accession numbers.
 
 Pick the master CSV/XLSX and map its columns, pick the source archive, the
 project (its tag profile, object-type filters and naming schema), an output
 folder and, optionally, a destination to send to. Start runs
-``engine/qds.py`` on a worker thread; results are written back into new
+``engine/qrdeid.py`` on a worker thread; results are written back into new
 columns of the master list. Pause / Resume / Stop; a later Start only takes
 rows that aren't done yet (new rows, and failed ones with "Retry").
 
@@ -24,8 +24,8 @@ import customtkinter as ctk
 
 from ..engine import masterlist as ml
 from ..engine import naming as nm
-from ..engine import qds
-from ..engine.reclean import RunControl
+from ..engine import qrdeid
+from ..engine.ondisk import RunControl
 from .base import View
 from .theme import MUTED
 from .widgets import PAD, DestinationPicker, LogBox
@@ -208,10 +208,9 @@ class NamingDialog(ctk.CTkToplevel):
         self.destroy()
 
 
-class QdsView(View):
-    key = "qds"
-    title = "Query → De-ID → Send"
-    nav_title = "Query → Send"
+class QrDeidView(View):
+    key = "qrdeid"
+    title = "Q/R De-ID"
     description = ("Work through a master list: query and retrieve each study, "
                    "de-identify it, optionally send it, and record the study "
                    "key in the list.")
@@ -269,14 +268,14 @@ class QdsView(View):
 
         # source archive
         self.source = DestinationPicker(form, self.app, label="",
-                                        remember_key="qds_source")
+                                        remember_key="qrdeid_source")
         ctk.CTkLabel(form, text="Source archive", anchor="w").grid(
             row=r, column=0, sticky="w", pady=2)
         self.source.grid(row=r, column=1, sticky="ew", padx=(PAD, 0), pady=2)
         r += 1
 
         # project + naming
-        ctk.CTkLabel(form, text="Project", anchor="w").grid(
+        ctk.CTkLabel(form, text="Profile", anchor="w").grid(
             row=r, column=0, sticky="w", pady=2)
         prow = ctk.CTkFrame(form, fg_color="transparent")
         prow.grid(row=r, column=1, sticky="ew", padx=(PAD, 0))
@@ -310,7 +309,7 @@ class QdsView(View):
                         command=self._toggle_send).grid(row=r, column=0,
                                                         sticky="w", pady=2)
         self.dest = DestinationPicker(form, self.app, label="",
-                                      remember_key="qds_dest")
+                                      remember_key="qrdeid_dest")
         self.dest.grid(row=r, column=1, sticky="ew", padx=(PAD, 0), pady=2)
         r += 1
 
@@ -369,7 +368,7 @@ class QdsView(View):
         holder.grid_columnconfigure(0, weight=1)
         self._style()
         self.tree = ttk.Treeview(holder, columns=[c[0] for c in _COLUMNS],
-                                 show="headings", style="Qds.Treeview",
+                                 show="headings", style="QrDeid.Treeview",
                                  height=6)
         for cid, head, width, anchor in _COLUMNS:
             self.tree.heading(cid, text=head)
@@ -383,7 +382,7 @@ class QdsView(View):
         for status, (d, light) in _STATUS_COLORS.items():
             self.tree.tag_configure(status, background=d if dark else light)
 
-        self.log = LogBox(b, logger_name="qds", height=54)
+        self.log = LogBox(b, logger_name="qrdeid", height=54)
         self.log.grid(row=4, column=0, sticky="ew", padx=PAD, pady=PAD)
 
         for picker in (self.source, self.dest):    # detail beside the menu
@@ -406,12 +405,12 @@ class QdsView(View):
         except tk.TclError:
             pass
         size = max(9, int(10 * scale))
-        st.configure("Qds.Treeview", background=bg, fieldbackground=bg,
+        st.configure("QrDeid.Treeview", background=bg, fieldbackground=bg,
                      foreground=fg, rowheight=int(22 * scale),
                      font=("Segoe UI", size), borderwidth=0)
-        st.configure("Qds.Treeview.Heading", background=head, foreground=fg,
+        st.configure("QrDeid.Treeview.Heading", background=head, foreground=fg,
                      font=("Segoe UI", size, "bold"))
-        st.map("Qds.Treeview", background=[("selected", "#1f6aa5")],
+        st.map("QrDeid.Treeview", background=[("selected", "#1f6aa5")],
                foreground=[("selected", "#ffffff")])
 
     # -- state ---------------------------------------------------------------
@@ -511,7 +510,7 @@ class QdsView(View):
         values = [_NONE] + heads
         for menu in self.col_menus.values():
             menu.configure(values=values)
-        saved = qds.load_job_settings(path) if first else {}
+        saved = qrdeid.load_job_settings(path) if first else {}
         guesses = {
             "acc": ml.guess_column(heads, "AccessionNumber", "Accession",
                                    "Acc"),
@@ -552,13 +551,13 @@ class QdsView(View):
         v = self.col_menus[key].get()
         return "" if v == _NONE else v
 
-    def _run_options(self) -> qds.QdsOptions:
+    def _run_options(self) -> qrdeid.QrDeidOptions:
         def num(var, default, lo, hi):
             try:
                 return max(lo, min(hi, int(var.get().strip())))
             except ValueError:
                 return default
-        return qds.QdsOptions(
+        return qrdeid.QrDeidOptions(
             master_path=str(self.master_path or ""),
             sheet=self.mlist.sheet if self.mlist else "",
             accession_col=self._col("acc"), mrn_col=self._col("mrn"),
@@ -573,14 +572,14 @@ class QdsView(View):
                 text="Choose the master list and its accession column."
                 if self.mlist is None else "Pick the accession column.")
             return
-        res = qds.QdsResult()
-        rows = qds.select_rows(self.mlist, self._run_options(), res)
+        res = qrdeid.QrDeidResult()
+        rows = qrdeid.select_rows(self.mlist, self._run_options(), res)
         parts = [f"{len(self.mlist.rows):,} rows", f"{len(rows):,} to process",
                  f"{res.skipped_done:,} done"]
         if res.skipped_failed:
             parts.append(f"{res.skipped_failed:,} failed earlier "
                          "(Retry includes them)")
-        pend = qds.pending_count(self.master_path)
+        pend = qrdeid.pending_count(self.master_path)
         if pend:
             parts.append(f"{pend} result(s) waiting to be written")
         self.preview_lbl.configure(text=" · ".join(parts))
@@ -636,7 +635,7 @@ class QdsView(View):
         opts = self._run_options()
         src = self.source.get_node()
         dest = self.dest.get_node() if self.send_var.get() else None
-        qds.save_job_settings(self.master_path, {
+        qrdeid.save_job_settings(self.master_path, {
             "columns": {k: self._col(k) for k in self.col_menus},
             "project": p.name, "out_dir": self.out_dir, "source": src.name,
             "dest": dest.name if dest else self.dest.combo.get(),
@@ -649,10 +648,10 @@ class QdsView(View):
         self._t0 = time.monotonic()
         self.bar.set(0)
         # Names only: no original identifiers go to the log.
-        self.log.write(f"--- Query → De-ID → Send started [{p.name}] "
+        self.log.write(f"--- Q/R De-ID started [{p.name}] "
                        f"source {src.name}"
                        + (f", sending to {dest.name}" if dest else "") + " ---")
-        run = qds.QdsRun(
+        run = qrdeid.QrDeidRun(
             opts, p, src, my_aetitle=self.app.settings.my_aetitle,
             index=self.app.pseudonyms, dest=dest, control=self.control,
             on_row=lambda e: self._events.put(("row", e)),
@@ -663,12 +662,12 @@ class QdsView(View):
             try:
                 res = run.run()
             except Exception as exc:  # noqa: BLE001 - surface, don't crash
-                res = qds.QdsResult(message=f"Error: {type(exc).__name__}")
+                res = qrdeid.QrDeidResult(message=f"Error: {type(exc).__name__}")
             self._events.put(("done", res))
 
         self._set_running(True)
         self._thread = threading.Thread(target=work, daemon=True,
-                                        name="qds-run")
+                                        name="qrdeid-run")
         self._thread.start()
         self.after(200, self._poll)
 
@@ -723,7 +722,7 @@ class QdsView(View):
         elif self.running or not self._events.empty():
             self.after(200, self._poll)
 
-    def _add_row(self, e: qds.RowEvent) -> None:
+    def _add_row(self, e: qrdeid.RowEvent) -> None:
         # Table only (set via insert, never mirrored to the log).
         self.tree.insert("", 0, values=(e.number, e.status, e.new_mrn,
                                         e.new_accession, e.objects, e.note),
@@ -746,7 +745,7 @@ class QdsView(View):
             f"  ·  {mins:.0f} min" + ("  ·  PAUSED" if s.get("paused") else "")))
         self.active_lbl.configure(text="\n".join(s.get("active", [])[:4]))
 
-    def _finish(self, res: qds.QdsResult) -> None:
+    def _finish(self, res: qrdeid.QrDeidResult) -> None:
         self._set_running(False)
         self.active_lbl.configure(text="")
         self.log.write(

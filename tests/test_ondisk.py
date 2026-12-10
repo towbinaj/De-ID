@@ -13,7 +13,7 @@ import pytest
 from pydicom import dcmread
 from pydicom.uid import generate_uid
 
-from deid.engine import reclean
+from deid.engine import ondisk
 from deid.engine.processing import Processor
 from deid.engine.pseudonyms import PseudonymIndex
 from deid.project import Project
@@ -46,26 +46,26 @@ def _build(root, studies):
 
 
 def _proj(**kw):
-    base = dict(name="Reclean", basic_profile=True)
+    base = dict(name="OnDisk", basic_profile=True)
     base.update(kw)
     return Project(**base)
 
 
 def _run(folder, proj=None, **kw):
     proj = proj or _proj()
-    return reclean.run_reclean(folder, proj.to_receiver_config(),
+    return ondisk.run_ondisk(folder, proj.to_receiver_config(),
                                project_name=proj.name,
                                drop_rules=proj.drop_rules, **kw)
 
 
 def _dicoms(folder):
     return sorted(p for p in folder.rglob("*")
-                  if p.is_file() and not p.name.startswith("De-ID_reclean")
-                  and reclean.WORK_DIR not in p.parts)
+                  if p.is_file() and not p.name.startswith("De-ID_ondisk_log")
+                  and ondisk.WORK_DIR not in p.parts)
 
 
 def _rows(folder, event=None):
-    rows = reclean.RecleanLog(folder).rows()
+    rows = ondisk.OnDiskLog(folder).rows()
     return [r for r in rows if event is None or r["event"] == event]
 
 
@@ -79,8 +79,8 @@ def test_cleans_in_place_and_logs_each_study(tmp_path):
     assert res.files_cleaned == 5
     files = _dicoms(data)
     assert len(files) == 5
-    assert not list(data.rglob("*" + reclean.TMP_SUFFIX))
-    assert not (data / reclean.WORK_DIR / reclean.MANIFEST).exists()
+    assert not list(data.rglob("*" + ondisk.TMP_SUFFIX))
+    assert not (data / ondisk.WORK_DIR / ondisk.MANIFEST).exists()
     new_uids = set()
     for f in files:
         ds = dcmread(str(f))
@@ -101,7 +101,7 @@ def test_log_holds_no_original_identifiers(tmp_path):
     built = _build(data, [("SMITH_A", "A", 2, True)])
     sops = [f.name.replace(".dcm", "") for _, fs in built for f in fs]
     _run(data)
-    text = reclean.log_path(data).read_text(encoding="utf-8")
+    text = ondisk.log_path(data).read_text(encoding="utf-8")
     for needle in ["SMITH", "ACCA", built[0][0], *sops]:
         assert needle not in text
 
@@ -134,7 +134,7 @@ def test_stop_mid_study_leaves_it_untouched_then_resume(tmp_path):
     data = tmp_path / "data"
     built = _build(data, [("a", "A", 2, False), ("b", "B", 3, False)])
     orig_b = {f: f.read_bytes() for f in built[1][1]}
-    ctl = reclean.RunControl()
+    ctl = ondisk.RunControl()
     seen = {"study": 0}
 
     def on_event(kind, info):
@@ -147,7 +147,7 @@ def test_stop_mid_study_leaves_it_untouched_then_resume(tmp_path):
     assert res.stopped and res.studies_done == 1
     # Study b: originals byte-identical, no temp files left behind.
     assert {f: f.read_bytes() for f in built[1][1]} == orig_b
-    assert not list(data.rglob("*" + reclean.TMP_SUFFIX))
+    assert not list(data.rglob("*" + ondisk.TMP_SUFFIX))
     assert _rows(data, "run_stopped")
     after_a = {f: f.read_bytes() for f in (data / "a").iterdir()}
 
@@ -162,28 +162,28 @@ def test_stray_temp_files_from_a_crash_are_swept(tmp_path):
     data = tmp_path / "data"
     built = _build(data, [("a", "A", 2, False)])
     f0 = built[0][1][0]
-    (f0.parent / (f0.name + reclean.TMP_SUFFIX)).write_bytes(f0.read_bytes())
+    (f0.parent / (f0.name + ondisk.TMP_SUFFIX)).write_bytes(f0.read_bytes())
     res = _run(data)
     assert res.tmp_swept == 1 and res.studies_done == 1
-    assert not list(data.rglob("*" + reclean.TMP_SUFFIX))
+    assert not list(data.rglob("*" + ondisk.TMP_SUFFIX))
     assert len(_dicoms(data)) == 2
 
 
 def test_crash_during_commit_is_finished_on_resume(tmp_path, monkeypatch):
     data = tmp_path / "data"
     _build(data, [("a", "A", 4, True)])
-    real = reclean._apply_commit
+    real = ondisk._apply_commit
 
     def half_commit(folder, manifest):
         ops = manifest["ops"]
         real(folder, {**manifest, "ops": ops[:2]})
         raise KeyboardInterrupt("simulated crash mid-commit")
 
-    monkeypatch.setattr(reclean, "_apply_commit", half_commit)
+    monkeypatch.setattr(ondisk, "_apply_commit", half_commit)
     with pytest.raises(KeyboardInterrupt):
         _run(data)
-    assert (data / reclean.WORK_DIR / reclean.MANIFEST).exists()
-    monkeypatch.setattr(reclean, "_apply_commit", real)
+    assert (data / ondisk.WORK_DIR / ondisk.MANIFEST).exists()
+    monkeypatch.setattr(ondisk, "_apply_commit", real)
 
     res = _run(data)
     assert res.recovered_commit
@@ -194,7 +194,7 @@ def test_crash_during_commit_is_finished_on_resume(tmp_path, monkeypatch):
     assert len(uids) == 1          # every file in the same, new study
     assert all(dcmread(str(f)).PatientIdentityRemoved == "YES" for f in files)
     assert len(_rows(data, "study_complete")) == 1
-    assert not list(data.rglob("*" + reclean.TMP_SUFFIX))
+    assert not list(data.rglob("*" + ondisk.TMP_SUFFIX))
 
 
 def _fail_for(monkeypatch, bad_pids):
@@ -219,7 +219,7 @@ def test_failed_file_holds_the_whole_study_and_moves_on(tmp_path, monkeypatch):
     held = _rows(data, "study_held")
     assert len(held) == 1 and held[0]["key"].startswith("h:")
     assert held[0]["study_uid"] == ""
-    assert built[0][0] not in reclean.log_path(data).read_text()
+    assert built[0][0] not in ondisk.log_path(data).read_text()
     # Review details (paths + errors) are local, not in the data folder.
     with open(res.review_path, encoding="utf-8") as fh:
         rev = list(csv.DictReader(fh))
@@ -232,9 +232,9 @@ def test_failed_file_holds_the_whole_study_and_moves_on(tmp_path, monkeypatch):
     # ...and retries it on request, once it is fixed.
     monkeypatch.undo()
     monkeypatch.setenv("DEID_DATA", str(tmp_path / "localdata"))
-    res3 = _run(data, options=reclean.RecleanOptions(retry_held=True))
+    res3 = _run(data, options=ondisk.OnDiskOptions(retry_held=True))
     assert res3.studies_done == 1
-    assert reclean.read_log(data).held_keys == set()
+    assert ondisk.read_log(data).held_keys == set()
 
 
 def test_failure_streak_pauses_and_asks(tmp_path, monkeypatch):
@@ -242,7 +242,7 @@ def test_failure_streak_pauses_and_asks(tmp_path, monkeypatch):
     _build(data, [(f"s{i}", "BAD", 1, False) for i in range(3)]
            + [("ok", "OK", 1, False)])
     _fail_for(monkeypatch, {"BAD"})
-    ctl = reclean.RunControl()
+    ctl = ondisk.RunControl()
     streaks = []
 
     def on_event(kind, info):
@@ -252,7 +252,7 @@ def test_failure_streak_pauses_and_asks(tmp_path, monkeypatch):
             ctl.resume()           # the user chose "keep going"
 
     res = _run(data, control=ctl, on_event=on_event,
-               options=reclean.RecleanOptions(fail_streak_limit=2))
+               options=ondisk.OnDiskOptions(fail_streak_limit=2))
     assert streaks == [2]
     assert res.studies_held == 3 and res.studies_done == 1
 
@@ -261,10 +261,10 @@ def test_failure_streak_stop(tmp_path, monkeypatch):
     data = tmp_path / "data"
     _build(data, [(f"s{i}", "BAD", 1, False) for i in range(3)])
     _fail_for(monkeypatch, {"BAD"})
-    ctl = reclean.RunControl()
+    ctl = ondisk.RunControl()
     res = _run(data, control=ctl,
                on_event=lambda k, i: ctl.stop() if k == "streak" else None,
-               options=reclean.RecleanOptions(fail_streak_limit=2))
+               options=ondisk.OnDiskOptions(fail_streak_limit=2))
     assert res.stopped and res.studies_held == 2
 
 
@@ -292,11 +292,11 @@ def test_keep_originals_copies_before_overwriting(tmp_path):
     built = _build(data, [("a", "A", 2, True)])
     orig = {f.relative_to(data): f.read_bytes() for f in built[0][1]}
     backup = tmp_path / "originals"
-    _run(data, options=reclean.RecleanOptions(keep_originals=backup))
+    _run(data, options=ondisk.OnDiskOptions(keep_originals=backup))
     for rel, blob in orig.items():
         assert (backup / rel).read_bytes() == blob
     with pytest.raises(ValueError):
-        _run(data, options=reclean.RecleanOptions(
+        _run(data, options=ondisk.OnDiskOptions(
             keep_originals=data / "inside"))
 
 
@@ -308,7 +308,7 @@ def test_pixel_steps_are_never_applied(tmp_path):
     save(ds, data / "img")
     proj = _proj(remove_image_top=2, ocr_enabled=True,
                  pixel_regions_enabled=True)
-    cfg = reclean.tag_only_config(proj.to_receiver_config())
+    cfg = ondisk.tag_only_config(proj.to_receiver_config())
     assert not cfg.ocr_enabled and not cfg.pixel_regions_enabled
     assert cfg.remove_image_top == 0
     _run(data, proj)
@@ -321,7 +321,7 @@ def test_crosswalk_goes_to_local_folder(tmp_path):
     proj = _proj(pseudonymize=True, pseudonym_tags=["PatientID"],
                  pseudonym_mode="custom", pseudonym_prefix="TRIAL")
     idx = PseudonymIndex(tmp_path / "p.sqlite3")
-    res = reclean.run_reclean(data, proj.to_receiver_config(),
+    res = ondisk.run_ondisk(data, proj.to_receiver_config(),
                               project_name=proj.name,
                               pseudonymizer=proj.build_pseudonymizer(idx))
     assert not res.crosswalk_path.startswith(str(data))
@@ -335,11 +335,11 @@ def test_crosswalk_goes_to_local_folder(tmp_path):
 def test_index_ignores_log_and_workdir(tmp_path):
     data = tmp_path / "data"
     _build(data, [("a", "A", 2, False)])
-    (data / reclean.WORK_DIR).mkdir()
-    (data / reclean.LOG_NAME).write_text("x")
+    (data / ondisk.WORK_DIR).mkdir()
+    (data / ondisk.LOG_NAME).write_text("x")
     (data / "notes.txt").write_text("x")
     (data / "junk.bin").write_bytes(os.urandom(300))
-    studies, tmps = reclean.index_folder(data)
+    studies, tmps = ondisk.index_folder(data)
     assert len(studies) == 1 and len(studies[0].files) == 2 and not tmps
 
 
@@ -348,18 +348,18 @@ def test_index_ignores_log_and_workdir(tmp_path):
 # --------------------------------------------------------------------------
 def _count_header_reads(monkeypatch):
     calls = []
-    real = reclean._read_header
+    real = ondisk._read_header
 
     def spy(path):
         calls.append(path)
         return real(path)
 
-    monkeypatch.setattr(reclean, "_read_header", spy)
+    monkeypatch.setattr(ondisk, "_read_header", spy)
     return calls
 
 
 def _stop_after_studies(n):
-    ctl = reclean.RunControl()
+    ctl = ondisk.RunControl()
 
     def on_event(kind, info):
         if kind == "study_done" and info["index"] >= n:
@@ -372,12 +372,12 @@ def test_index_is_local_and_linked_by_run_id(tmp_path):
     _build(data, [("SMITH_A", "A", 2, False), ("SMITH_B", "B", 2, False)])
     ctl, ev = _stop_after_studies(1)
     res = _run(data, control=ctl, on_event=ev)
-    assert reclean.valid_run_id(res.run_id)
+    assert ondisk.valid_run_id(res.run_id)
     assert _rows(data, "run_start")[0]["run_id"] == res.run_id
-    idx = tmp_path / "localdata" / "reclean" / res.run_id / reclean.INDEX_NAME
+    idx = tmp_path / "localdata" / ondisk.DATA_SUBDIR / res.run_id / ondisk.INDEX_NAME
     assert idx.exists()
     # Nothing index-like (paths with folder names) is written to the folder.
-    assert "SMITH_" not in reclean.log_path(data).read_text()
+    assert "SMITH_" not in ondisk.log_path(data).read_text()
     assert not list(data.rglob("*.gz"))
 
 
@@ -418,7 +418,7 @@ def test_missing_index_falls_back_to_rescan(tmp_path):
     ctl, ev = _stop_after_studies(1)
     first = _run(data, control=ctl, on_event=ev)
     import shutil
-    shutil.rmtree(tmp_path / "localdata" / "reclean" / first.run_id)
+    shutil.rmtree(tmp_path / "localdata" / ondisk.DATA_SUBDIR / first.run_id)
     res = _run(data)
     assert not res.used_index and "no saved index" in res.index_note
     assert res.run_id != first.run_id
@@ -436,14 +436,14 @@ def test_changed_folder_falls_back_to_rescan(tmp_path):
     assert not res.used_index and "missing" in res.index_note
     assert res.studies_done == 1
     # The stale index of the abandoned run ID was removed.
-    assert reclean.load_index(first.run_id) is None
+    assert ondisk.load_index(first.run_id) is None
 
 
 def test_index_deleted_when_every_study_completes(tmp_path):
     data = tmp_path / "data"
     _build(data, [("a", "A", 2, False)])
     res = _run(data)
-    assert res.index_deleted and reclean.load_index(res.run_id) is None
+    assert res.index_deleted and ondisk.load_index(res.run_id) is None
 
 
 def test_index_kept_while_studies_are_held(tmp_path, monkeypatch):
@@ -451,12 +451,12 @@ def test_index_kept_while_studies_are_held(tmp_path, monkeypatch):
     _build(data, [("a", "BAD", 2, False), ("b", "B", 1, False)])
     _fail_for(monkeypatch, {"BAD"})
     res = _run(data)
-    assert not res.index_deleted and reclean.load_index(res.run_id)
+    assert not res.index_deleted and ondisk.load_index(res.run_id)
     monkeypatch.undo()
     monkeypatch.setenv("DEID_DATA", str(tmp_path / "localdata"))
-    res2 = _run(data, options=reclean.RecleanOptions(retry_held=True))
+    res2 = _run(data, options=ondisk.OnDiskOptions(retry_held=True))
     assert res2.used_index and res2.studies_done == 1
-    assert res2.index_deleted and reclean.load_index(res.run_id) is None
+    assert res2.index_deleted and ondisk.load_index(res.run_id) is None
     # The held-study review report outlives the index (30-day cleanup).
     assert os.path.exists(res.review_path)
 
@@ -467,10 +467,10 @@ def test_other_project_is_refused_until_start_fresh(tmp_path):
     ctl, ev = _stop_after_studies(1)
     _run(data, control=ctl, on_event=ev)
     before = {f: f.read_bytes() for f in _dicoms(data)}
-    with pytest.raises(reclean.ProjectMismatch):
+    with pytest.raises(ondisk.ProjectMismatch):
         _run(data, _proj(name="Other"))
     assert {f: f.read_bytes() for f in _dicoms(data)} == before
-    reclean.archive_log(data)
+    ondisk.archive_log(data)
     res = _run(data, _proj(name="Other"))
     assert res.studies_done == 2      # fresh log: everything is re-applied
 
@@ -478,18 +478,18 @@ def test_other_project_is_refused_until_start_fresh(tmp_path):
 def test_crafted_run_id_cannot_steer_paths(tmp_path):
     data = tmp_path / "data"
     _build(data, [("a", "A", 1, False)])
-    reclean.RecleanLog(data).append("run_start", run_id="../../escape",
-                                    detail="Reclean", files=1, studies=1)
-    assert reclean.read_log(data).run_id == ""
+    ondisk.OnDiskLog(data).append("run_start", run_id="../../escape",
+                                    detail="OnDisk", files=1, studies=1)
+    assert ondisk.read_log(data).run_id == ""
     res = _run(data)
-    assert res.studies_done == 1 and reclean.valid_run_id(res.run_id)
+    assert res.studies_done == 1 and ondisk.valid_run_id(res.run_id)
     with pytest.raises(ValueError):
-        reclean.run_dir("../x")
+        ondisk.run_dir("../x")
 
 
 def test_cleanup_removes_runs_untouched_for_30_days(tmp_path):
     import time
-    root = tmp_path / "localdata" / "reclean"
+    root = tmp_path / "localdata" / ondisk.DATA_SUBDIR
     old, fresh, active = (root / "RC-000000000001", root / "RC-000000000002",
                           root / "RC-000000000003")
     for d in (old, fresh, active):
@@ -499,11 +499,11 @@ def test_cleanup_removes_runs_untouched_for_30_days(tmp_path):
     for d in (old, active):
         os.utime(d / "held_x.csv", (long_ago, long_ago))
         os.utime(d, (long_ago, long_ago))
-    removed, freed = reclean.cleanup_stale(keep={active.name})
+    removed, freed = ondisk.cleanup_stale(keep={active.name})
     assert removed == 1 and freed > 0
     assert not old.exists() and fresh.exists() and active.exists()
-    assert reclean.local_usage()[0] == 2
-    assert reclean.clear_local()[0] == 2 and reclean.local_usage() == (0, 0)
+    assert ondisk.local_usage()[0] == 2
+    assert ondisk.clear_local()[0] == 2 and ondisk.local_usage() == (0, 0)
 
 
 def test_resumes_append_to_one_crosswalk(tmp_path):
@@ -517,7 +517,7 @@ def test_resumes_append_to_one_crosswalk(tmp_path):
         assert len(list(csv.reader(fh))) == 3   # header + 2 studies
 
 
-def test_reclean_day_zero_uses_each_patients_earliest_study(tmp_path):
+def test_ondisk_day_zero_uses_each_patients_earliest_study(tmp_path):
     data = tmp_path / "data"
     (data / "a").mkdir(parents=True)
     (data / "b").mkdir(parents=True)
@@ -538,11 +538,11 @@ def test_log_records_a_settings_fingerprint(tmp_path):
     ctl, ev = _stop_after_studies(1)
     proj = _proj(date_mode="baseline")
     _run(data, proj, control=ctl, on_event=ev)
-    st = reclean.read_log(data)
-    assert st.profile == reclean.profile_fingerprint(proj.to_receiver_config())
+    st = ondisk.read_log(data)
+    assert st.profile == ondisk.profile_fingerprint(proj.to_receiver_config())
     changed = _proj(date_mode="jitter")
-    assert st.profile != reclean.profile_fingerprint(
+    assert st.profile != ondisk.profile_fingerprint(
         changed.to_receiver_config())
     # Pixel settings don't matter to Re-clean (tags only).
     pix = _proj(date_mode="baseline", ocr_enabled=True)
-    assert st.profile == reclean.profile_fingerprint(pix.to_receiver_config())
+    assert st.profile == ondisk.profile_fingerprint(pix.to_receiver_config())

@@ -43,7 +43,7 @@ def _split_csvish(text: str) -> list[str]:
 
 @dataclass
 class Project:
-    name: str = "New project"
+    name: str = "New profile"
 
     # -- Anonymization (standards-based) --------------------------------
     basic_profile: bool = True
@@ -93,7 +93,8 @@ class Project:
     # -- Object / series drop rules (wired up in the drop-rules phase) ---
     drop_rules: list = field(default_factory=list)       # list[dict]
     # Object types (engine/objectrules.CATEGORIES) -> keep | drop | quarantine;
-    # missing = keep. Keyword lists override objectrules.DEFAULT_KEYWORDS.
+    # missing = objectrules.default_filter() (drop; burned-in: quarantine). Keyword lists override
+    # objectrules.DEFAULT_KEYWORDS.
     object_filters: dict = field(default_factory=dict)
     object_keywords: dict = field(default_factory=dict)
 
@@ -120,7 +121,7 @@ class Project:
     export_enabled: bool = False
     export_dest: str = ""              # destination name (resolved in Settings)
 
-    # -- Query → De-ID → Send naming schema (engine/naming.py) ----------
+    # -- Q/R De-ID naming schema (engine/naming.py) ----------
     naming: dict = field(default_factory=dict)
 
     # -- (de)serialization ----------------------------------------------
@@ -261,8 +262,11 @@ class Project:
             parts.append(f"{len(self.rules)} tag rule(s)")
         if self.drop_rules:
             parts.append(f"{len(self.drop_rules)} drop rule(s)")
-        removed = [k for k, v in (self.object_filters or {}).items()
-                   if v in ("drop", "quarantine")]
+        from .engine import objectrules
+        removed = [k for k, _ in objectrules.CATEGORIES
+                   if (self.object_filters or {}).get(
+                       k, objectrules.default_filter(k))
+                   in ("drop", "quarantine")]
         if removed:
             parts.append(f"{len(removed)} object type(s) removed")
         if self.remove_image_top or self.remove_image_left:

@@ -1,4 +1,4 @@
-"""Query → De-ID → Send: work through a master list of accession numbers.
+"""Q/R De-ID: work through a master list of accession numbers.
 
 For each eligible row of a CSV/XLSX master list:
 
@@ -48,9 +48,9 @@ from ..logging_setup import get_logger
 from . import masterlist as ml
 from . import naming as nm
 from .processing import Processor
-from .reclean import RunControl, Stopped
+from .ondisk import RunControl, Stopped
 
-log = get_logger("engine.qds")
+log = get_logger("engine.qrdeid")
 
 # Tags the naming schema owns: taken out of the project's pseudonym / morph
 # lists so the stamped values are the only ones written.
@@ -64,7 +64,7 @@ _FIND_KEYS = ("PatientID", "StudyDate", "StudyInstanceUID",
 # Options / events / result
 # --------------------------------------------------------------------------
 @dataclass
-class QdsOptions:
+class QrDeidOptions:
     master_path: str = ""
     sheet: str = ""
     accession_col: str = ""
@@ -92,7 +92,7 @@ class RowEvent:
 
 
 @dataclass
-class QdsResult:
+class QrDeidResult:
     eligible: int = 0
     skipped_done: int = 0
     skipped_failed: int = 0        # failed earlier, not retried
@@ -138,7 +138,7 @@ def job_key(master_path) -> str:
 
 
 def job_dir(master_path) -> Path:
-    d = paths.data_dir() / "qds" / job_key(master_path)
+    d = paths.data_dir() / ml.DATA_SUBDIR / job_key(master_path)
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -186,10 +186,10 @@ def _save_pending(master_path, updates: list) -> None:
 # --------------------------------------------------------------------------
 # Row selection
 # --------------------------------------------------------------------------
-def select_rows(master: ml.MasterList, opts: QdsOptions,
-                result: QdsResult | None = None) -> list:
+def select_rows(master: ml.MasterList, opts: QrDeidOptions,
+                result: QrDeidResult | None = None) -> list:
     """Rows this run should process, in file order."""
-    res = result or QdsResult()
+    res = result or QrDeidResult()
     out = []
     for row in master.rows:
         acc = row.get(opts.accession_col).strip()
@@ -251,10 +251,10 @@ def workflow_project(project):
 # --------------------------------------------------------------------------
 # The run
 # --------------------------------------------------------------------------
-class QdsRun:
+class QrDeidRun:
     """One pass over a master list. ``run()`` blocks; call it on a thread."""
 
-    def __init__(self, opts: QdsOptions, project, source, *, my_aetitle: str,
+    def __init__(self, opts: QrDeidOptions, project, source, *, my_aetitle: str,
                  index, dest=None, control: RunControl | None = None,
                  on_row: Callable[[RowEvent], None] | None = None,
                  on_status: Callable[[str], None] | None = None,
@@ -272,7 +272,7 @@ class QdsRun:
         self.on_status = on_status or (lambda s: None)
         self.on_progress = on_progress or (lambda d: None)
         self.scu = scu_module or _scu
-        self.result = QdsResult()
+        self.result = QrDeidResult()
         self._lock = threading.Lock()          # result counters, crosswalk
         self._io_lock = threading.Lock()       # master file + pending.json
         self._pending: list = []
@@ -501,7 +501,7 @@ class QdsRun:
             self._record(plan, ml.FAILED, str(exc), objects)
             return
         except Exception as exc:  # noqa: BLE001 - never kill the pool
-            log.exception("Query-DeID-Send row failed")
+            log.exception("Q/R De-ID row failed")
             self._phase(token, None)
             self._record(plan, ml.FAILED, f"error: {type(exc).__name__}",
                          objects)
@@ -573,7 +573,7 @@ class QdsRun:
             removed = res["dropped"] + res["quarantined"]
             if removed:
                 note = "; ".join(x for x in (
-                    note, f"{removed} object(s) removed by project filters")
+                    note, f"{removed} object(s) removed by profile filters")
                     if x)
             if not written:
                 note = "; ".join(x for x in (
@@ -596,7 +596,7 @@ class QdsRun:
             shutil.rmtree(partial, ignore_errors=True)
 
     # -- main loop -----------------------------------------------------------
-    def run(self) -> QdsResult:
+    def run(self) -> QrDeidResult:
         o, r = self.opts, self.result
         problems = self.schema.problems()
         if problems:
@@ -625,7 +625,7 @@ class QdsRun:
         workers = max(1, int(o.workers or 1))
         slots = threading.BoundedSemaphore(workers)
         pool = ThreadPoolExecutor(max_workers=workers,
-                                  thread_name_prefix="qds")
+                                  thread_name_prefix="qrdeid")
         try:
             for row in rows:
                 self._checkpoint()
