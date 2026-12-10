@@ -1,6 +1,6 @@
 """Projects view: create / duplicate / rename / delete de-id projects and pick
-the active one. A project is a saved recipe; edit its rules in the Rules view and
-run it in the Run view."""
+the active one. A project is a saved recipe; "Edit rules" (or a double-click)
+opens it in the Rules view, which also has its own project picker."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ from .widgets import PAD
 class ProjectsView(View):
     key = "projects"
     title = "Projects"
-    description = ("A project is a saved de-id recipe — pick one, then edit its "
-                  "Rules and Run it. The active project is used everywhere.")
+    description = ("Saved de-id recipes. Select one, then Edit rules (or "
+                   "double-click it) to change what it does.")
 
     def build(self) -> None:
         self.body.grid_rowconfigure(1, weight=1)
@@ -66,11 +66,14 @@ class ProjectsView(View):
             wraplength=360, text_color=MUTED, font=ctk.CTkFont(size=11))
         self.detail_out.grid(row=2, column=0, sticky="ew", padx=PAD,
                              pady=(8, 0))
-        ctk.CTkLabel(self.details, text="Edit this recipe in the Rules view; "
-                     "process files in the Run view.", anchor="w",
-                     justify="left", wraplength=360, text_color=MUTED,
-                     font=ctk.CTkFont(size=11)).grid(
-            row=3, column=0, sticky="ew", padx=PAD, pady=(12, PAD))
+        acts = ctk.CTkFrame(self.details, fg_color="transparent")
+        acts.grid(row=3, column=0, sticky="w", padx=PAD, pady=(12, PAD))
+        ctk.CTkButton(acts, text="✎  Edit rules", width=130,
+                      command=self._edit).pack(side="left")
+        ctk.CTkButton(acts, text="Run…", width=80, fg_color="gray40",
+                      hover_color="gray30",
+                      command=lambda: self.app.select("run")).pack(
+            side="left", padx=PAD)
 
         self._rows: dict = {}
         self._render_list()
@@ -91,6 +94,8 @@ class ProjectsView(View):
                 hover_color=("gray75", "gray25"),
                 command=lambda n=name: self._select(n))
             row.grid(sticky="ew", padx=4, pady=2)
+            row.bind("<Double-Button-1>",
+                     lambda _e, n=name: self._edit(n))
             self._rows[name] = row
 
     def _render_details(self) -> None:
@@ -111,6 +116,13 @@ class ProjectsView(View):
     # -- actions ---------------------------------------------------------
     def _select(self, name: str) -> None:
         self.app.set_active_project(name)
+
+    def _edit(self, name: str | None = None) -> None:
+        """Open a project's recipe in the Rules view."""
+        if name and name != self.app.active_project.name:
+            if not self.app.set_active_project(name):
+                return
+        self.app.select("rules")
 
     def _unique_name(self, base: str) -> str:
         names = set(self.app.projects.names())

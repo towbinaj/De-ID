@@ -47,6 +47,9 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   per-patient pseudonyms.
 - **Projects** — define a de-id recipe once (profile, dates, drop rules, pixel/OCR,
   pseudonym policy, source, destination) and re-run it on new files with one click.
+  Edit a project's recipe with **Edit rules** (or double-click it) in Projects,
+  or pick it from **Editing project** at the top of Rules; switching projects
+  with unsaved edits asks whether to save them.
 - **Consistent pseudonyms, your way** — a persistent local crosswalk so the same
   patient or accession always maps to the same anonymized ID across runs and days.
   Sequential (`ID-000001`), salted hash, or a **trial scheme** like `TRIAL_0001`

@@ -331,16 +331,25 @@ class App(*_APP_BASES):
     def _on_project_selected(self, name: str) -> None:
         self.set_active_project(name)
 
-    def set_active_project(self, name: str) -> None:
+    def set_active_project(self, name: str) -> bool:
+        """Switch the active project. Views can veto (e.g. the Rules view with
+        unsaved edits, when the user cancels). Returns True if switched."""
+        if name != self.active_project.name:
+            for view in list(self.views.values()):
+                confirm = getattr(view, "confirm_project_switch", None)
+                if confirm is not None and not confirm(name):
+                    self.refresh_project_menu()   # undo the menu's selection
+                    return False
         proj = self.projects.load(name)
         if proj is None:
-            return
+            return False
         self.active_project = proj
         self.settings.active_project = name
         self.settings.save()
         self.refresh_project_menu()
         self._update_proj_status()
         self.notify_project_changed()
+        return True
 
     def notify_project_changed(self) -> None:
         """Tell every built view the active project changed/was edited."""
