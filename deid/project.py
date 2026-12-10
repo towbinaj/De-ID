@@ -116,6 +116,9 @@ class Project:
     export_enabled: bool = False
     export_dest: str = ""              # destination name (resolved in Settings)
 
+    # -- Query → De-ID → Send naming schema (engine/naming.py) ----------
+    naming: dict = field(default_factory=dict)
+
     # -- (de)serialization ----------------------------------------------
     def to_dict(self) -> dict:
         d = asdict(self)
