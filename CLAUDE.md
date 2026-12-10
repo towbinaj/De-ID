@@ -49,6 +49,13 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   header index (paths = possible PHI) lives only in the LOCAL data folder
   (`ondisk/<run id>/`), linked by a run ID in the log; deleted on completion,
   30-day stale cleanup at launch. A folder is locked to its project.
+- **Viewer** (Tools group; `view_viewer.py`, server in `deid/ohif.py`): drop
+  or pick files / folders → `ohif.collect` → `ohif.prepare` (dicomjson
+  manifest, per-file random tokens, 127.0.0.1-only server) → opens OHIF in the
+  default browser; studies listed for re-open (all / one via
+  `ohif.study_url`). Patient details show in the list only; the log gets
+  counts. Same bundled build as the Pixel PHI Scan review window
+  (`scripts/fetch_ohif.py`, `assets/ohif-viewer/`, git-ignored).
 - **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
   `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
   PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
@@ -161,13 +168,14 @@ hooks or signing unless asked.
   portable for source, `DEID_DATA` override), `config.py` (local settings),
   `destio.py` (CSV/JSON import+export of destinations), `support.py` (scrub + bug
   report), `logging_setup.py`, `project.py` (the Project model), `crosswalk.py`
-  (re-id crosswalk CSV), `pixelscan.py` (study-level burned-in-PHI scan +
+  (re-id crosswalk CSV), `ohif.py` (local OHIF server + dicomjson
+  manifest), `pixelscan.py` (study-level burned-in-PHI scan +
   report), `updater.py` (GET-only GitHub self-update + rollback-safe folder
   swap), `queue.py`, `net/` (scu/scp for inbox+export), `gui/` (`app.py` nav-rail
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare ·
+  Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
   Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled

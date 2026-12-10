@@ -541,6 +541,28 @@ def prepare(files: Iterable[Path]) -> tuple[str, Manifest]:
     return url, m
 
 
+def collect(paths: Iterable) -> list[Path]:
+    """Dropped / picked paths -> files to view. Folders are searched
+    recursively for DICOM files; files given directly are kept as-is
+    (``build_manifest`` skips any that are not displayable DICOM)."""
+    from .engine.fileops import find_dicom_files
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for p in map(Path, paths):
+        for f in (find_dicom_files(p) if p.is_dir() else [p] if p.is_file()
+                  else []):
+            if f not in seen:
+                seen.add(f)
+                out.append(f)
+    return out
+
+
+def study_url(url: str, study_uid: str) -> str:
+    """A viewer URL from :func:`prepare` narrowed to one of its studies."""
+    head, sep, _old = url.partition("&StudyInstanceUIDs=")
+    return f"{head}{sep or '&StudyInstanceUIDs='}{quote(study_uid, safe='')}"
+
+
 def prepare_unified(files: Iterable[Path]) -> tuple[str, Manifest]:
     """Register every file under one persistent manifest for the review window.
 

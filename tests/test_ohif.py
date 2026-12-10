@@ -73,3 +73,20 @@ def test_goto_without_prepare_returns_false():
         assert ohif.goto("1.2.3") is False
     finally:
         ohif.shutdown()
+
+
+def test_collect_searches_folders_and_keeps_files(tmp_path):
+    sub = tmp_path / "study" / "series"
+    sub.mkdir(parents=True)
+    a, b = sub / "a.dcm", tmp_path / "b.dcm"
+    save(make_ct(), a)
+    save(make_ct(), b)
+    (sub / "notes.txt").write_text("x", encoding="utf-8")
+    got = ohif.collect([tmp_path / "study", b, b, tmp_path / "missing"])
+    assert got == [a, b]
+
+
+def test_study_url_narrows_to_one_study():
+    url = "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.2%2C1.3"
+    assert ohif.study_url(url, "1.3") == \
+        "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.3"
