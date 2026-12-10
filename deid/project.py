@@ -92,6 +92,10 @@ class Project:
 
     # -- Object / series drop rules (wired up in the drop-rules phase) ---
     drop_rules: list = field(default_factory=list)       # list[dict]
+    # Object types (engine/objectrules.CATEGORIES) -> keep | drop | quarantine;
+    # missing = keep. Keyword lists override objectrules.DEFAULT_KEYWORDS.
+    object_filters: dict = field(default_factory=dict)
+    object_keywords: dict = field(default_factory=dict)
 
     # -- Pseudonym policy (wired up in the pseudonym phase) --------------
     pseudonymize: bool = False
@@ -115,6 +119,9 @@ class Project:
     output_dir: str = ""
     export_enabled: bool = False
     export_dest: str = ""              # destination name (resolved in Settings)
+
+    # -- Query → De-ID → Send naming schema (engine/naming.py) ----------
+    naming: dict = field(default_factory=dict)
 
     # -- (de)serialization ----------------------------------------------
     def to_dict(self) -> dict:
@@ -215,6 +222,13 @@ class Project:
             separator=self.pseudonym_separator or "_",
             pad=int(self.pseudonym_pad or 0))
 
+    def effective_drop_rules(self) -> list:
+        """The project's own drop rules, then its object-type filters."""
+        from .engine import objectrules
+        return (objectrules.parse_rules(self.drop_rules)
+                + objectrules.category_rules(self.object_filters,
+                                             self.object_keywords))
+
     def pseudonym_example(self, n: int = 1) -> str:
         """A sample pseudonym for the current scheme, e.g. ``TRIAL_0001``."""
         if (self.pseudonym_mode or "") == "custom":
@@ -247,6 +261,10 @@ class Project:
             parts.append(f"{len(self.rules)} tag rule(s)")
         if self.drop_rules:
             parts.append(f"{len(self.drop_rules)} drop rule(s)")
+        removed = [k for k, v in (self.object_filters or {}).items()
+                   if v in ("drop", "quarantine")]
+        if removed:
+            parts.append(f"{len(removed)} object type(s) removed")
         if self.remove_image_top or self.remove_image_left:
             parts.append("pixel blanking")
         if self.pixel_regions_enabled:

@@ -1,0 +1,79 @@
+"""Object-type keep/delete filters. Synthetic headers only."""
+
+from __future__ import annotations
+
+from pydicom.dataset import Dataset
+
+from deid.engine import objectrules as orl
+from deid.project import Project
+
+S = "1.2.840.10008.5.1.4.1.1."
+
+
+def _ds(sop, modality="CT", desc="", image_type=None, concept=None):
+    ds = Dataset()
+    ds.SOPClassUID = sop
+    ds.Modality = modality
+    ds.SeriesDescription = desc
+    if image_type:
+        ds.ImageType = image_type
+    if concept:
+        item = Dataset()
+        item.CodeValue, item.CodeMeaning = concept
+        ds.ConceptNameCodeSequence = [item]
+    return ds
+
+
+def test_classify_by_sop_class():
+    assert orl.classify(_ds(S + "2")) is None                 # CT image
+    assert orl.classify(_ds(S + "88.59", "KO")) == "ko"
+    assert orl.classify(_ds(S + "11.1", "PR")) == "pr"
+    assert orl.classify(_ds(S + "88.22", "SR")) == "sr"
+    assert orl.classify(_ds(S + "7", "OT")) == "sc"
+    assert orl.classify(_ds(S + "7.4", "OT")) == "sc"
+    assert orl.classify(_ds(S + "88.67", "SR")) == "dose"
+    assert orl.classify(_ds(S + "104.1", "DOC")) == "scanned_doc"
+
+
+def test_dose_sr_by_concept_and_dose_screen_sc():
+    assert orl.classify(_ds(S + "88.33", "SR",
+                            concept=("113701", "X-Ray Radiation Dose Report"))
+                        ) == "dose"
+    assert orl.classify(_ds(S + "7", "CT", "Dose Report")) == "dose"
+    assert orl.classify(_ds(S + "2", "CT", "PATIENT PROTOCOL",
+                            ["DERIVED", "SECONDARY", "SCREEN SAVE"])) == "dose"
+
+
+def test_keywords_only_hit_secondary_objects():
+    # A primary CT series that happens to say "dose" is still an image.
+    assert orl.classify(_ds(S + "2", "CT", "LOW DOSE CHEST",
+                            ["ORIGINAL", "PRIMARY", "AXIAL"])) is None
+    assert orl.classify(_ds(S + "7", "OT", "Face Sheet")) == "face_sheet"
+    assert orl.classify(_ds(S + "7", "OT", "Scanned requisition")) \
+        == "scanned_doc"
+    assert orl.classify(_ds(S + "7", "OT", "Outside report"),
+                        {"scanned_doc": "OUTSIDE"}) == "scanned_doc"
+
+
+def test_category_rules_respect_precedence():
+    rules = orl.category_rules({"sc": "drop"})
+    dose_sc = _ds(S + "7", "CT", "Dose Report")
+    plain_sc = _ds(S + "7", "OT", "Screenshot")
+    assert orl.evaluate(dose_sc, rules) is None               # dose is kept
+    assert orl.evaluate(plain_sc, rules).action == "drop"
+    assert orl.category_rules({}) == []
+
+
+def test_project_effective_rules_round_trip():
+    p = Project(name="x", object_filters={"ko": "drop", "pr": "quarantine",
+                                          "sr": "keep"},
+                object_keywords={"face_sheet": "INTAKE"},
+                drop_rules=[{"tag": "Modality", "op": "equals",
+                             "value": "MR"}])
+    q = Project.from_dict(p.to_dict())
+    rules = q.effective_drop_rules()
+    assert [r.op for r in rules] == ["equals", "category", "category"]
+    assert rules[1].keywords["face_sheet"] == "INTAKE"
+    assert orl.evaluate(_ds(S + "11.1", "PR"), rules).action == "quarantine"
+    # Rules serialize (they're passed to worker code as dicts too).
+    assert orl.parse_rules([r.to_dict() for r in rules])[2].value == "pr"

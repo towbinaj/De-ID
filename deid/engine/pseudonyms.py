@@ -144,6 +144,61 @@ class PseudonymIndex:
                      datetime.now().isoformat(timespec="seconds")))
             return pseudonym
 
+    def _taken(self, project: str, kind: str, value: str,
+               original_prefix: str = "") -> str | None:
+        """Original already holding ``value`` in ``kind`` (optionally only
+        among originals starting with ``original_prefix``)."""
+        sql = ("SELECT original FROM mappings WHERE project=? AND kind=? "
+               "AND pseudonym=?")
+        args = [project, kind, value]
+        if original_prefix:
+            sql += " AND substr(original, 1, ?)=?"
+            args += [len(original_prefix), original_prefix]
+        row = self._conn.execute(sql, args).fetchone()
+        return row[0] if row else None
+
+    def assign_id(self, project: str, kind: str, original: str, *,
+                  predefined: str = "", fmt=None, counter: str = "",
+                  scope: str = "") -> tuple[str, str]:
+        """Stable ID for ``original``: ``(value, problem)``.
+
+        An existing mapping always wins (a patient keeps one ID); a different
+        ``predefined`` value is then reported as a problem, never applied. A
+        new ``predefined`` value is stored unless another original already
+        holds it within ``scope`` (an ``original`` prefix; "" = whole kind).
+        Otherwise ``fmt(n)`` is drawn from the ``counter`` sequence (default
+        ``kind``), skipping values already taken.
+        """
+        original = (original or "").strip()
+        predefined = (predefined or "").strip()
+        if not original:
+            return "", "no key to assign an ID to"
+        with self._lock:
+            found = self._existing(project, kind, original)
+            if found is not None:
+                if predefined and predefined != found:
+                    return found, (f"file says {kind} {predefined} but it is "
+                                   f"already {found}")
+                return found, ""
+            if predefined:
+                if self._taken(project, kind, predefined, scope) is not None:
+                    return "", (f"{kind} {predefined} is already used by "
+                                f"another entry")
+                value = predefined
+            else:
+                fmt = fmt or str
+                while True:
+                    value = fmt(self._next_counter(project, counter or kind))
+                    if self._taken(project, kind, value, scope) is None:
+                        break
+            with self._conn:
+                self._conn.execute(
+                    "INSERT INTO mappings(project, kind, original, pseudonym,"
+                    " created) VALUES(?,?,?,?,?)",
+                    (project, kind, original, value,
+                     datetime.now().isoformat(timespec="seconds")))
+            return value, ""
+
     def uid(self, project: str, original: str) -> str:
         """Stable replacement UID for ``original`` (persisted across runs)."""
         original = (original or "").strip()

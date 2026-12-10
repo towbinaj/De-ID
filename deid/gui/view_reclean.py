@@ -357,8 +357,8 @@ class RecleanView(View):
                     "todo": 0, "study": 0, "file": 0, "files_in_study": 0,
                     "done": 0, "held": 0, "files_done": 0, "files_total": 0}
         self._t0 = time.monotonic()
-        folder, project_name, drop_rules = self.folder, p.name, list(
-            p.drop_rules)
+        folder, project_name = self.folder, p.name
+        drop_rules = p.effective_drop_rules()
         self.log.write(f"--- Re-clean started [{p.name}] ---")
         self._set_running(True)
 

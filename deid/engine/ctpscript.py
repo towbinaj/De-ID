@@ -102,6 +102,9 @@ def _unrepresented(project) -> list:
         notes.append("retain study dates")
     if project.drop_rules:
         notes.append(f"{len(project.drop_rules)} object/series drop rule(s)")
+    if any(v in ("drop", "quarantine")
+           for v in (project.object_filters or {}).values()):
+        notes.append("object-type filters (KO/PR/SR/dose/SC/documents)")
     if project.pseudonymize:
         notes.append("consistent pseudonyms")
     if project.ocr_enabled:

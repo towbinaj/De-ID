@@ -112,3 +112,58 @@ def test_node_tls_fields_round_trip():
     assert back.tls_verify is False
     assert back.tls_verify_hostname is True
     assert back.tls_ca_file == "C:/certs/pacs.pem"
+
+
+# -- C-FIND / C-GET (Query -> De-ID -> Send) --------------------------------
+
+def _archive():
+    from pydicom.uid import generate_uid
+    s1, s2 = generate_uid(), generate_uid()
+    return ([make_ct(PatientID="P1", AccessionNumber="A1", StudyInstanceUID=s1)
+             for _ in range(3)]
+            + [make_ct(PatientID="P2", AccessionNumber="A2",
+                       StudyInstanceUID=s2)])
+
+
+def test_c_find_by_accession():
+    from conftest import qr_scp
+    with qr_scp(_archive()) as node:
+        res = scu.c_find("DEID", node, scu.build_query(
+            "STUDY", AccessionNumber="A1", PatientID="", StudyInstanceUID=""),
+            timeout=10)
+        none = scu.c_find("DEID", node, scu.build_query(
+            "STUDY", AccessionNumber="NOPE", StudyInstanceUID=""), timeout=10)
+    assert res.ok and len(res.datasets) == 1
+    assert res.datasets[0].PatientID == "P1"
+    assert none.ok and none.datasets == []
+
+
+def test_c_get_saves_study(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    seen = []
+    with qr_scp(arch) as node:
+        res = scu.c_get("DEID", node, scu.build_query(
+            "STUDY", StudyInstanceUID=str(arch[0].StudyInstanceUID)),
+            tmp_path / "got", timeout=10, on_object=lambda n, r: seen.append(n))
+    assert res.ok and res.saved == 3 and seen == [1, 2, 3]
+    names = sorted(p.name for p in (tmp_path / "got").iterdir())
+    assert len(names) == 3 and all(n.endswith(".dcm") for n in names)
+
+
+def test_c_get_cancel(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    with qr_scp(arch) as node:
+        res = scu.c_get("DEID", node, scu.build_query(
+            "STUDY", StudyInstanceUID=str(arch[0].StudyInstanceUID)),
+            tmp_path / "got", timeout=10, should_cancel=lambda: True)
+    assert not res.ok and res.saved == 0
+
+
+def test_c_find_unreachable():
+    node = Node("x", "NOBODY", "127.0.0.1", 1, timeout=2)
+    res = scu.c_find("DEID", node, scu.build_query("STUDY",
+                                                    AccessionNumber="A1"),
+                     timeout=2)
+    assert not res.ok and "rejected" in res.message.lower()
