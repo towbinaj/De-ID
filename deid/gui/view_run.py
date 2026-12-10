@@ -119,7 +119,7 @@ class RunView(View):
             return
         self._scanning = True
         files = list(self.files)
-        drop_rules = list(self.app.active_project.drop_rules)
+        drop_rules = self.app.active_project.effective_drop_rules()
         run_threaded(self, lambda: scan.scan_files(files, drop_rules=drop_rules),
                      self._scan_done)
 
@@ -224,7 +224,7 @@ class RunView(View):
         self._run_project = p
         files = list(self.files)
         out = str(self.out_dir)
-        drop_rules = list(p.drop_rules)
+        drop_rules = p.effective_drop_rules()
         self._qroot = paths.quarantine_dir() / _slug(p.name)
         self._last_result = None
         total = len(files)

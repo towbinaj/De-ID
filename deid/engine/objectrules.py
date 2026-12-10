@@ -23,12 +23,13 @@ the output, and ``quarantine`` copies the original aside.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 
 from pydicom.tag import Tag
 from pydicom.datadict import tag_for_keyword
 
-OPS = ["equals", "not_equals", "contains", "regex", "in", "exists", "absent"]
+OPS = ["equals", "not_equals", "contains", "regex", "in", "exists", "absent",
+       "category"]
 ACTIONS = ["drop", "quarantine"]
 SCOPES = ["instance", "series"]
 
@@ -58,6 +59,8 @@ class DropRule:
     action: str = "drop"         # drop | quarantine
     scope: str = "instance"      # instance | series
     ignore_case: bool = True
+    # op == "category": the keyword lists classify() uses (category -> text).
+    keywords: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -87,8 +90,10 @@ def value_of(ds, tag_spec: str):
 
 
 def rule_matches(ds, rule: DropRule) -> bool:
-    present, val = value_of(ds, rule.tag)
     op = rule.op
+    if op == "category":
+        return classify(ds, rule.keywords) == (rule.value or "")
+    present, val = value_of(ds, rule.tag)
     if op == "exists":
         return present
     if op == "absent":
@@ -129,6 +134,119 @@ def split_by_scope(rules: list[DropRule]):
     inst = [r for r in rules if r.scope != "series"]
     series = [r for r in rules if r.scope == "series"]
     return inst, series
+
+
+# -- object categories (keep / delete per project) -----------------------
+_SOP = "1.2.840.10008.5.1.4.1.1."
+_SC_SOPS = {_SC_IMAGE} | set(_SC_MULTIFRAME.split("|"))
+_ENCAP_SOPS = {_ENCAP_PDF, _ENCAP_CDA}
+_DOSE_SOPS = {_SOP + "88.67", _SOP + "88.68", _SOP + "88.73",
+              _SOP + "88.76"}
+_KO_SOP = _SOP + "88.59"
+_DOSE_CODES = {"113701", "73569-6"}    # X-Ray Radiation Dose Report, etc.
+
+# (key, label) in classification precedence: an object belongs to the FIRST
+# category it matches, so a dose screen saved as an SC counts as "dose".
+CATEGORIES: list[tuple[str, str]] = [
+    ("dose", "Dose reports"),
+    ("face_sheet", "Face sheets"),
+    ("scanned_doc", "Scanned documents"),
+    ("ko", "Key objects (KO)"),
+    ("pr", "Presentation states (PR)"),
+    ("sr", "Structured reports (SR)"),
+    ("sc", "Secondary captures (SC)"),
+]
+CATEGORY_LABELS = dict(CATEGORIES)
+FILTER_ACTIONS = ["keep", "drop", "quarantine"]
+KEYWORD_CATEGORIES = ("dose", "face_sheet", "scanned_doc")
+# Matched (case-insensitive substrings, '|'-separated) against the series
+# description / document title of NON-primary objects only (SC, documents,
+# SR, screen saves), so an ordinary image series is never caught by a word.
+DEFAULT_KEYWORDS = {
+    "dose": "DOSE|PATIENT PROTOCOL|EXPOSURE REPORT|RADIATION",
+    "face_sheet": "FACE SHEET|FACESHEET|FACE-SHEET|DEMOGRAPHIC",
+    "scanned_doc": ("SCANNED|DOCUMENT|REQUISITION|CONSENT|PAPERWORK|"
+                    "ORDER FORM"),
+}
+
+
+def _txt(ds, kw: str) -> str:
+    v = getattr(ds, kw, "")
+    if v is None:
+        return ""
+    if isinstance(v, (list, tuple)) or type(v).__name__ == "MultiValue":
+        return "\\".join(str(x) for x in v)
+    return str(v)
+
+
+def _non_primary(ds, sop: str) -> bool:
+    if sop in _SC_SOPS or sop in _ENCAP_SOPS or sop.startswith(_SOP + "88."):
+        return True
+    if _txt(ds, "Modality").upper() in {"SC", "OT", "DOC", "SR", "KO", "PR"}:
+        return True
+    it = _txt(ds, "ImageType").upper().split("\\")
+    return (len(it) > 1 and it[1].strip() == "SECONDARY") or \
+        any("SCREEN SAVE" in x for x in it)
+
+
+def _keyword_hit(ds, words: str) -> bool:
+    hay = " ".join(_txt(ds, k) for k in ("SeriesDescription", "DocumentTitle",
+                                          "StudyDescription")).upper()
+    hay = " ".join((hay, _concept(ds).upper()))
+    return any(w.strip() and w.strip().upper() in hay
+               for w in (words or "").split("|"))
+
+
+def _concept(ds) -> str:
+    seq = getattr(ds, "ConceptNameCodeSequence", None)
+    try:
+        item = seq[0]
+    except (TypeError, IndexError):
+        return ""
+    return " ".join((_txt(item, "CodeValue"), _txt(item, "CodeMeaning")))
+
+
+def classify(ds, keywords: dict | None = None) -> str | None:
+    """The object's category key (see :data:`CATEGORIES`), or None."""
+    kw = dict(DEFAULT_KEYWORDS)
+    kw.update({k: v for k, v in (keywords or {}).items() if v is not None})
+    sop = _txt(ds, "SOPClassUID").strip()
+    non_primary = _non_primary(ds, sop)
+    code = _concept(ds).split(" ", 1)[0]
+    if sop in _DOSE_SOPS or (sop.startswith(_SOP + "88.")
+                             and code in _DOSE_CODES):
+        return "dose"
+    if non_primary and _keyword_hit(ds, kw.get("dose", "")):
+        return "dose"
+    if non_primary and _keyword_hit(ds, kw.get("face_sheet", "")):
+        return "face_sheet"
+    if sop in _ENCAP_SOPS or _txt(ds, "Modality").upper() == "DOC":
+        return "scanned_doc"
+    if non_primary and _keyword_hit(ds, kw.get("scanned_doc", "")):
+        return "scanned_doc"
+    if sop == _KO_SOP:
+        return "ko"
+    if sop.startswith(_SOP + "11."):
+        return "pr"
+    if sop.startswith(_SOP + "88."):
+        return "sr"
+    if sop in _SC_SOPS:
+        return "sc"
+    return None
+
+
+def category_rules(filters: dict | None,
+                   keywords: dict | None = None) -> list[DropRule]:
+    """Drop rules for the categories a project deletes / quarantines."""
+    kw = {k: (keywords or {}).get(k, DEFAULT_KEYWORDS[k])
+          for k in KEYWORD_CATEGORIES}
+    out = []
+    for key, _label in CATEGORIES:
+        action = (filters or {}).get(key, "keep")
+        if action in ("drop", "quarantine"):
+            out.append(DropRule("SOPClassUID", "category", key, action,
+                                "instance", True, dict(kw)))
+    return out
 
 
 # Quick-add presets for the UI. Each is a ready-to-edit DropRule.

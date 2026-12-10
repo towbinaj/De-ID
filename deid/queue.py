@@ -145,7 +145,7 @@ class QueueController:
         try:
             res = fileproc.deidentify_files(
                 [path], outdir, cfg, on_item=lambda *a: None,
-                pseudonymizer=pseudonymizer, drop_rules=proj.drop_rules,
+                pseudonymizer=pseudonymizer, drop_rules=proj.effective_drop_rules(),
                 quarantine_root=qroot)
         except Exception as exc:  # noqa: BLE001
             with self._lock:

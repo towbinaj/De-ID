@@ -128,6 +128,9 @@ _DATE_LABELS = {
 _DATE_LABEL_FOR = {mode: label for label, mode in _DATE_LABELS.items()}
 
 _CUSTOM = "Custom…"
+_OBJ_ACTIONS = {"Keep": "keep", "Delete": "drop", "Quarantine": "quarantine"}
+_OBJ_LABELS = {v: k for k, v in _OBJ_ACTIONS.items()}
+
 _DOB_PRESETS = {"01/01/1900 (recommended)": "19000101",
                 "01/01/2000": "20000101"}
 _DAY0_PRESETS = {"01/01/2000": "20000101", "01/01/1900": "19000101"}
@@ -479,6 +482,36 @@ class RulesView(View):
         self.rows_frame.grid_columnconfigure(0, weight=1)
         r += 1
 
+        ctk.CTkLabel(f, text="Object types",
+                     font=ctk.CTkFont(size=15, weight="bold")).grid(
+            row=r, column=0, columnspan=2, sticky="w", padx=PAD, pady=(14, 0))
+        r += 1
+        ctk.CTkLabel(
+            f, text="Keep or remove whole objects by type. Keywords (separated "
+            "by |) are matched against the series description of secondary "
+            "objects only (SC, documents, SR, screen saves).",
+            anchor="w", justify="left", text_color=MUTED, wraplength=640,
+            font=ctk.CTkFont(size=11)).grid(
+            row=r, column=0, columnspan=2, sticky="w", padx=PAD, pady=(2, 4))
+        r += 1
+        ofr = ctk.CTkFrame(f, fg_color="transparent")
+        ofr.grid(row=r, column=0, columnspan=2, sticky="ew", padx=PAD)
+        ofr.grid_columnconfigure(2, weight=1)
+        self.obj_menus: dict = {}
+        self.obj_kw: dict = {}
+        for i, (key, label) in enumerate(orl.CATEGORIES):
+            ctk.CTkLabel(ofr, text=label, anchor="w", width=190).grid(
+                row=i, column=0, sticky="w", pady=2)
+            m = ctk.CTkOptionMenu(ofr, width=120, dynamic_resizing=False,
+                                  values=list(_OBJ_ACTIONS))
+            m.grid(row=i, column=1, sticky="w", padx=(0, 8), pady=2)
+            self.obj_menus[key] = m
+            if key in orl.KEYWORD_CATEGORIES:
+                e = ctk.CTkEntry(ofr, placeholder_text="keywords")
+                e.grid(row=i, column=2, sticky="ew", pady=2)
+                self.obj_kw[key] = e
+        r += 1
+
         dhdr = ctk.CTkFrame(f, fg_color="transparent")
         dhdr.grid(row=r, column=0, columnspan=2, sticky="ew", padx=PAD,
                   pady=(14, 0))
@@ -578,6 +611,12 @@ class RulesView(View):
         for d in (p.drop_rules or []):
             self._add_drop_rule(d if isinstance(d, orl.DropRule)
                                 else orl.DropRule.from_dict(d))
+        filters = p.object_filters or {}
+        for key, menu in self.obj_menus.items():
+            menu.set(_OBJ_LABELS.get(filters.get(key, "keep"), "Keep"))
+        for key, entry in self.obj_kw.items():
+            self._set_entry(entry, (p.object_keywords or {}).get(
+                key, orl.DEFAULT_KEYWORDS[key]))
         self.saved_lbl.configure(text="")
         self._date_params_refresh()   # warnings depend on the pseudonym box
         self._sync_proj_menu()
@@ -743,6 +782,14 @@ class RulesView(View):
                             if cb.get()] + extra
         drops = [r.to_rule() for r in self._drop_rows]
         p.drop_rules = [d.to_dict() for d in drops if d is not None]
+        p.object_filters = {
+            k: _OBJ_ACTIONS.get(m.get(), "keep")
+            for k, m in self.obj_menus.items()
+            if _OBJ_ACTIONS.get(m.get(), "keep") != "keep"}
+        # Only store keyword lists that differ from the defaults.
+        p.object_keywords = {
+            k: e.get().strip() for k, e in self.obj_kw.items()
+            if e.get().strip() != orl.DEFAULT_KEYWORDS[k]}
 
     # -- project picker / unsaved-changes guard ---------------------------
     def _snapshot(self) -> dict | None:

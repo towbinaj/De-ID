@@ -342,7 +342,7 @@ def evaluate(samples: list[Sample], project, edits: dict | None = None,
         from .pseudonyms import PseudonymIndex
         index = PseudonymIndex(":memory:")     # throwaway: never persisted
         pseudo = proj.build_pseudonymizer(index)
-    drop_rules = objectrules.parse_rules(proj.drop_rules)
+    drop_rules = proj.effective_drop_rules()
     kept_dates = proj.effective_date_mode() == "keep"
     try:
         # Private UID map: the shared one is never read or changed.
