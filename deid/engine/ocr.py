@@ -427,6 +427,16 @@ _COMMON_LABELS = {
     "VENOUS", "PORTAL", "BILIARY", "CBD", "IVC", "CCA", "ICA", "ECA", "SMA",
     "RUQ", "LUQ", "RLQ", "LLQ", "SPEED", "ANGLE", "SCALE", "BASELINE",
     "VELOCITY", "RATE", "TIME", "LEVEL", "WIDTH", "PERSIST", "FILTER",
+    # patient / worklist screen (face sheet) labels and buttons
+    "PATIENT", "INFORMATION", "INFO", "EXISTING", "LAST", "FIRST", "FAMILY",
+    "MIDDLE", "DATE", "BIRTH", "AGE", "GENDER", "SEX", "ALTERNATE", "COMMENTS",
+    "PROCEDURE", "DESCRIPTION", "REQUESTED", "SCHEDULED", "PROCEED",
+    "PROTOCOL", "PERFORMED", "REFERRING", "PHYSICIAN", "RECORD", "PROVIDER",
+    "CLINICAL", "CODE", "MEANING", "MODALITY", "ULTRASOUND", "WORKLIST",
+    "PAUSED", "HISTORY", "ADDITIONAL", "CLEAR", "EDIT", "CANCEL", "CLOSE",
+    "PAUSE", "NONE", "WEIGHT", "METRIC", "ENGLISH", "OTHER", "STEP",
+    "ACCESSION", "NUMBER", "STATUS", "TYPE", "ORDER", "DEPARTMENT",
+    "INSTITUTION", "OPERATOR", "SAVE", "SEARCH", "SELECT", "NEW", "END",
     # vendor / system names printed on screen
     "HEALTHCARE", "MEDICAL", "SYSTEMS", "SIEMENS", "PHILIPS", "TOSHIBA",
     "CANON", "SAMSUNG", "MINDRAY", "ESAOTE", "HITACHI", "ALOKA", "SONOSITE",
@@ -604,6 +614,178 @@ def redact_boxes(ds, boxes) -> int:
     return 0
 
 
+# --- Label-anchored field blanking ------------------------------------------
+# Electronic face sheets (scanner worklist / patient screens captured as images)
+# print field LABELS crisply but their VALUES sit in low-contrast input boxes OCR
+# often cannot read. When a PHI label is read, the input box right of it - a
+# solid block of a different shade - is blanked whole, whatever it holds.
+# Phrases are matched on label keys (letters only, upper case), longest first;
+# the anchor is the phrase's last word.
+_FIELD_LABELS: dict[tuple, str] = {
+    ("LAST", "FAMILY", "NAME"): "name", ("FAMILY", "NAME"): "name",
+    ("LAST", "NAME"): "name", ("FIRST", "NAME"): "name",
+    ("GIVEN", "NAME"): "name", ("MIDDLE", "NAME"): "name", ("MIDDLE",): "name",
+    ("PATIENT", "NAME"): "name", ("NAME",): "name", ("SURNAME",): "name",
+    ("EXAM", "PERFORMED", "BY"): "name", ("PERFORMED", "BY"): "name",
+    ("PERFORMED",): "name", ("PERTORMED",): "name",       # a common misread
+    ("REFERRING", "PHYSICIAN"): "name", ("PHYSICIAN", "OF", "RECORD"): "name",
+    ("ATTENDING", "PHYSICIAN"): "name", ("REQUESTING", "PHYSICIAN"): "name",
+    ("PHYSICIAN",): "name", ("OPERATOR",): "name", ("SONOGRAPHER",): "name",
+    ("TECHNOLOGIST",): "name",
+    ("PATIENT", "ID"): "id", ("ALTERNATE", "ID"): "id", ("OTHER", "PATIENT",
+                                                         "IDS"): "id",
+    ("REQUESTED", "PROCEDURE", "ID"): "id", ("MRN",): "id", ("ID",): "id",
+    ("ACCESSION",): "id", ("ACCESSION", "NUMBER"): "id", ("ACC",): "id",
+    ("ACCOUNT",): "id", ("SSN",): "id", ("PHONE",): "id", ("ADDRESS",): "id",
+    ("COMMENTS",): "id", ("GENDER",): "id", ("SEX",): "id",
+    ("DATE", "OF", "BIRTH"): "date", ("BIRTH", "DATE"): "date",
+    ("DOB",): "date", ("BIRTHDATE",): "date",
+}
+_FIELD_MAX_PHRASE = max(len(k) for k in _FIELD_LABELS)
+_FIELD_TOL = 10           # gray levels: "same shade" as the field / background
+
+
+def _gray_f(frame) -> np.ndarray:
+    g = _to_uint8(frame).astype(np.float32)
+    return g.mean(axis=2) if g.ndim == 3 else g
+
+
+def _field_labels(words: list[dict]) -> list[tuple[str, str, tuple]]:
+    """``(label text, category, union box)`` for each PHI field label read."""
+    by_line: dict = {}
+    for w in words:
+        by_line.setdefault(w["line"], []).append(w)
+    out = []
+    for ws in by_line.values():
+        ws = sorted(ws, key=lambda w: w["box"][2])
+        keyed = [(w, _label_key(w["text"])) for w in ws]
+        keyed = [(w, k) for w, k in keyed if k]          # skip "/", ":", "#"
+        i = 0
+        while i < len(keyed):
+            hit = None
+            for n in range(min(_FIELD_MAX_PHRASE, len(keyed) - i), 0, -1):
+                phrase = tuple(k for _w, k in keyed[i:i + n])
+                if phrase in _FIELD_LABELS:
+                    hit = (n, _FIELD_LABELS[phrase])
+                    break
+            if not hit:
+                i += 1
+                continue
+            n, cat = hit
+            part = [w for w, _k in keyed[i:i + n]]
+            # A trailing ":" / "#" right after the label belongs to it.
+            last = part[-1]
+            for w in ws:
+                if (w["box"][2] >= last["box"][3] - 1 and not _label_key(w["text"])
+                        and w["box"][2] - last["box"][3] <= 6):
+                    part.append(w)
+                    last = w
+            box = (min(w["box"][0] for w in part), max(w["box"][1] for w in part),
+                   min(w["box"][2] for w in part), max(w["box"][3] for w in part))
+            out.append((" ".join(w["text"] for w in part), cat, box))
+            i += n
+    return out
+
+
+def _runs_end(diff_ok: np.ndarray, start: int, max_bad: int) -> int:
+    """Last index from ``start`` before a run of more than ``max_bad``
+    consecutive False values (text strokes inside a field are short runs)."""
+    last, bad = start, 0
+    for x in range(start, len(diff_ok)):
+        if diff_ok[x]:
+            last, bad = x, 0
+        else:
+            bad += 1
+            if bad > max_bad:
+                break
+    return last
+
+
+def _field_right_of(g: np.ndarray, box: tuple):
+    """The input box right of a label at ``box`` → (y0, y1, x0, x1) or None.
+
+    Reads a row profile through the label's middle (median over half the text
+    height, so strokes of a value don't break it), skips the background gap,
+    and takes the first run of a clearly different shade as the field; its
+    vertical extent comes from row medians across that run. Adjacent boxes of
+    the same shade a short gap apart (a DOB split into "MM / DD / YYYY") are
+    included.
+    """
+    hgt, wid = g.shape
+    y0, y1, _x0, x1 = box
+    h = max(4, y1 - y0 + 1)
+    yc = (y0 + y1) // 2
+    band = g[max(0, yc - h // 4):min(hgt, yc + h // 4 + 1)]
+    if band.size == 0 or x1 + 2 >= wid:
+        return None
+    prof = np.median(band, axis=0)
+    k = max(3, h // 2)                       # a field is at least this wide
+    gap = max(2, h // 3)
+    bg = float(np.median(prof[x1 + 1:min(wid, x1 + 1 + gap)]))
+    fx0 = None
+    for x in range(x1 + 1, min(wid - k, x1 + 1 + 3 * h)):
+        seg = prof[x:x + k]
+        if np.all(np.abs(seg - bg) > _FIELD_TOL):
+            fx0 = x
+            break
+    if fx0 is None:
+        return None
+    fc = float(np.median(prof[fx0:fx0 + k]))
+    if abs(fc - bg) <= _FIELD_TOL:
+        return None
+    same = np.abs(prof - fc) <= _FIELD_TOL
+    fx1 = _runs_end(same, fx0, max(6, h))
+    # Chain same-shade boxes split by a short separator ("/").
+    while True:
+        nxt = next((x for x in range(fx1 + 1, min(wid - k, fx1 + 2 + int(1.5 * h)))
+                    if np.all(same[x:x + k])), None)
+        if nxt is None:
+            break
+        fx1 = _runs_end(same, nxt, max(6, h))
+    if fx1 - fx0 + 1 < 2 * h or fx1 - fx0 + 1 > 0.7 * wid:
+        return None
+    rows = np.median(g[:, fx0:fx1 + 1], axis=1)
+    row_ok = np.abs(rows - fc) <= _FIELD_TOL
+    if not row_ok[yc]:
+        return None
+    fy0 = fy1 = yc
+    while fy0 > 0 and row_ok[fy0 - 1] and yc - fy0 < 12 * h:
+        fy0 -= 1
+    while fy1 < hgt - 1 and row_ok[fy1 + 1] and fy1 - yc < 12 * h:
+        fy1 += 1
+    if fy1 - fy0 + 1 < 0.6 * h:
+        return None
+    return (fy0, fy1, fx0, fx1)
+
+
+def field_hits(frame, words: list[dict]) -> list[dict]:
+    """PHI findings for the input boxes beside PHI labels (see above). The
+    text is "[<label> field]" - the label, never the value. Each carries the
+    label's own box as ``label_box``."""
+    labels = _field_labels(words)
+    if not labels:
+        return []
+    g = _gray_f(frame)
+    out, seen = [], set()
+    for text, cat, box in labels:
+        fb = _field_right_of(g, box)
+        if fb is None or fb in seen:
+            continue
+        seen.add(fb)
+        out.append({"text": f"[{text} field]", "conf": 100.0, "box": fb,
+                    "line": None, "category": cat, "field": True,
+                    "label_box": box})
+    return out
+
+
+def _mostly_inside(inner: tuple, outer: tuple, share: float = 0.6) -> bool:
+    """True when at least ``share`` of box ``inner`` lies within ``outer``."""
+    h = min(inner[1], outer[1]) - max(inner[0], outer[0]) + 1
+    w = min(inner[3], outer[3]) - max(inner[2], outer[2]) + 1
+    area = (inner[1] - inner[0] + 1) * (inner[3] - inner[2] + 1)
+    return h > 0 and w > 0 and area > 0 and h * w >= share * area
+
+
 def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
                     modalities=None, redact: bool = False) -> tuple[list, int]:
     """Single OCR pass: classify burned-in text and, if ``redact``, blank PHI.
@@ -636,12 +818,21 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
     try:
         # Read down to a low floor so a faint name can still match the header;
         # classify_words applies min_confidence to everything else.
-        hits = classify_words(
-            _ocr_words(rep, min(min_confidence, _MATCH_FLOOR),
-                       faint=not cross), phi, min_confidence)
+        words = _ocr_words(rep, min(min_confidence, _MATCH_FLOOR),
+                           faint=not cross)
+        hits = classify_words(words, phi, min_confidence)
+        fields = [] if cross else field_hits(rep, words)
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR scan failed: %s", exc)
         return [], 0
+    if fields:
+        # A read inside a blanked field, or the field's own label words, need
+        # no review of their own.
+        zones = [f["box"] for f in fields] + [f["label_box"] for f in fields]
+        hits = [h for h in hits if h["category"] != "suspect"
+                or not any(_mostly_inside(h["box"], z) for z in zones)]
+        hits += [{k: v for k, v in f.items() if k != "label_box"}
+                 for f in fields]
     if cross:   # metadata matches always stay; texture "words" do not
         hits = [h for h in hits
                 if h["category"] != "suspect" or overlay_like(rep, h["box"])]
@@ -698,8 +889,12 @@ def redact_burned_in_text(ds, *, min_confidence: float = 0.5, modalities=None,
         log.warning("OCR skipped (cannot read pixels): %s", exc)
         return 0
     rep, single = _representative_frame(arr)
+    cross = str(getattr(ds, "Modality", "")).upper() in CROSS_SECTIONAL
     try:
-        boxes = _detect_boxes(rep, min_confidence)
+        words = _ocr_words(rep, min_confidence)
+        boxes = [w["box"] for w in words]
+        if not cross:                    # unread values in face-sheet fields
+            boxes += [f["box"] for f in field_hits(rep, words)]
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR detection failed: %s", exc)
         return 0
