@@ -41,6 +41,11 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   review** status, can redact matches into corrected copies, and flags pattern
   "suspects"; its overview + findings reports list burned-in text (PHI) → local
   `pixelscan/` folder only, never logged.
+- **Re-clean** (`engine/reclean.py`, Re-clean view): in-place, tag-only de-id of
+  an existing folder, study by study (header index → per-file temp writes →
+  manifest-driven commit swap), with a per-study `De-ID_reclean_log.csv` in the
+  target folder (no original identifiers) that drives crash-safe resume. Failed
+  studies are held unchanged; pause/stop/fail-streak via `RunControl`.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
 
 ## Security & privacy — non-negotiable
@@ -100,7 +105,8 @@ hooks or signing unless asked.
 - `deid/engine/`: `processing.py` (vendored anonymize/morph/date/pixel engine),
   `anon_profiles.py` (vendored profiles), plus (added over the phases) `objectrules.py`,
   `pseudonyms.py`, `ocr.py`, `ctpscript.py`, `phimatch.py` (match OCR text to a
-  study's own metadata), `scan.py` (header-only folder preview + patient-separation).
+  study's own metadata), `scan.py` (header-only folder preview + patient-separation),
+  `reclean.py` (in-place, resumable study-by-study re-clean).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
   portable for source, `DEID_DATA` override), `config.py` (local settings),
   `destio.py` (CSV/JSON import+export of destinations), `support.py` (scrub + bug
@@ -111,7 +117,7 @@ hooks or signing unless asked.
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · Pseudonyms · Queue · Settings); build panels lazily, keep heavy
+  Rules · Run · Re-clean · Pseudonyms · Queue · Settings); build panels lazily, keep heavy
   work off the UI thread.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled
   Tesseract engine) —

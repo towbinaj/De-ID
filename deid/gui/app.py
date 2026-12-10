@@ -28,6 +28,7 @@ from .view_quick import QuickView
 from .view_projects import ProjectsView
 from .view_rules import RulesView
 from .view_run import RunView
+from .view_reclean import RecleanView
 from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
@@ -36,7 +37,7 @@ from .view_settings import SettingsView
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
-             PseudonymsView, QueueView]
+             RecleanView, PseudonymsView, QueueView]
 CONFIG_VIEWS = [SettingsView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
@@ -368,6 +369,15 @@ class App(*_APP_BASES):
         return -50 <= x <= sw - 100 and -20 <= y <= sh - 100
 
     def _on_close(self) -> None:
+        rv = self.views.get("reclean")
+        if rv is not None and getattr(rv, "running", False):
+            from tkinter import messagebox
+            if not messagebox.askyesno(
+                    "Re-clean is running",
+                    "A Re-clean is in progress. Close anyway?\n\nIt is safe: "
+                    "the study in progress is left unchanged and redone when "
+                    "you resume from the folder's log.", parent=self):
+                return
         try:
             self.settings.window_geometry = self.geometry()
             self.settings.last_view = getattr(self, "_current", "")
