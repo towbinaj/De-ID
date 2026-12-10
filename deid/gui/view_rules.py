@@ -76,8 +76,14 @@ class _RuleRow:
         self.frame.destroy()
 
 
+# Custom object rules: the "category" op is internal (object types).
+_CUSTOM_OPS = [o for o in orl.OPS if o != "category"]
+_RULE_ACTIONS = {"delete": "drop", "quarantine": "quarantine"}
+_RULE_LABELS = {v: k for k, v in _RULE_ACTIONS.items()}
+
+
 class _DropRuleRow:
-    """One object/series drop rule: tag · op · value · action · scope."""
+    """One custom object rule: tag · op · value · action · scope."""
 
     def __init__(self, master, rule: orl.DropRule, on_delete):
         self.frame = ctk.CTkFrame(master, fg_color="transparent")
@@ -86,15 +92,15 @@ class _DropRuleRow:
                                 placeholder_text="tag/keyword")
         self.tag.insert(0, rule.tag)
         self.tag.grid(row=0, column=0, padx=2, pady=2)
-        self.op = ctk.CTkOptionMenu(self.frame, values=orl.OPS, width=100)
-        self.op.set(rule.op if rule.op in orl.OPS else "equals")
+        self.op = ctk.CTkOptionMenu(self.frame, values=_CUSTOM_OPS, width=100)
+        self.op.set(rule.op if rule.op in _CUSTOM_OPS else "equals")
         self.op.grid(row=0, column=1, padx=2)
         self.value = ctk.CTkEntry(self.frame, placeholder_text="value / regex")
         self.value.insert(0, rule.value)
         self.value.grid(row=0, column=2, padx=2, sticky="ew")
-        self.action = ctk.CTkOptionMenu(self.frame, values=orl.ACTIONS,
+        self.action = ctk.CTkOptionMenu(self.frame, values=list(_RULE_ACTIONS),
                                         width=104)
-        self.action.set(rule.action if rule.action in orl.ACTIONS else "drop")
+        self.action.set(_RULE_LABELS.get(rule.action, "delete"))
         self.action.grid(row=0, column=3, padx=2)
         self.scope = ctk.CTkOptionMenu(self.frame, values=orl.SCOPES, width=92)
         self.scope.set(rule.scope if rule.scope in orl.SCOPES else "instance")
@@ -109,7 +115,8 @@ class _DropRuleRow:
         if not tag:
             return None
         return orl.DropRule(tag=tag, op=self.op.get(),
-                            value=self.value.get(), action=self.action.get(),
+                            value=self.value.get(),
+                            action=_RULE_ACTIONS.get(self.action.get(), "drop"),
                             scope=self.scope.get())
 
     def destroy(self) -> None:
@@ -186,7 +193,7 @@ def _preset_label(presets: dict, value) -> str:
 class RulesView(View):
     key = "rules"
     title = "Rules"
-    description = ("Pick a project, edit what it does to each object, then "
+    description = ("Pick a profile, edit what it does to each object, then "
                    "press Save.")
 
     def build(self) -> None:
@@ -195,7 +202,7 @@ class RulesView(View):
 
         top = ctk.CTkFrame(self.body, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
-        ctk.CTkLabel(top, text="Editing project:",
+        ctk.CTkLabel(top, text="Editing profile:",
                      font=ctk.CTkFont(size=14, weight="bold")).pack(
             side="left")
         self.proj_menu = ctk.CTkOptionMenu(
@@ -203,7 +210,7 @@ class RulesView(View):
             or [self.app.active_project.name],
             command=self._pick_project, width=210, dynamic_resizing=False)
         self.proj_menu.pack(side="left", padx=PAD)
-        ctk.CTkButton(top, text="Manage projects…", width=130,
+        ctk.CTkButton(top, text="Manage profiles…", width=130,
                       fg_color="gray40", hover_color="gray30",
                       command=lambda: self.app.select("projects")).pack(
             side="left")
@@ -489,9 +496,10 @@ class RulesView(View):
             row=r, column=0, columnspan=2, sticky="w", padx=PAD, pady=(14, 0))
         r += 1
         ctk.CTkLabel(
-            f, text="Keep or remove whole objects by type. Keywords (separated "
-            "by |) are matched against the series description of secondary "
-            "objects only (SC, documents, SR, screen saves).",
+            f, text="These objects often carry PHI that tag de-identification "
+            "can't clean, so they are deleted unless you choose Keep. Keywords "
+            "(separated by |) are matched against the series description of "
+            "secondary objects only (SC, documents, SR, screen saves).",
             anchor="w", justify="left", text_color=MUTED, wraplength=640,
             font=ctk.CTkFont(size=11)).grid(
             row=r, column=0, columnspan=2, sticky="w", padx=PAD, pady=(2, 4))
@@ -516,23 +524,24 @@ class RulesView(View):
 
         dhdr = ctk.CTkFrame(f, fg_color="transparent")
         dhdr.grid(row=r, column=0, columnspan=2, sticky="ew", padx=PAD,
-                  pady=(14, 0))
-        ctk.CTkLabel(dhdr, text="Object / series drop rules",
-                     font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
-        ctk.CTkButton(dhdr, text="+ Add rule", width=90,
+                  pady=(10, 0))
+        ctk.CTkLabel(dhdr, text="Custom object rules",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(side="left")
+        ctk.CTkButton(dhdr, text="+ Add custom rule", width=130,
                       command=lambda: self._add_drop_rule()).pack(side="right")
         self.presets = ctk.CTkOptionMenu(
             dhdr, width=230, dynamic_resizing=False,
-            values=["Presets ▾"] + [label for label, _ in orl.PRESETS],
+            values=["Common rules ▾"] + [label for label, _ in orl.PRESETS],
             command=self._add_preset)
-        self.presets.set("Presets ▾")
+        self.presets.set("Common rules ▾")
         self.presets.pack(side="right", padx=6)
         r += 1
         ctk.CTkLabel(
-            f, text="Drop (discard) or quarantine (set the original aside) whole "
-            "objects — e.g. Secondary Capture, encapsulated PDFs, scanned docs. "
-            "Series scope removes the whole series if any object matches.",
-            anchor="w", justify="left", text_color=MUTED,
+            f, text="For anything the types above don't cover: delete or "
+            "quarantine (set the original aside) objects whose tag matches a "
+            "condition. Series scope removes the whole series if any object in "
+            "it matches. Custom rules are checked before the types.",
+            anchor="w", justify="left", text_color=MUTED, wraplength=640,
             font=ctk.CTkFont(size=11)).grid(
             row=r, column=0, columnspan=2, sticky="w", padx=PAD, pady=(2, 4))
         r += 1
@@ -615,7 +624,8 @@ class RulesView(View):
                                 else orl.DropRule.from_dict(d))
         filters = p.object_filters or {}
         for key, menu in self.obj_menus.items():
-            menu.set(_OBJ_LABELS.get(filters.get(key, "keep"), "Keep"))
+            menu.set(_OBJ_LABELS.get(filters.get(key, orl.DEFAULT_FILTER),
+                                     "Delete"))
         for key, entry in self.obj_kw.items():
             self._set_entry(entry, (p.object_keywords or {}).get(
                 key, orl.DEFAULT_KEYWORDS[key]))
@@ -648,7 +658,7 @@ class RulesView(View):
         self._drop_rows.remove(row)
 
     def _add_preset(self, choice: str) -> None:
-        self.presets.set("Presets ▾")
+        self.presets.set("Common rules ▾")
         for label, rule in orl.PRESETS:
             if label == choice:
                 self._add_drop_rule(orl.DropRule.from_dict(rule.to_dict()))
@@ -784,10 +794,10 @@ class RulesView(View):
                             if cb.get()] + extra
         drops = [r.to_rule() for r in self._drop_rows]
         p.drop_rules = [d.to_dict() for d in drops if d is not None]
-        p.object_filters = {
-            k: _OBJ_ACTIONS.get(m.get(), "keep")
-            for k, m in self.obj_menus.items()
-            if _OBJ_ACTIONS.get(m.get(), "keep") != "keep"}
+        # Every type stored explicitly, so a saved profile never changes
+        # meaning if the default does.
+        p.object_filters = {k: _OBJ_ACTIONS.get(m.get(), orl.DEFAULT_FILTER)
+                            for k, m in self.obj_menus.items()}
         # Only store keyword lists that differ from the defaults.
         p.object_keywords = {
             k: e.get().strip() for k, e in self.obj_kw.items()

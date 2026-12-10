@@ -27,7 +27,7 @@ _WARN = "#d9a441"
 class RunView(View):
     key = "run"
     title = "Run"
-    description = "De-identify local files/folders with the active project."
+    description = "De-identify local files/folders with the active profile."
 
     def build(self) -> None:
         self.files: list[Path] = []
@@ -87,7 +87,7 @@ class RunView(View):
     def _refresh(self) -> None:
         p = self.app.active_project
         self.summary_lbl.configure(
-            text=f"Project “{p.name}”:  {p.summary() or '(no actions)'}")
+            text=f"Profile “{p.name}”:  {p.summary() or '(no actions)'}")
         if not self.out_dir and p.output_dir:
             self.out_dir = Path(p.output_dir)
         self.out_lbl.configure(
@@ -95,7 +95,7 @@ class RunView(View):
         # Safety warning: nothing would actually be de-identified.
         if not p.basic_profile and not p.rules and not p.morph_enabled:
             self.warn_lbl.configure(
-                text="⚠ This project has the Basic Profile OFF and no tag rules "
+                text="⚠ This profile has the DICOM Basic Profile OFF and no tag rules "
                 "— output would NOT be de-identified. Edit it in Rules.")
         else:
             self.warn_lbl.configure(text="")
@@ -208,7 +208,7 @@ class RunView(View):
         if not p.basic_profile and not p.rules and not p.morph_enabled:
             if not messagebox.askyesno(
                     "De-identification is OFF",
-                    "This project would NOT de-identify (Basic Profile off, no "
+                    "This profile would NOT de-identify (DICOM Basic Profile off, no "
                     "tag rules). Write the files through unchanged anyway?",
                     parent=self):
                 return

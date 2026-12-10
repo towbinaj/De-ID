@@ -158,6 +158,9 @@ CATEGORIES: list[tuple[str, str]] = [
 ]
 CATEGORY_LABELS = dict(CATEGORIES)
 FILTER_ACTIONS = ["keep", "drop", "quarantine"]
+# A category a profile doesn't mention is deleted: these objects routinely
+# carry PHI that tag de-identification can't clean, so keeping one is opt-in.
+DEFAULT_FILTER = "drop"
 KEYWORD_CATEGORIES = ("dose", "face_sheet", "scanned_doc")
 # Matched (case-insensitive substrings, '|'-separated) against the series
 # description / document title of NON-primary objects only (SC, documents,
@@ -237,33 +240,34 @@ def classify(ds, keywords: dict | None = None) -> str | None:
 
 def category_rules(filters: dict | None,
                    keywords: dict | None = None) -> list[DropRule]:
-    """Drop rules for the categories a project deletes / quarantines."""
+    """Drop rules for the categories a profile deletes / quarantines
+    (unmentioned categories: :data:`DEFAULT_FILTER`)."""
     kw = {k: (keywords or {}).get(k, DEFAULT_KEYWORDS[k])
           for k in KEYWORD_CATEGORIES}
     out = []
     for key, _label in CATEGORIES:
-        action = (filters or {}).get(key, "keep")
+        action = (filters or {}).get(key, DEFAULT_FILTER)
         if action in ("drop", "quarantine"):
             out.append(DropRule("SOPClassUID", "category", key, action,
                                 "instance", True, dict(kw)))
     return out
 
 
-# Quick-add presets for the UI. Each is a ready-to-edit DropRule.
+# Quick-add presets for custom rules: cases the built-in object types
+# (CATEGORIES) don't cover. Each is a ready-to-edit DropRule.
+_VL_PHOTO = _SOP + "77.1.4"
+_VIDEO_PHOTO = _SOP + "77.1.4.1"
 PRESETS: list[tuple[str, DropRule]] = [
-    ("Modality = SC (Secondary Capture)",
-     DropRule("Modality", "equals", "SC", "drop", "instance")),
-    ("Secondary Capture images (SOP class)",
-     DropRule("SOPClassUID", "in", f"{_SC_IMAGE}|{_SC_MULTIFRAME}",
-              "drop", "instance")),
-    ("Encapsulated PDF / CDA",
-     DropRule("SOPClassUID", "in", f"{_ENCAP_PDF}|{_ENCAP_CDA}",
-              "drop", "instance")),
-    ("Scanned documents (SeriesDescription)",
-     DropRule("SeriesDescription", "regex",
-              r"scan|document|paper|consent|requisition", "quarantine",
-              "series")),
-    ("Dose report (SeriesDescription)",
-     DropRule("SeriesDescription", "regex", r"dose\s*(report|sr)",
-              "quarantine", "series")),
+    ("Burned-in annotation flagged (quarantine)",
+     DropRule("BurnedInAnnotation", "equals", "YES", "quarantine",
+              "instance")),
+    ("Clinical photos & video (VL photographic)",
+     DropRule("SOPClassUID", "in", f"{_VL_PHOTO}|{_VIDEO_PHOTO}", "drop",
+              "instance")),
+    ("Localizer / scout series",
+     DropRule("ImageType", "contains", "LOCALIZER", "drop", "series")),
+    ("Modality = OT (other)",
+     DropRule("Modality", "equals", "OT", "drop", "instance")),
+    ("Series description contains… (edit the text)",
+     DropRule("SeriesDescription", "contains", "", "quarantine", "series")),
 ]

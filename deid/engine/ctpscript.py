@@ -102,8 +102,8 @@ def _unrepresented(project) -> list:
         notes.append("retain study dates")
     if project.drop_rules:
         notes.append(f"{len(project.drop_rules)} object/series drop rule(s)")
-    if any(v in ("drop", "quarantine")
-           for v in (project.object_filters or {}).values()):
+    from . import objectrules
+    if objectrules.category_rules(project.object_filters):
         notes.append("object-type filters (KO/PR/SR/dose/SC/documents)")
     if project.pseudonymize:
         notes.append("consistent pseudonyms")
@@ -119,7 +119,7 @@ def _unrepresented(project) -> list:
 def to_script(project) -> str:
     """Export the project's per-tag rules + remove-private as a CTP script."""
     root = ET.Element("script")
-    root.append(ET.Comment(f' Exported from De-ID project "{project.name}". '))
+    root.append(ET.Comment(f' Exported from De-ID profile "{project.name}". '))
     notes = _unrepresented(project)
     if notes:
         root.append(ET.Comment(

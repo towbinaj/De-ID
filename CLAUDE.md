@@ -20,9 +20,9 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   preview → one click). The preview counts **distinct patients** and warns, with a
   one-click fix, when a run would collapse a mixed folder into one blank identity
   (`engine/scan.py`); the default project keeps patients separate out of the box.
-- **Projects**: a named JSON config bundling profile + dates + object-drop rules +
+- **Profiles** (`Project` in code): a named JSON config bundling tag rules + dates + object types +
   pixel/OCR + pseudonym policy + source + destination; pick one and run with a click.
-- **Object/series drop rules**: drop or quarantine whole SOP instances / series by
+- **Custom object rules** (`drop_rules`): drop or quarantine whole SOP instances / series by
   rule (e.g. `Modality == SC`, Secondary Capture / Encapsulated PDF, scanned docs).
 - **Pseudonym index**: a persistent SQLite crosswalk so the same patient/accession
   maps to the same pseudonym across runs and days (re-id is local-only). Modes:
@@ -77,9 +77,18 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine KO,
-  PR, SR, dose, SC, face sheets, scanned docs with exclusive precedence; every
-  run path uses `Project.effective_drop_rules()`.
+  PR, SR, dose, SC, face sheets, scanned docs with exclusive precedence; an
+  unmentioned type is DELETED (`objectrules.DEFAULT_FILTER`) and Rules saves all
+  seven explicitly. Custom object rules (`drop_rules`, any tag condition,
+  instance or series scope) run first; every run path uses
+  `Project.effective_drop_rules()`.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
+
+## Terminology
+In the UI and docs a saved recipe is a **profile** ("De-ID profile"); the code
+still calls it `Project` (`project.py`, `ProjectStore`, the `projects/` data
+folder, view key `"projects"`) so saved files stay compatible. Use "profile" in
+any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
 
 ## Security & privacy — non-negotiable
 - **The GitHub repo is public and must stay secret-free.** Never commit real AE

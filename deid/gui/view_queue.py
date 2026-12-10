@@ -23,7 +23,7 @@ from .widgets import DestinationPicker, LogBox, PAD
 class QueueView(View):
     key = "queue"
     title = "Queue"
-    description = ("Receive → auto-de-identify (active project) → export. "
+    description = ("Receive → auto-de-identify (active profile) → export. "
                   "A running inbox for frequent work.")
 
     def build(self) -> None:
@@ -64,7 +64,7 @@ class QueueView(View):
         orow = ctk.CTkFrame(cfgf, fg_color="transparent")
         orow.grid(row=r, column=0, columnspan=2, sticky="ew", padx=PAD, pady=2)
         ctk.CTkLabel(orow, text="Output folder:").pack(side="left")
-        self.out_lbl = ctk.CTkLabel(orow, text="(project default)",
+        self.out_lbl = ctk.CTkLabel(orow, text="(profile default)",
                                     text_color=MUTED)
         self.out_lbl.pack(side="left", padx=PAD)
         ctk.CTkButton(orow, text="Choose…", width=90,
@@ -107,7 +107,7 @@ class QueueView(View):
             text=f"AE {s.receiver_aetitle} · port {s.receiver_port}  "
             "(change in Settings)")
         p = self.app.active_project
-        default_out = p.output_dir or "De-ID-data/queue-out/<project>"
+        default_out = p.output_dir or "De-ID-data/queue-out/<profile>"
         self.out_lbl.configure(
             text=str(self.out_dir) if self.out_dir else f"(default: {default_out})")
 

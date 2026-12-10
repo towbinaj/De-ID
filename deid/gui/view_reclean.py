@@ -67,7 +67,7 @@ class RecleanView(View):
         prow = ctk.CTkFrame(b, fg_color="transparent")
         prow.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
         prow.grid_columnconfigure(2, weight=1)
-        ctk.CTkLabel(prow, text="Project profile:").grid(row=0, column=0,
+        ctk.CTkLabel(prow, text="De-ID profile:").grid(row=0, column=0,
                                                          sticky="w")
         self.proj_var = ctk.StringVar(value=self.app.active_project.name)
         self.proj_menu = ctk.CTkOptionMenu(
@@ -171,7 +171,7 @@ class RecleanView(View):
         pix = (p.ocr_enabled or p.pixel_regions_enabled
                or p.remove_image_top or p.remove_image_left)
         if pix:
-            txt += ("\nPixel steps in this project (OCR / region blanking) are "
+            txt += ("\nPixel steps in this profile (OCR / region blanking) are "
                     "skipped in Re-clean — tags only.")
         if not p.basic_profile and not p.rules and not p.morph_enabled:
             txt += ("\n⚠ Basic Profile is OFF and there are no tag rules — "
@@ -233,8 +233,8 @@ class RecleanView(View):
         if pending:
             msg += "\nAn interrupted study commit will be finished first."
         if st.project and st.project != self.app.active_project.name:
-            msg += (f"\n⚠ This folder is locked to project “{st.project}”. "
-                    f"Select that project to continue, or use Start fresh to "
+            msg += (f"\n⚠ This folder is locked to profile “{st.project}”. "
+                    f"Select that profile to continue, or use Start fresh to "
                     f"re-clean it with “{self.app.active_project.name}”.")
         self.state_lbl.configure(text=msg, text_color=_WARN
                                  if "⚠" in msg else ("gray10", "gray90"))
@@ -294,10 +294,10 @@ class RecleanView(View):
             reclean.check_project(self.folder, p.name)
         except reclean.ProjectMismatch as exc:
             messagebox.showerror(
-                "Different project",
+                "Different profile",
                 f"{exc}\n\nProfiles must not be mixed within one folder. "
                 f"Select “{exc.logged}” to continue this Re-clean, or use "
-                f"Start fresh to re-apply a different project to every "
+                f"Start fresh to re-apply a different profile to every "
                 f"study.", parent=self)
             return
         st = reclean.read_log(self.folder)
@@ -305,7 +305,7 @@ class RecleanView(View):
                 and st.profile != reclean.profile_fingerprint(
                     p.to_receiver_config())):
             if not messagebox.askyesno(
-                    "Project rules changed",
+                    "Profile rules changed",
                     f"The rules of “{p.name}” (for example its date "
                     f"settings) changed since this Re-clean started.\n\n"
                     f"Studies already cleaned keep the OLD settings; the rest "
@@ -334,7 +334,7 @@ class RecleanView(View):
                     "folder being re-cleaned.", parent=self)
                 return
         nothing = not p.basic_profile and not p.rules and not p.morph_enabled
-        warn = ("\n\n⚠ This project's Basic Profile is OFF and it has no tag "
+        warn = ("\n\n⚠ This profile has the DICOM Basic Profile OFF and it has no tag "
                 "rules — files would be rewritten but NOT de-identified."
                 if nothing else "")
         keep = (f"Originals will be copied to:\n{backup}" if backup else
@@ -342,7 +342,7 @@ class RecleanView(View):
         if not messagebox.askyesno(
                 "Re-clean in place",
                 f"De-identify the DICOM tags of every study in:\n{self.folder}"
-                f"\n\nusing project “{p.name}”. Files are overwritten in "
+                f"\n\nusing profile “{p.name}”. Files are overwritten in "
                 f"place, one study at a time.\n\n{keep}{warn}\n\nContinue?",
                 icon="warning", parent=self):
             return

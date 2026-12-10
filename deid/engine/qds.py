@@ -573,7 +573,7 @@ class QdsRun:
             removed = res["dropped"] + res["quarantined"]
             if removed:
                 note = "; ".join(x for x in (
-                    note, f"{removed} object(s) removed by project filters")
+                    note, f"{removed} object(s) removed by profile filters")
                     if x)
             if not written:
                 note = "; ".join(x for x in (

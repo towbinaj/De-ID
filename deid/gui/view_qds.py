@@ -276,7 +276,7 @@ class QdsView(View):
         r += 1
 
         # project + naming
-        ctk.CTkLabel(form, text="Project", anchor="w").grid(
+        ctk.CTkLabel(form, text="Profile", anchor="w").grid(
             row=r, column=0, sticky="w", pady=2)
         prow = ctk.CTkFrame(form, fg_color="transparent")
         prow.grid(row=r, column=1, sticky="ew", padx=(PAD, 0))

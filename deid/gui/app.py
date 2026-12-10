@@ -240,7 +240,7 @@ class App(*_APP_BASES):
             anchor="w", padx=16, pady=(0, 10))
 
         # Active-project selector: the one project every view operates on.
-        ctk.CTkLabel(self.sidebar, text="ACTIVE PROJECT",
+        ctk.CTkLabel(self.sidebar, text="ACTIVE PROFILE",
                      font=ctk.CTkFont(size=11, weight="bold"),
                      text_color=MUTED).pack(anchor="w", padx=16, pady=(6, 2))
         self.project_menu = ctk.CTkOptionMenu(
@@ -378,7 +378,7 @@ class App(*_APP_BASES):
 
     def _update_proj_status(self) -> None:
         self.proj_status.configure(
-            text=f"Project: {self.active_project.name}")
+            text=f"Profile: {self.active_project.name}")
 
     # -- destinations ----------------------------------------------------
     def remember_destination(self, key: str, name: str) -> None:

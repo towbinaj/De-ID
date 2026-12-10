@@ -183,7 +183,7 @@ def test_object_filters_apply(tmp_path, index):
                       _project(object_filters={"sc": "drop"}), src, index)
     row = _read(master)[0]
     assert res.objects == 2 and row[ml.COL_STATUS] == ml.DONE_REVIEW
-    assert "removed by project filters" in row[ml.COL_NOTE]
+    assert "removed by profile filters" in row[ml.COL_NOTE]
 
 
 def test_retry_failed_is_opt_in(tmp_path, index):

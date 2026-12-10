@@ -51,7 +51,7 @@ _COLUMNS = [  # id, heading, width, anchor
 class ProfileBuilderView(View):
     key = "builder"
     title = "Profile Builder"
-    description = ("Test a project on a data sample: see each tag before and "
+    description = ("Test a profile on a data sample: see each tag before and "
                    "after, spot residual PHI, and set per-tag actions.")
 
     def build(self) -> None:
@@ -74,20 +74,44 @@ class ProfileBuilderView(View):
         # -- sample + baseline -------------------------------------------
         top = ctk.CTkFrame(b, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
-        ctk.CTkButton(top, text="Load sample folder…", width=160,
+        top.grid_columnconfigure(0, weight=1)
+        # Drop zone: one image, a series, a study or any folder - the files
+        # are found and sampled whatever was dropped (no type to choose).
+        self._zone_border = ("gray60", "gray45")
+        zone = ctk.CTkFrame(top, border_width=2, corner_radius=8,
+                            border_color=self._zone_border)
+        zone.grid(row=0, column=0, sticky="ew")
+        zone.grid_columnconfigure(1, weight=1)
+        self.drop_lbl = ctk.CTkLabel(
+            zone, text="↓  Drop an image, series, study or folder",
+            font=ctk.CTkFont(size=14, weight="bold"))
+        self.drop_lbl.grid(row=0, column=0, sticky="w", padx=(12, 8),
+                           pady=(6, 0))
+        btns = ctk.CTkFrame(zone, fg_color="transparent")
+        btns.grid(row=0, column=2, rowspan=2, sticky="e", padx=8, pady=6)
+        ctk.CTkButton(btns, text="Folder…", width=72,
                       command=self._pick_folder).pack(side="left")
-        ctk.CTkButton(top, text="Files…", width=70,
-                      command=self._pick_files).pack(side="left", padx=4)
-        self.sample_lbl = ctk.CTkLabel(top, text="No sample loaded",
+        ctk.CTkButton(btns, text="Files…", width=62,
+                      command=self._pick_files).pack(side="left", padx=(4, 0))
+        self.sample_lbl = ctk.CTkLabel(zone, text="No sample loaded",
                                        text_color=MUTED, anchor="w")
-        self.sample_lbl.pack(side="left", padx=PAD)
-        self.base_menu = ctk.CTkOptionMenu(top, values=["(none)"], width=220,
+        self.sample_lbl.grid(row=1, column=0, columnspan=2, sticky="w",
+                             padx=12, pady=(0, 6))
+        self._zone = zone
+        base = ctk.CTkFrame(top, fg_color="transparent")
+        base.grid(row=0, column=1, sticky="e", padx=(PAD, 0))
+        ctk.CTkLabel(base, text="Baseline profile").pack(anchor="w")
+        self.base_menu = ctk.CTkOptionMenu(base, values=["(none)"], width=200,
                                            dynamic_resizing=False,
                                            command=self._pick_baseline)
-        self.base_menu.pack(side="right")
-        ctk.CTkLabel(top, text="Baseline project:").pack(side="right",
-                                                         padx=(PAD, 6))
-        self.app.enable_drop(self.sample_lbl, self._on_drop)
+        self.base_menu.pack()
+        ok = False
+        for w in (zone, self.drop_lbl, self.sample_lbl, btns):
+            ok = self.app.enable_drop(w, self._on_drop,
+                                      on_enter=self._zone_enter,
+                                      on_leave=self._zone_leave) or ok
+        if not ok:
+            self.drop_lbl.configure(text="Add a folder or files")
 
         # -- actions for the selected tags -------------------------------
         act = ctk.CTkFrame(b, fg_color="transparent")
@@ -150,6 +174,9 @@ class ProfileBuilderView(View):
         self.tree.grid(row=0, column=0, sticky="nsew")
         ys.grid(row=0, column=1, sticky="ns")
         xs.grid(row=1, column=0, sticky="ew")
+        self.app.enable_drop(self.tree, self._on_drop,
+                             on_enter=self._zone_enter,
+                             on_leave=self._zone_leave)
         self.tree.bind("<Button-3>", self._context_menu)
         self.tree.bind("<Double-1>", self._context_menu)
 
@@ -158,7 +185,7 @@ class ProfileBuilderView(View):
         self.summary.grid(row=4, column=0, sticky="ew", padx=PAD)
         bot = ctk.CTkFrame(b, fg_color="transparent")
         bot.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(2, PAD))
-        ctk.CTkButton(bot, text="Save as new project…", width=170,
+        ctk.CTkButton(bot, text="Save as new profile…", width=170,
                       command=self._save_new).pack(side="right")
         self.save_base_btn = ctk.CTkButton(
             bot, text="Save to baseline…", width=150, fg_color="#b5651d",
@@ -269,6 +296,15 @@ class ProfileBuilderView(View):
         if fs:
             self._load_sample([Path(f) for f in fs])
 
+    def _zone_enter(self) -> None:
+        self._zone.configure(border_color="#4f9dde")
+        self.drop_lbl.configure(text="↓  Release to load the sample")
+
+    def _zone_leave(self) -> None:
+        self._zone.configure(border_color=self._zone_border)
+        self.drop_lbl.configure(
+            text="↓  Drop an image, series, study or folder")
+
     def _on_drop(self, paths) -> None:
         self._load_sample([Path(p) for p in paths])
 
@@ -293,9 +329,7 @@ class ProfileBuilderView(View):
                 self.sample_lbl.configure(text="No DICOM files found")
                 return
             self._samples, self._total, self._file = samples, total, 0
-            more = (f" (sampled from {total:,})" if total > len(samples)
-                    else "")
-            self.sample_lbl.configure(text=f"{len(samples):,} file(s){more}",
+            self.sample_lbl.configure(text=pb.describe_sample(samples, total),
                                       text_color=("gray10", "gray90"))
             log.info("Profile Builder: sample of %d file(s)", len(samples))
             self._schedule(0)
@@ -376,7 +410,7 @@ class ProfileBuilderView(View):
         if not ev or not self._samples:
             self.file_lbl.configure(text="")
             self.summary.configure(
-                text="Load a sample folder and pick a baseline project."
+                text="Load a sample folder and pick a baseline profile."
                 if not self._samples else "")
             return
         i = min(self._file, n - 1)
@@ -523,7 +557,7 @@ class ProfileBuilderView(View):
             "Morph replaces tags with values looked up in a crosswalk CSV. "
             "The key tag's ORIGINAL value is matched against the CSV's first "
             "column; each Morph tag takes the value from its column (in the "
-            "order the tags are listed in the project).")).grid(
+            "order the tags are listed in the profile).")).grid(
             row=0, column=0, columnspan=3, padx=PAD, pady=PAD, sticky="w")
         ctk.CTkLabel(top, text="Key tag").grid(row=1, column=0, padx=PAD,
                                                sticky="w")
@@ -595,11 +629,11 @@ class ProfileBuilderView(View):
             return
         name = self._baseline.name
         if not messagebox.askyesno(
-                "Overwrite project?",
+                "Overwrite profile?",
                 f"This OVERWRITES the tag rules of “{name}” with your "
                 f"{len(self._edits)} edit(s). Every future run, Re-clean and "
                 f"queue job using “{name}” will use them.{self._residual_warning()}"
-                "\n\nSave to the baseline project?", icon="warning",
+                "\n\nSave to the baseline profile?", icon="warning",
                 parent=self):
             return
         self._commit(self._result_project(name))
@@ -607,13 +641,13 @@ class ProfileBuilderView(View):
     def _save_new(self) -> None:
         if self._baseline is None:
             return
-        dlg = ctk.CTkInputDialog(title="Save as new project",
-                                 text="Name for the new project:")
+        dlg = ctk.CTkInputDialog(title="Save as new profile",
+                                 text="Name for the new profile:")
         name = (dlg.get_input() or "").strip()
         if not name:
             return
         if name in self.app.projects.names():
-            messagebox.showerror("Profile Builder", f"A project named "
+            messagebox.showerror("Profile Builder", f"A profile named "
                                  f"“{name}” already exists.", parent=self)
             return
         warn = self._residual_warning()
@@ -625,7 +659,7 @@ class ProfileBuilderView(View):
 
     def _commit(self, proj) -> None:
         self.app.projects.save(proj)
-        log.info("Profile Builder: saved a project with %d tag edit(s)",
+        log.info("Profile Builder: saved a profile with %d tag edit(s)",
                  len(self._edits))
         if self.app.active_project.name == proj.name:
             self.app.active_project = proj

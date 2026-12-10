@@ -154,7 +154,7 @@ class QuickView(View):
     def _refresh(self) -> None:
         p = self.app.active_project
         self.proj_lbl.configure(
-            text=f"Using project “{p.name}” — {p.summary() or '(no actions)'}. "
+            text=f"Using profile “{p.name}” — {p.summary() or '(no actions)'}. "
                  f"Fine-tune it in the Rules tab.")
         if not self.out_dir:
             self.out_dir = (Path(p.output_dir) if p.output_dir
@@ -367,7 +367,7 @@ class QuickView(View):
         if not p.basic_profile and not p.rules and not p.morph_enabled:
             if not messagebox.askyesno(
                     "De-identification is OFF",
-                    "This project would NOT de-identify (Basic Profile off, no "
+                    "This profile would NOT de-identify (DICOM Basic Profile off, no "
                     "tag rules). Write the files through unchanged anyway?",
                     parent=self):
                 return

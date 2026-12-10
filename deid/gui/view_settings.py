@@ -443,7 +443,7 @@ class SettingsView(View):
             f"Destinations added: {summary['destinations_added']} "
             f"(skipped {summary['destinations_skipped']})\n"
             f"Settings applied: {', '.join(summary['settings']) or 'none'}\n"
-            f"Projects added: {summary['projects_added']}", parent=self)
+            f"Profiles added: {summary['projects_added']}", parent=self)
 
     def _reload_prefs_widgets(self) -> None:
         s = self.app.settings

@@ -254,3 +254,18 @@ def test_outcome_follows_the_top_level_occurrence():
                      edits={"00100010": ("KEEP", "")})
     r = _row(ev, "PatientName")
     assert r.outcome == "Kept" and r.mixed and r.nested
+
+
+def test_describe_sample_counts_levels():
+    from pydicom.dataset import Dataset
+
+    def s(st, se):
+        ds = Dataset()
+        ds.StudyInstanceUID, ds.SeriesInstanceUID = st, se
+        return pb.Sample("x", ds, {})
+    assert pb.describe_sample([s("1", "a")]) == "1 image"
+    assert pb.describe_sample([s("1", "a")] * 3) == "1 series · 3 images"
+    assert pb.describe_sample([s("1", "a"), s("1", "b")]) == \
+        "1 study · 2 series · 2 images"
+    assert pb.describe_sample([s("1", "a"), s("2", "b")], 900) == \
+        "2 studies · 2 series · 2 images (sampled from 900)"

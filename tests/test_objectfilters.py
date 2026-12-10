@@ -56,17 +56,27 @@ def test_keywords_only_hit_secondary_objects():
 
 
 def test_category_rules_respect_precedence():
-    rules = orl.category_rules({"sc": "drop"})
+    rules = orl.category_rules({"sc": "drop", "dose": "keep"})
     dose_sc = _ds(S + "7", "CT", "Dose Report")
     plain_sc = _ds(S + "7", "OT", "Screenshot")
     assert orl.evaluate(dose_sc, rules) is None               # dose is kept
     assert orl.evaluate(plain_sc, rules).action == "drop"
-    assert orl.category_rules({}) == []
+
+
+def test_unmentioned_types_are_deleted_by_default():
+    rules = orl.category_rules({})
+    assert {r.value for r in rules} == {k for k, _ in orl.CATEGORIES}
+    assert all(r.action == "drop" for r in rules)
+    assert orl.evaluate(_ds(S + "88.59", "KO"), rules).action == "drop"
+    assert orl.evaluate(_ds(S + "2"), rules) is None          # images stay
+    keep_all = {k: "keep" for k, _ in orl.CATEGORIES}
+    assert orl.category_rules(keep_all) == []
 
 
 def test_project_effective_rules_round_trip():
-    p = Project(name="x", object_filters={"ko": "drop", "pr": "quarantine",
-                                          "sr": "keep"},
+    keep = {k: "keep" for k, _ in orl.CATEGORIES}
+    p = Project(name="x", object_filters={**keep, "ko": "drop",
+                                          "pr": "quarantine"},
                 object_keywords={"face_sheet": "INTAKE"},
                 drop_rules=[{"tag": "Modality", "op": "equals",
                              "value": "MR"}])
