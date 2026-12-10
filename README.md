@@ -98,7 +98,10 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   (meant for face sheets) are skipped there. Files are scanned in parallel. In
   review, each series has **Edit redactions…** to **draw redaction boxes**, blank a **whole
   image**, or **exclude an object** — a manual fallback for burned-in PHI too
-  faint for OCR to read (e.g. gray-on-gray electronic face sheets). An optional
+  faint for OCR to read (e.g. gray-on-gray electronic face sheets). The editor
+  steps through every image of the series (◀ / ▶ or the arrow keys; OCR finds
+  are outlined), and **Copy boxes to images** repeats one image's boxes on all
+  same-size images or a list such as `1-20, 25` (Clear image undoes one). An optional
   **known-region pass** (CTP `DicomPixelAnonymizer` style) runs first: it blanks
   fixed rectangles for known devices (CT dose reports, modality banners) using a
   **bundled MIRC CTP library** — or your own CTP pixel script — deterministically

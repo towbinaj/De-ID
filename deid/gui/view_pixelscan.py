@@ -530,19 +530,20 @@ class PixelScanView(View):
                                  parent=self)
 
     def _manual_note(self, se) -> str:
-        """Short suffix on a series row showing any manual redaction set on its
-        representative instance (so the user sees it without reopening)."""
-        if not se.instances:
+        """Short suffix on a series row summarising manual redactions set on
+        its images (so the user sees them without reopening the editor)."""
+        entries = [self._manual[i.path] for i in se.instances
+                   if i.path in self._manual]
+        if not entries:
             return ""
-        entry = self._manual.get(se.instances[0].path)
-        if not entry:
-            return ""
-        if entry.get("drop"):
-            return "    ✎ excluded from output"
-        if entry.get("redact_all"):
-            return "    ✎ whole image"
-        n = len(entry.get("boxes") or [])
-        return f"    ✎ {n} manual box(es)" if n else ""
+        dropped = sum(1 for e in entries if e.get("drop"))
+        boxed = sum(1 for e in entries if e.get("boxes") and not e.get("drop"))
+        parts = []
+        if boxed:
+            parts.append(f"{boxed} image(s) with boxes")
+        if dropped:
+            parts.append(f"{dropped} excluded")
+        return "    ✎ " + ", ".join(parts)
 
     def _edit_button(self, parent, se, **grid) -> None:
         """Open the manual box editor on this series' representative instance -
@@ -555,15 +556,25 @@ class PixelScanView(View):
             command=lambda s=se: self._edit_redactions(s)).grid(**grid)
 
     def _edit_redactions(self, se) -> None:
-        inst = se.instances[0]
+        """Open the editor over every image of the series, starting at the
+        first one with a finding."""
+        insts = [i for i in se.instances if not i.dropped]
+        if not insts:
+            return
         from .boxeditor import edit_redactions
-        result = edit_redactions(self, inst.path, self._manual.get(inst.path))
+        start = next((k for k, i in enumerate(insts) if i.findings), 0)
+        result = edit_redactions(
+            self, [i.path for i in insts],
+            {i.path: self._manual[i.path] for i in insts if i.path in self._manual},
+            {i.path: i.findings for i in insts}, start)
         if result is None:                       # cancelled
             return
-        if result.get("boxes") or result.get("drop"):
-            self._manual[inst.path] = result
-        else:                                    # everything cleared
-            self._manual.pop(inst.path, None)
+        for path, entry in result.items():
+            if entry.get("boxes") or entry.get("drop"):
+                self._manual[path] = entry
+            else:                                # everything cleared
+                self._manual.pop(path, None)
+        self._update_adj_counter()
         self._render()
 
     def _render_group(self, parent, st, title, color, series_items,

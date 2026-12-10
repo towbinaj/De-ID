@@ -117,6 +117,17 @@ def test_build_studies_groups_and_rolls_up_status():
     assert s2.status == pixelscan.STATUS_REVIEW
 
 
+def test_build_studies_orders_images_by_instance_number():
+    def inst(path, num):
+        return InstanceReport(path=path, sop=path, study_uid="S1",
+                              series_uid="A", series_number="1", series_desc="",
+                              modality="MR", instance_number=num)
+    studies = build_studies([inst("c", "10"), inst("a", "2"), inst("z", ""),
+                             inst("b", "9")])
+    assert [i.path for i in studies[0].series[0].instances] == ["a", "b", "c",
+                                                                "z"]
+
+
 def test_overview_csv(tmp_path):
     studies = build_studies([
         _inst("S1", "A", {"name": 2}, redacted=2, accession="ACC1")])

@@ -2,9 +2,10 @@
 
 OCR cannot read every burned-in field - e.g. an electronic face sheet whose
 input values sit at ~1-6 gray levels of contrast, below what OCR can resolve.
-This window shows one instance's image and lets the user draw redaction
-rectangles over whatever OCR missed, blank the whole image in one click, or mark
-the object to be excluded from the output. The rectangles come back in ORIGINAL
+This window steps through every image of a series (◀ ▶) and lets the user draw
+redaction rectangles over whatever OCR missed, blank a whole image, or exclude an
+object from the output - per image, or copied to every same-size image of the
+series in one click. OCR findings are outlined as a guide. The rectangles come back in ORIGINAL
 pixel coordinates, so the existing Clean step blanks them with the same no-OCR
 path it uses for adjudicated suspects (``ocr.redact_boxes`` / ``imagefile.redact``).
 """
@@ -22,8 +23,10 @@ from .widgets import PAD
 
 # Cap the on-screen image; boxes are always stored in original pixel coordinates
 # so the redaction stays exact regardless of this display scaling.
-_MAX_W, _MAX_H = 1100, 740
+_MAX_W, _MAX_H = 960, 620
+_MAX_UPSCALE = 3.0        # small frames (e.g. 256px MR) are enlarged to draw on
 _BOX_COLOR = "#e05a5a"
+_HINT_PHI, _HINT_SUSPECT = "#3fae5a", "#e0b040"   # OCR finding outlines
 
 
 def load_display_image(path):
@@ -51,61 +54,81 @@ def load_display_image(path):
 
 
 class BoxEditor(ctk.CTkToplevel):
-    """Modal annotator. After ``wait_window`` read ``.result``: ``None`` if
-    cancelled, else ``{"boxes": [(y0,y1,x0,x1), ...], "redact_all": bool,
-    "drop": bool}`` with boxes in original pixel coordinates."""
+    """Modal annotator over a series' images. After ``wait_window`` read
+    ``.result``: ``None`` if cancelled, else ``{path: {"boxes": [(y0,y1,x0,x1),
+    ...], "redact_all": bool, "drop": bool}}`` for every image of the series
+    (an empty entry means nothing to apply). Boxes are in original pixels."""
 
-    def __init__(self, master, path, existing: dict | None = None):
+    def __init__(self, master, paths, existing: dict | None = None,
+                 findings: dict | None = None, start: int = 0):
         super().__init__(master)
         self.title("Edit redactions")
         self.result = None
+        self._paths = [str(p) for p in paths]
         existing = existing or {}
-        self._boxes: list[tuple] = list(existing.get("boxes") or [])
-        self._redact_all = bool(existing.get("redact_all"))
+        self._entries = {p: {"boxes": list((existing.get(p) or {}).get("boxes")
+                                           or []),
+                             "redact_all": bool((existing.get(p) or {})
+                                                .get("redact_all")),
+                             "drop": bool((existing.get(p) or {}).get("drop"))}
+                         for p in self._paths}
+        self._findings = findings or {}
+        self._sizes: dict[str, tuple] = {}
+        self._idx = max(0, min(start, len(self._paths) - 1))
         self._drag_start = None
         self._temp = None
+        self._photo = None
 
-        try:
-            img, (w, h) = load_display_image(path)
-        except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Edit redactions",
-                                 f"Could not open the image:\n{exc}",
-                                 parent=master)
-            self.after(0, self.destroy)
-            return
-        self._img_w, self._img_h = w, h
-        # Small frames (e.g. 256px MR) are enlarged so boxes are easy to draw.
-        self._scale = min(_MAX_W / w, _MAX_H / h, 3.0)
-        dw, dh = max(1, round(w * self._scale)), max(1, round(h * self._scale))
-        from PIL import ImageTk
-        self._photo = ImageTk.PhotoImage(img.resize((dw, dh)))
+        self.info_lbl = ctk.CTkLabel(
+            self, anchor="w", text_color=MUTED, justify="left",
+            text="Drag to draw boxes over PHI OCR missed. Outlines: green = PHI "
+                 "found, yellow = suspect.")
+        self.info_lbl.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
 
-        ctk.CTkLabel(
-            self, anchor="w", text_color=MUTED, wraplength=dw + 40,
-            text="Drag to draw redaction boxes over any PHI OCR missed. "
-                 f"Image {w}×{h}px.").grid(row=0, column=0, sticky="ew",
-                                           padx=PAD, pady=(PAD, 4))
+        nav = ctk.CTkFrame(self, fg_color="transparent")
+        nav.grid(row=1, column=0, sticky="ew", padx=PAD)
+        self.prev_btn = ctk.CTkButton(nav, text="◀", width=36,
+                                      command=lambda: self._go(-1))
+        self.prev_btn.pack(side="left")
+        self.next_btn = ctk.CTkButton(nav, text="▶", width=36,
+                                      command=lambda: self._go(1))
+        self.next_btn.pack(side="left", padx=(4, 0))
+        self.pos_lbl = ctk.CTkLabel(nav, text="", anchor="w")
+        self.pos_lbl.pack(side="left", padx=PAD)
+        # Copy this image's boxes to other images: "all", or a list / ranges
+        # ("1-20, 25, 30-40") to leave a few out. Clear image undoes it on one.
+        self.copy_range = ctk.CTkEntry(nav, width=150,
+                                       placeholder_text="all  (or 1-20, 25)")
+        self.copy_range.pack(side="right")
+        self.copy_btn = ctk.CTkButton(
+            nav, text="Copy boxes to images:", width=170, fg_color="gray40",
+            command=self._copy_to_all)
+        self.copy_btn.pack(side="right", padx=(0, 6))
+        self.bind("<Left>", lambda _e: self._go(-1))
+        self.bind("<Right>", lambda _e: self._go(1))
 
-        self.canvas = tk.Canvas(self, width=dw, height=dh, highlightthickness=0,
-                                cursor="crosshair", background="#111111")
-        self.canvas.grid(row=1, column=0, padx=PAD)
+        self.canvas = tk.Canvas(self, width=_MAX_W // 2, height=_MAX_H // 2,
+                                highlightthickness=0, cursor="crosshair",
+                                background="#111111")
+        self.canvas.grid(row=2, column=0, padx=PAD, pady=4)
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
 
         bar = ctk.CTkFrame(self, fg_color="transparent")
-        bar.grid(row=2, column=0, sticky="ew", padx=PAD, pady=PAD)
+        bar.grid(row=3, column=0, sticky="ew", padx=PAD, pady=PAD)
         self.whole_btn = ctk.CTkButton(bar, text="Redact whole image", width=150,
                                        fg_color="#b5651d", hover_color="#c8761f",
                                        command=self._toggle_whole)
         self.whole_btn.pack(side="left")
         ctk.CTkButton(bar, text="Undo last", width=90, fg_color="gray40",
                       command=self._undo).pack(side="left", padx=PAD)
-        ctk.CTkButton(bar, text="Clear boxes", width=100, fg_color="gray40",
+        ctk.CTkButton(bar, text="Clear image", width=100, fg_color="gray40",
                       command=self._clear).pack(side="left")
-        self.drop_var = ctk.BooleanVar(value=bool(existing.get("drop")))
-        ctk.CTkCheckBox(bar, text="Exclude object from output",
-                        variable=self.drop_var).pack(side="left", padx=PAD)
+        self.drop_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(bar, text="Exclude this image from output",
+                        variable=self.drop_var,
+                        command=self._toggle_drop).pack(side="left", padx=PAD)
         ctk.CTkButton(bar, text="Save", width=90,
                       command=self._save).pack(side="right")
         ctk.CTkButton(bar, text="Cancel", width=80, fg_color="gray40",
@@ -113,12 +136,103 @@ class BoxEditor(ctk.CTkToplevel):
 
         self.count_lbl = ctk.CTkLabel(self, text="", anchor="w",
                                       text_color=MUTED)
-        self.count_lbl.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        self.count_lbl.grid(row=4, column=0, sticky="ew", padx=PAD,
+                            pady=(0, PAD))
 
-        self._redraw()
+        if not self._load():
+            self.after(0, self.destroy)
+            return
         self.transient(master)
         self.update_idletasks()
         self.grab_set()
+        self.focus_set()
+
+    # -- images -----------------------------------------------------------
+    @property
+    def _path(self) -> str:
+        return self._paths[self._idx]
+
+    @property
+    def _entry(self) -> dict:
+        return self._entries[self._path]
+
+    def _load(self) -> bool:
+        """Show the current image; False if it cannot be read."""
+        try:
+            img, (w, h) = load_display_image(self._path)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Edit redactions",
+                                 f"Could not open the image:\n{exc}",
+                                 parent=self.master)
+            return False
+        self._img_w, self._img_h = w, h
+        self._sizes[self._path] = (w, h)
+        self._scale = min(_MAX_W / w, _MAX_H / h, _MAX_UPSCALE)
+        dw, dh = max(1, round(w * self._scale)), max(1, round(h * self._scale))
+        from PIL import ImageTk
+        self._photo = ImageTk.PhotoImage(img.resize((dw, dh)))
+        self.canvas.configure(width=dw, height=dh)
+        self.drop_var.set(self._entry["drop"])
+        self.whole_btn.configure(text="Undo whole image"
+                                 if self._entry["redact_all"]
+                                 else "Redact whole image")
+        n = len(self._paths)
+        self.pos_lbl.configure(text=f"Image {self._idx + 1} of {n}  ·  "
+                                    f"{w}×{h}px  ·  {Path(self._path).name}")
+        self.prev_btn.configure(state="normal" if self._idx > 0 else "disabled")
+        self.next_btn.configure(state="normal" if self._idx < n - 1
+                                else "disabled")
+        self.copy_btn.configure(state="normal" if n > 1 else "disabled")
+        self._redraw()
+        return True
+
+    def _go(self, step: int) -> None:
+        new = self._idx + step
+        if 0 <= new < len(self._paths):
+            old = self._idx
+            self._idx = new
+            if not self._load():
+                self._idx = old
+                self._load()
+
+    def _image_size(self, path: str):
+        if path not in self._sizes:
+            try:
+                self._sizes[path] = load_display_image(path)[1]
+            except Exception:  # noqa: BLE001
+                self._sizes[path] = None
+        return self._sizes[path]
+
+    def _copy_to_all(self) -> None:
+        """Copy this image's boxes (or whole-image blank) to the chosen images
+        of the same size - a fixed overlay sits at the same place on each."""
+        src = self._entry
+        if not src["boxes"] and not src["redact_all"]:
+            messagebox.showinfo("Copy boxes", "Draw boxes on this image first.",
+                                parent=self)
+            return
+        try:
+            targets = parse_ranges(self.copy_range.get(), len(self._paths))
+        except ValueError as exc:
+            messagebox.showerror("Copy boxes", str(exc), parent=self)
+            return
+        size = (self._img_w, self._img_h)
+        copied = skipped = 0
+        for k in targets:
+            p = self._paths[k]
+            if p == self._path:
+                continue
+            if self._image_size(p) != size:
+                skipped += 1
+                continue
+            e = self._entries[p]
+            e["redact_all"] = src["redact_all"] or e["redact_all"]
+            e["boxes"] = list(dict.fromkeys(e["boxes"] + src["boxes"]))
+            copied += 1
+        msg = f"Copied to {copied} image(s)."
+        if skipped:
+            msg += f" {skipped} image(s) of a different size were skipped."
+        self.count_lbl.configure(text=msg)
 
     # -- coordinate mapping ---------------------------------------------
     def _to_original(self, x0, y0, x1, y1) -> tuple:
@@ -132,11 +246,11 @@ class BoxEditor(ctk.CTkToplevel):
     def _to_display(self, box) -> tuple:
         y0, y1, x0, x1 = box
         s = self._scale
-        return (x0 * s, y0 * s, x1 * s, y1 * s)
+        return (x0 * s, y0 * s, (x1 + 1) * s, (y1 + 1) * s)
 
     # -- drawing --------------------------------------------------------
     def _on_press(self, e) -> None:
-        if self._redact_all:
+        if self._entry["redact_all"]:
             return
         self._drag_start = (e.x, e.y)
         self._temp = self.canvas.create_rectangle(
@@ -156,59 +270,81 @@ class BoxEditor(ctk.CTkToplevel):
         self._drag_start = None
         if abs(e.x - x0) < 4 or abs(e.y - y0) < 4:     # ignore stray clicks
             return
-        self._boxes.append(self._to_original(x0, y0, e.x, e.y))
+        self._entry["boxes"].append(self._to_original(x0, y0, e.x, e.y))
         self._redraw()
 
     def _redraw(self) -> None:
-        self.canvas.delete("all")
-        self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
-        if self._redact_all:
-            self.canvas.create_rectangle(
-                0, 0, self.canvas.winfo_reqwidth(), self.canvas.winfo_reqheight(),
-                fill="#000000", stipple="gray50", outline=_BOX_COLOR, width=3)
-            self.canvas.create_text(
-                self.canvas.winfo_reqwidth() / 2,
-                self.canvas.winfo_reqheight() / 2,
-                text="WHOLE IMAGE", fill=_BOX_COLOR,
-                font=("TkDefaultFont", 20, "bold"))
+        c = self.canvas
+        c.delete("all")
+        c.create_image(0, 0, anchor="nw", image=self._photo)
+        for f in self._findings.get(self._path, ()):
+            dx0, dy0, dx1, dy1 = self._to_display(f["box"])
+            c.create_rectangle(dx0, dy0, dx1, dy1, width=1, dash=(3, 2),
+                               outline=_HINT_SUSPECT if f["category"] == "suspect"
+                               else _HINT_PHI)
+        e = self._entry
+        if e["redact_all"]:
+            w, h = c.winfo_reqwidth(), c.winfo_reqheight()
+            c.create_rectangle(0, 0, w, h, fill="#000000", stipple="gray50",
+                               outline=_BOX_COLOR, width=3)
+            c.create_text(w / 2, h / 2, text="WHOLE IMAGE", fill=_BOX_COLOR,
+                          font=("TkDefaultFont", 20, "bold"))
         else:
-            for box in self._boxes:
+            for box in e["boxes"]:
                 dx0, dy0, dx1, dy1 = self._to_display(box)
-                self.canvas.create_rectangle(dx0, dy0, dx1, dy1,
-                                             outline=_BOX_COLOR, width=2,
-                                             fill="#000000", stipple="gray25")
+                c.create_rectangle(dx0, dy0, dx1, dy1, outline=_BOX_COLOR,
+                                   width=2, fill="#000000", stipple="gray25")
         self._update_count()
 
     def _update_count(self) -> None:
-        if self._redact_all:
-            self.count_lbl.configure(text="Whole image will be blacked out.")
+        e = self._entry
+        if e["drop"]:
+            here = "This image will be excluded from the output."
+        elif e["redact_all"]:
+            here = "Whole image will be blacked out."
         else:
-            n = len(self._boxes)
-            self.count_lbl.configure(
-                text=f"{n} box(es) drawn." if n else "No boxes drawn yet.")
+            n = len(e["boxes"])
+            here = f"{n} box(es) on this image." if n else "No boxes on this image."
+        edited = sum(1 for v in self._entries.values()
+                     if v["boxes"] or v["redact_all"] or v["drop"])
+        self.count_lbl.configure(
+            text=f"{here}   ·   {edited} of {len(self._paths)} image(s) edited")
 
     def _toggle_whole(self) -> None:
-        self._redact_all = not self._redact_all
+        e = self._entry
+        e["redact_all"] = not e["redact_all"]
         self.whole_btn.configure(
-            text="Undo whole image" if self._redact_all else "Redact whole image")
+            text="Undo whole image" if e["redact_all"] else "Redact whole image")
         self._redraw()
 
+    def _toggle_drop(self) -> None:
+        self._entry["drop"] = bool(self.drop_var.get())
+        self._update_count()
+
     def _undo(self) -> None:
-        if self._boxes:
-            self._boxes.pop()
+        if self._entry["boxes"]:
+            self._entry["boxes"].pop()
             self._redraw()
 
     def _clear(self) -> None:
-        self._boxes = []
+        e = self._entry
+        e["boxes"], e["redact_all"], e["drop"] = [], False, False
+        self.drop_var.set(False)
+        self.whole_btn.configure(text="Redact whole image")
         self._redraw()
 
     # -- finish ---------------------------------------------------------
     def _save(self) -> None:
-        boxes = list(self._boxes)
-        if self._redact_all:                 # one full-image box covers it all
-            boxes = [(0, self._img_h - 1, 0, self._img_w - 1)]
-        self.result = {"boxes": boxes, "redact_all": self._redact_all,
-                       "drop": bool(self.drop_var.get())}
+        out = {}
+        for p, e in self._entries.items():
+            boxes = list(e["boxes"])
+            if e["redact_all"]:            # one full-image box covers it all
+                size = self._image_size(p)
+                if size:
+                    boxes = [(0, size[1] - 1, 0, size[0] - 1)]
+            out[p] = {"boxes": boxes, "redact_all": e["redact_all"],
+                      "drop": e["drop"]}
+        self.result = out
         self.grab_release()
         self.destroy()
 
@@ -218,9 +354,36 @@ class BoxEditor(ctk.CTkToplevel):
         self.destroy()
 
 
-def edit_redactions(master, path, existing: dict | None = None) -> dict | None:
-    """Open the annotator modally and return its result (or ``None``)."""
-    editor = BoxEditor(master, path, existing)
+def parse_ranges(text: str, n: int) -> list[int]:
+    """'all' / '' -> every index; '1-20, 25' -> 0-based indexes (1-based in)."""
+    text = (text or "").strip().lower()
+    if text in ("", "all"):
+        return list(range(n))
+    out: set[int] = set()
+    for part in text.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        try:
+            a, b = int(lo), int(hi or lo)
+        except ValueError:
+            raise ValueError(f"Not an image number or range: “{part}”. "
+                             "Use e.g. 1-20, 25.") from None
+        if a > b:
+            a, b = b, a
+        if a < 1 or b > n:
+            raise ValueError(f"Images are numbered 1 to {n}.")
+        out.update(range(a - 1, b))
+    return sorted(out)
+
+
+def edit_redactions(master, paths, existing: dict | None = None,
+                    findings: dict | None = None,
+                    start: int = 0) -> dict | None:
+    """Open the annotator modally over ``paths``; return ``{path: entry}`` or
+    ``None`` if cancelled."""
+    editor = BoxEditor(master, paths, existing, findings, start)
     if not editor.winfo_exists():            # failed to load the image
         return None
     master.wait_window(editor)
