@@ -99,9 +99,11 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   review, each series has **Edit redactions…** to **draw redaction boxes**, blank a **whole
   image**, or **exclude an object** — a manual fallback for burned-in PHI too
   faint for OCR to read (e.g. gray-on-gray electronic face sheets). The editor
-  steps through every image of the series (◀ / ▶ or the arrow keys; OCR finds
-  are outlined), and **Copy boxes to images** repeats one image's boxes on all
-  same-size images or a list such as `1-20, 25` (Clear image undoes one). An optional
+  shows every image of the series — ◀ / ▶ or the arrow keys (PgUp / PgDn jump
+  10), drag the slider, or type a number in **Go to image**; OCR finds are
+  outlined. **Copy boxes to images** repeats one image's boxes on all same-size
+  images or a list such as `1-20, 25` (Clear image undoes one); click a box first
+  to copy (or **Delete box**) just that one. An optional
   **known-region pass** (CTP `DicomPixelAnonymizer` style) runs first: it blanks
   fixed rectangles for known devices (CT dose reports, modality banners) using a
   **bundled MIRC CTP library** — or your own CTP pixel script — deterministically
