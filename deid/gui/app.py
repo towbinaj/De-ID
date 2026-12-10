@@ -34,6 +34,7 @@ from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
 from .view_settings import SettingsView
+from .view_viewer import ViewerView
 from .view_taglist import TagListView
 from .view_compare import CompareView
 from .view_builder import ProfileBuilderView
@@ -42,8 +43,9 @@ from .view_builder import ProfileBuilderView
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
              OnDiskView, QrDeidView, PseudonymsView, QueueView]
-# Header tools: inspection (ported from the DICOM Toolkit) + Profile Builder.
-TOOL_VIEWS = [TagListView, CompareView, ProfileBuilderView]
+# Tools: the OHIF viewer, header inspection (ported from the DICOM Toolkit)
+# and Profile Builder.
+TOOL_VIEWS = [ViewerView, TagListView, CompareView, ProfileBuilderView]
 CONFIG_VIEWS = [SettingsView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)

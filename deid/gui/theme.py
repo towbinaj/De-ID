@@ -42,10 +42,11 @@ VIEW_COLORS: dict[str, str] = {
     "rules": "#d4a017",         # gold
     "pseudonyms": "#5aa9c9",    # cyan
     "run": "#5cb85c",           # green
-    "ondisk": "#3fae9a",       # teal (in-place De-ID on Disk)
-    "qrdeid": "#d08b3e",           # amber (Q/R De-ID)
+    "ondisk": "#3fae9a",        # teal (in-place De-ID on Disk)
+    "qrdeid": "#d08b3e",        # amber (Q/R De-ID)
     "pixelscan": "#c96f5a",     # terracotta (pixel inspection)
     "queue": "#7fa650",         # olive
+    "viewer": "#4fb3bf",        # aqua (image viewer)
     "taglist": "#8e7cc3",       # lavender (header inspection)
     "compare": "#6c8ebf",       # slate blue (header diff)
     "builder": "#c27ba0",       # mauve (profile building)

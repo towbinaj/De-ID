@@ -197,3 +197,80 @@ def test_processor_skips_ocr_when_disabled(monkeypatch):
         .to_receiver_config()
     Processor(cfg).process(make_ct())
     assert calls["n"] == 0
+
+
+def test_tsv_lone_quote_word_does_not_swallow_rows(monkeypatch):
+    import numpy as np
+    tsv = (_TSV.splitlines()[0] + "\n"
+           "5\t1\t1\t1\t1\t1\t10\t20\t10\t10\t80.0\t\"\n"
+           "5\t1\t1\t1\t1\t2\t30\t20\t40\t10\t90.0\tDOE\n"
+           "5\t1\t1\t1\t1\t3\t80\t20\t40\t10\t91.0\tJANE\n")
+    monkeypatch.setattr(ocr, "tesseract_path", lambda: "tesseract")
+    monkeypatch.setattr(ocr, "_run_tsv", lambda exe, png: tsv)
+    words = ocr._tsv_words("tesseract", _pil(np.zeros((64, 128), "uint8")),
+                           0.5, 1.0)
+    assert [w["text"] for w in words] == ['"', "DOE", "JANE"]
+
+
+def _pil(arr):
+    from PIL import Image
+    return Image.fromarray(arr)
+
+
+def test_cross_sectional_skips_faint_passes(monkeypatch):
+    import numpy as np
+    calls = {"n": 0}
+
+    def fake_tsv(exe, png):
+        calls["n"] += 1
+        return _TSV
+    monkeypatch.setattr(ocr, "tesseract_path", lambda: "tesseract")
+    monkeypatch.setattr(ocr, "_run_tsv", fake_tsv)
+    ocr._ocr_words(np.zeros((900, 900), dtype="uint8"), 0.5, faint=False)
+    assert calls["n"] == 1          # plain pass only: no high-pass, no tiles
+
+
+def test_overlay_like_separates_text_from_texture():
+    import numpy as np
+    frame = np.full((64, 64), 500, dtype=np.uint16)
+    frame[10:14, 10:30] = 4095                       # bright rendered strokes
+    frame[40:50, 40:60] = 700                        # mid-gray "anatomy"
+    assert ocr.overlay_like(frame, (8, 16, 8, 32))
+    assert not ocr.overlay_like(frame, (38, 52, 38, 62))
+    assert not ocr.overlay_like(np.zeros((8, 8)), (0, 7, 0, 7))   # flat frame
+
+
+def _mr_texture(seed: int):
+    """Smooth MR-like noise inside an elliptical 'body' (no text)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    a = rng.normal(0, 1, (256, 256))
+    for _ in range(3):                                # cheap blur
+        a = (a + np.roll(a, 1, 0) + np.roll(a, -1, 0)
+             + np.roll(a, 1, 1) + np.roll(a, -1, 1)) / 5
+    yy, xx = np.mgrid[:256, :256]
+    body = ((yy - 128) / 100) ** 2 + ((xx - 128) / 80) ** 2 < 1
+    return np.where(body, 600 + a * 400, 20).clip(0, 1400).astype(np.uint16)
+
+
+def _mr_ds(arr):
+    ds = make_ct(Modality="MR")
+    ds.Rows, ds.Columns = arr.shape
+    ds.BitsAllocated, ds.BitsStored, ds.HighBit = 16, 16, 15
+    ds.PixelRepresentation = 0
+    ds.PixelData = arr.tobytes()
+    return ds
+
+
+@pytest.mark.skipif(not ocr.available(), reason="no tesseract engine")
+def test_mr_texture_is_not_flagged_but_overlay_text_is():
+    import numpy as np
+    from PIL import Image, ImageDraw
+    for seed in range(4):
+        hits, _ = ocr.scan_and_redact(_mr_ds(_mr_texture(seed)), min_confidence=0.4)
+        assert [h for h in hits if h["category"] == "suspect"] == []
+    im = Image.fromarray(_mr_texture(9).astype(np.int32))
+    ImageDraw.Draw(im).text((8, 240), "01/02/2020", fill=4095)
+    hits, _ = ocr.scan_and_redact(_mr_ds(np.array(im).astype(np.uint16)),
+                                  min_confidence=0.4)
+    assert any("01/02/2020" in h["text"] for h in hits)

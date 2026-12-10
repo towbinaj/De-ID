@@ -83,16 +83,22 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   series → instance** with a status — **pass** / **corrected** / **needs review** —
   and can redact the metadata-matched PHI into corrected copies. Pattern-based
   "suspects" (date / long-number / name-like text not in the metadata) are flagged
-  for a human. In review you can also **draw redaction boxes**, blank a **whole
+  for a human. On **CT / MR / PET / NM** a suspect must sit on overlay-bright
+  pixels (scanner annotations are drawn at full brightness), so anatomy texture
+  that OCR misreads as short words is not flagged, and the faint-text passes
+  (meant for face sheets) are skipped there. Files are scanned in parallel. In
+  review, each series has **Edit redactions…** to **draw redaction boxes**, blank a **whole
   image**, or **exclude an object** — a manual fallback for burned-in PHI too
   faint for OCR to read (e.g. gray-on-gray electronic face sheets). An optional
   **known-region pass** (CTP `DicomPixelAnonymizer` style) runs first: it blanks
   fixed rectangles for known devices (CT dose reports, modality banners) using a
   **bundled MIRC CTP library** — or your own CTP pixel script — deterministically
   and without OCR, then OCR catches the rest. Results label what was **blanked by
-  rule** vs **by OCR**. The results list is collapsible — studies start collapsed
-  and expand on click — so large reports stay responsive. Overview + per-finding
-  CSV reports are written to a local, secure folder. The same known-region toggle
+  rule** vs **by OCR**. The results list is collapsible: studies that need
+  review open automatically (the first few), the rest expand on click, so large
+  reports stay responsive. Overview + per-finding CSV reports
+  (`PixelPHIScan_<time>_overview.csv` / `_findings.csv`) are written to a local,
+  secure folder. The same known-region toggle
   is available on a **Profile** recipe (Rules view) so batch de-id uses it too.
 - **De-ID on Disk (in place, resumable)** — de-identify the DICOM *tags* of an
   existing folder **in place**, built for folders of hundreds of thousands of
@@ -177,6 +183,13 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   contains / regex / in / exists), per object or for the **whole series**, with
   common rules ready to add (localizer / scout series, Modality OT, series
   description contains…). Custom rules are checked before the types.
+- **Viewer** (Tools) — drop an image, a series, a study or any folder (or use
+  Open folder… / Open files…) and it opens straight away in the bundled
+  [OHIF](https://ohif.org/) viewer: window/level, measurements, MPR,
+  multi-series layouts. The studies found are listed, so you can re-open all
+  of them or just one. OHIF runs in your browser but is served by the app from
+  `127.0.0.1` only, with each file behind a random token. Nothing leaves the
+  computer and no PACS is needed.
 - **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect
   one header (drop a file, or a folder and step through it with ◀ ▶), filter by
   text, tag class and VR validity, and **⚑ Flag PHI** to mark direct

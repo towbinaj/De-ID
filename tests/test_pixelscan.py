@@ -147,9 +147,10 @@ def test_findings_csv_marks_redacted(tmp_path):
 
 def test_default_report_paths_are_local(tmp_path, monkeypatch):
     monkeypatch.setenv("DEID_DATA", str(tmp_path))
-    ov, fn = pixelscan.default_report_paths("Trial A")
+    ov, fn = pixelscan.default_report_paths()
     assert ov.parent.name == "pixelscan" and fn.parent.name == "pixelscan"
     assert ov.name.endswith("_overview.csv") and fn.name.endswith("_findings.csv")
+    assert ov.name.startswith("PixelPHIScan_") and fn.name.startswith("PixelPHIScan_")
 
 
 def test_findings_csv_records_adjudication(tmp_path):
