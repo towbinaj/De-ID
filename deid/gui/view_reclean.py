@@ -160,7 +160,7 @@ class RecleanView(View):
         if self.running:
             self.proj_var.set(self.app.active_project.name)
             return
-        self.app.set_active_project(name)
+        self.app.set_active_project(name)   # may be cancelled (unsaved Rules)
         self._refresh_project()
 
     def _refresh_project(self) -> None:

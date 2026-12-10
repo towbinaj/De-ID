@@ -130,24 +130,41 @@ _DATE_LABEL_FOR = {mode: label for label, mode in _DATE_LABELS.items()}
 class RulesView(View):
     key = "rules"
     title = "Rules"
-    description = "What the active project does to each object. Press Save to keep changes."
+    description = ("Pick a project, edit what it does to each object, then "
+                   "press Save.")
 
     def build(self) -> None:
-        self.body.grid_rowconfigure(0, weight=1)
+        self.body.grid_rowconfigure(1, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
+        top = ctk.CTkFrame(self.body, fg_color="transparent")
+        top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
+        ctk.CTkLabel(top, text="Editing project:",
+                     font=ctk.CTkFont(size=14, weight="bold")).pack(
+            side="left")
+        self.proj_menu = ctk.CTkOptionMenu(
+            top, values=self.app.projects.names()
+            or [self.app.active_project.name],
+            command=self._pick_project, width=260)
+        self.proj_menu.pack(side="left", padx=PAD)
+        ctk.CTkButton(top, text="Manage projects…", width=140,
+                      fg_color="gray40", hover_color="gray30",
+                      command=lambda: self.app.select("projects")).pack(
+            side="left")
+
         self.form = ctk.CTkScrollableFrame(self.body)
-        self.form.grid(row=0, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.form.grid(row=1, column=0, sticky="nsew", padx=PAD, pady=PAD)
         self.form.grid_columnconfigure(1, weight=1)
 
         bottom = ctk.CTkFrame(self.body, fg_color="transparent")
-        bottom.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        bottom.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
         ctk.CTkButton(bottom, text="Save", width=120, command=self._save).pack(
             side="left")
         self.saved_lbl = ctk.CTkLabel(bottom, text="", text_color=MUTED)
         self.saved_lbl.pack(side="left", padx=PAD)
 
         self._rows: list[_RuleRow] = []
+        self._baseline: dict | None = None
         self._build_form()
         self._load(self.app.active_project)
 
@@ -466,6 +483,11 @@ class RulesView(View):
             self._add_drop_rule(d if isinstance(d, orl.DropRule)
                                 else orl.DropRule.from_dict(d))
         self.saved_lbl.configure(text="")
+        self._sync_proj_menu()
+        # What the form says right after loading: "unsaved changes" means the
+        # form differs from this (not from the file, whose formatting may
+        # differ from what the form produces).
+        self._baseline = self._snapshot()
 
     def _add_rule(self, rule: ap.AnonRule | None = None) -> None:
         row = _RuleRow(self.rows_frame, rule or ap.AnonRule("", "REMOVE"),
@@ -564,6 +586,47 @@ class RulesView(View):
         drops = [r.to_rule() for r in self._drop_rows]
         p.drop_rules = [d.to_dict() for d in drops if d is not None]
 
+    # -- project picker / unsaved-changes guard ---------------------------
+    def _snapshot(self) -> dict | None:
+        try:
+            copy = Project.from_dict(self.app.active_project.to_dict())
+            self._collect_into(copy)
+            d = copy.to_dict()
+        except Exception:  # noqa: BLE001 - a half-typed field: treat as dirty
+            return None
+        d.pop("name", None)
+        return d
+
+    def is_dirty(self) -> bool:
+        snap = self._snapshot()
+        return snap is None or snap != self._baseline
+
+    def _sync_proj_menu(self) -> None:
+        names = self.app.projects.names() or [self.app.active_project.name]
+        self.proj_menu.configure(values=names)
+        self.proj_menu.set(self.app.active_project.name)
+
+    def _pick_project(self, name: str) -> None:
+        if not self.app.set_active_project(name):
+            self._sync_proj_menu()
+
+    def confirm_project_switch(self, new_name: str) -> bool:
+        """Called by the app before the active project changes."""
+        cur = self.app.active_project
+        if cur.name not in self.app.projects.names() or not self.is_dirty():
+            return True          # nothing to lose (or the project was deleted)
+        answer = messagebox.askyesnocancel(
+            "Unsaved changes",
+            f"Save your changes to “{cur.name}” before switching to "
+            f"“{new_name}”?\n\nYes = save · No = discard · Cancel = stay",
+            parent=self)
+        if answer is None:
+            return False
+        if answer:
+            self._collect_into(cur)
+            self.app.projects.save(cur)
+        return True
+
     def _save(self) -> None:
         self._collect_into(self.app.active_project)
         self.app.save_active_project()
@@ -639,3 +702,6 @@ class RulesView(View):
     # -- lifecycle -------------------------------------------------------
     def on_project_changed(self) -> None:
         self._load(self.app.active_project)
+
+    def on_show(self) -> None:
+        self._sync_proj_menu()
