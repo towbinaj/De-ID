@@ -39,7 +39,10 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   kept. A **Pixel PHI Scan** (`pixelscan.py`, Pixel PHI Scan view) QA-scans a folder
   and reports per **study → series → instance** with a **pass / corrected / needs
   review** status, can redact matches into corrected copies, and flags pattern
-  "suspects" (on CT/MR/PT/NM only where the word box is overlay-bright,
+  "suspects"; header matches (any confidence ≥ 15%, unpadded dates, 1-edit
+  fuzzy names), label values (MRN:/DOB:) and PHI-shaped patterns (dates,
+  phone, SSN, 6+ digits; `ocr._PATTERNS`) are PHI and auto-redactable;
+  suspects (on CT/MR/PT/NM only where the word box is overlay-bright,
   `ocr.overlay_like`; files scanned in parallel, one thread per Tesseract); its overview + findings reports list burned-in text (PHI) → local
   `pixelscan/` folder only, never logged.
 - **De-ID on Disk** (`engine/ondisk.py`, `view_ondisk.py`): in-place, tag-only de-id of

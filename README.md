@@ -83,8 +83,11 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   series → instance** with a status — **pass** / **corrected** / **needs review** —
   and can redact the metadata-matched PHI into corrected copies. Text right
   after a PHI label (**MRN**, **DOB**, **Name**, **ID**, **Acc**…) also counts as
-  PHI, even when the header no longer holds it. Pattern-based "suspects" (date /
-  long-number / name-like text not in the metadata) are flagged for a human; a
+  PHI, even when the header no longer holds it, as does PHI-shaped text: full
+  or partial dates (1/1/1900, 3/14, 03/1990, Mar 14), phone numbers, SSNs and
+  6+ digit numbers. Header matching tolerates how overlays print values
+  (unpadded dates, a one-letter OCR slip in a 5+ letter name, a faint read).
+  Name-like "suspects" (not in the metadata) are flagged for a human; a
   name-like suspect needs a confident read (≥ 60%) except on full-page
   documents, and decimals ("1.2") and common on-screen labels ("Gain",
   "Healthcare") are not flagged. **Redact PHI** blacks out matched PHI that is
