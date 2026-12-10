@@ -381,6 +381,16 @@ def _apply_drop(inst: InstanceReport, out: Path, base) -> None:
     inst.redacted = 0
 
 
+def _pending_match(f: dict) -> bool:
+    return f["category"] in PHI_CATEGORIES and not f.get("cleaned")
+
+
+def pending_matched(studies: list) -> int:
+    """Header-matched PHI findings found but not yet redacted."""
+    return sum(1 for st in studies for se in st.series for inst in se.instances
+               if not inst.dropped for f in inst.findings if _pending_match(f))
+
+
 def redact_adjudicated(studies: list[StudyReport], adjudications: dict,
                        out_dir, base=None, *, manual: dict | None = None,
                        dropped: set | None = None) -> dict:
@@ -424,8 +434,11 @@ def redact_adjudicated(studies: list[StudyReport], adjudications: dict,
                     continue
                 # Strictly per instance: suspect boxes detected on THIS image
                 # plus any boxes the user drew on it.
+                # ...plus header-matched PHI not yet blanked (the scan only
+                # redacts it when "Redact matched PHI" was on).
                 boxes = [f["box"] for f in inst.findings
-                         if f["category"] == "suspect" and f["text"] in texts]
+                         if _pending_match(f)
+                         or (f["category"] == "suspect" and f["text"] in texts)]
                 boxes += list(manual.get(inst.path, ()))
                 if not boxes:
                     continue
@@ -451,7 +464,8 @@ def redact_adjudicated(studies: list[StudyReport], adjudications: dict,
                     inst.out_path = str(dest)
                     inst.redacted += n
                     for f in inst.findings:
-                        if f["category"] == "suspect" and f["text"] in texts:
+                        if _pending_match(f) or (f["category"] == "suspect"
+                                                 and f["text"] in texts):
                             f["cleaned"] = True
                     summary["instances"] += 1
                     summary["boxes"] += n

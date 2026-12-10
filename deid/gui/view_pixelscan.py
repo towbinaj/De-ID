@@ -140,7 +140,7 @@ class PixelScanView(View):
         self.save_btn.pack_forget()
         # Shown by _update_clean_btn once there are confirmed-PHI items.
         self.clean_btn = ctk.CTkButton(
-            review_bar, text="Clean confirmed PHI", width=180,
+            review_bar, text="Redact PHI", width=180,
             fg_color="#b5651d", hover_color="#c8761f",
             command=self._clean_confirmed)
 
@@ -441,7 +441,8 @@ class PixelScanView(View):
             "excludes it", _STATUS_COLOR[pixelscan.STATUS_REVIEW],
             review_series, review=True)
         self._render_group(
-            parent, st, "Already matched — handled",
+            parent, st, "Matched PHI (header or label)  —  Redact PHI blacks "
+            "out any not yet marked redacted",
             _STATUS_COLOR[pixelscan.STATUS_CORRECTED], handled_series,
             review=False)
 
@@ -579,19 +580,33 @@ class PixelScanView(View):
             srow.grid(sticky="ew", padx=4)
             # Buttons first: a long series description must never push them
             # out of sight.
-            srow.grid_columnconfigure(2, weight=1)
             self._edit_button(srow, se, row=0, column=0, sticky="w",
                               padx=(24, 0))
             self._view_button(srow, st, se, row=0, column=1, sticky="w",
                               padx=(6, 0))
-            ctk.CTkLabel(
-                srow, anchor="w", justify="left", text_color=MUTED,
-                text=f"  Series {se.series_number or '?'} "
-                f"{se.series_desc or ''}{self._manual_note(se)}").grid(
-                    row=0, column=2, sticky="ew")
             skey = (st.study_uid, se.series_uid, review)
             capped = (findings if skey in self._show_all
                       else findings[:self._GROUP_CAP])
+            col = 2
+            if review:
+                # Clear a long list of misreads in one click; anything already
+                # marked PHI stays PHI.
+                ctk.CTkButton(
+                    srow, text="All OK", width=70, height=24,
+                    fg_color="gray35",
+                    command=lambda s_=st, e_=se, f_=findings:
+                        self._mark_series_ok(s_, e_, f_)).grid(
+                    row=0, column=2, sticky="w", padx=(6, 0))
+                col = 3
+            shown = ("" if len(capped) == len(findings)
+                     else f"  (showing {len(capped)} of {len(findings)})")
+            srow.grid_columnconfigure(2, weight=0)
+            srow.grid_columnconfigure(col, weight=1)
+            ctk.CTkLabel(
+                srow, anchor="w", justify="left", text_color=MUTED,
+                text=f"  Series {se.series_number or '?'} "
+                f"{se.series_desc or ''}{self._manual_note(se)}{shown}").grid(
+                    row=0, column=col, sticky="ew")
             for f in capped:
                 cat_label = ("redacted" if f.get("cleaned")
                              else _CAT_LABEL.get(f["category"]))
@@ -607,10 +622,19 @@ class PixelScanView(View):
             extra = len(findings) - len(capped)
             if extra > 0:
                 ctk.CTkButton(
-                    parent, anchor="w", height=24, fg_color="gray35",
-                    text=f"         Show all {len(findings)} (+{extra} more)",
+                    parent, height=28,
+                    text=f"▾  Show {extra} more  (all {len(findings)} findings "
+                         "in this series)",
                     command=lambda k=skey: self._show_all_group(k)).grid(
-                    sticky="ew", padx=4, pady=(0, 2))
+                    sticky="ew", padx=10, pady=(2, 6))
+
+    def _mark_series_ok(self, st, se, findings) -> None:
+        for f in findings:
+            key = pixelscan.adjudication_key(st.study_uid, se.series_uid,
+                                             "suspect", f["text"])
+            if self._adjudications.get(key) != "phi":
+                self._adjudications[key] = "ok"
+        self._render()
 
     def _show_all_group(self, skey) -> None:
         self._show_all.add(skey)
@@ -697,9 +721,10 @@ class PixelScanView(View):
                    if e.get("boxes") or e.get("drop"))
 
     def _update_clean_btn(self, phi_count: int) -> None:
-        pending = phi_count + self._manual_pending()
+        pending = (phi_count + self._manual_pending()
+                   + pixelscan.pending_matched(self._studies))
         if pending > 0:
-            self.clean_btn.configure(text=f"Clean confirmed PHI ({pending})")
+            self.clean_btn.configure(text=f"Redact PHI ({pending})")
             if not self.clean_btn.winfo_ismapped():
                 self.clean_btn.pack(side="right", padx=PAD)
         else:
@@ -713,13 +738,17 @@ class PixelScanView(View):
         manual = {p: e["boxes"] for p, e in self._manual.items()
                   if e.get("boxes") and not e.get("drop")}
         dropped = {p for p, e in self._manual.items() if e.get("drop")}
-        if not phi_keys and not manual and not dropped:
+        matched = pixelscan.pending_matched(self._studies)
+        if not phi_keys and not manual and not dropped and not matched:
             return
         if not self.out_dir:
             self._pick_out()
             if not self.out_dir:
                 return
         parts = []
+        if matched:
+            parts.append(f"black out {matched} PHI finding(s) matched to the "
+                         "header or a label")
         if phi_keys:
             parts.append(f"black out {len(phi_keys)} confirmed-PHI finding(s)")
         if manual:
@@ -727,7 +756,7 @@ class PixelScanView(View):
         if dropped:
             parts.append(f"exclude {len(dropped)} object(s)")
         if not messagebox.askyesno(
-                "Clean confirmed PHI",
+                "Redact PHI",
                 "This will " + ", ".join(parts) + " and write corrected copies "
                 f"to:\n{self.out_dir}\n\nContinue?", parent=self):
             return
@@ -737,7 +766,7 @@ class PixelScanView(View):
                 self._studies, self._adjudications, str(self.out_dir), base,
                 manual=manual, dropped=dropped)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Clean confirmed PHI",
+            messagebox.showerror("Redact PHI",
                                  f"Could not clean: {exc}", parent=self)
             return
         # Drop any manual entries now applied (written or excluded) so they don't
@@ -762,7 +791,7 @@ class PixelScanView(View):
             extra = summary["failed"] - len(summary.get("failures", [])[:6])
             if extra > 0:
                 msg += f"\n• …and {extra} more (see the log)."
-        messagebox.showinfo("Clean confirmed PHI", msg, parent=self)
+        messagebox.showinfo("Redact PHI", msg, parent=self)
 
     def _save_report(self) -> None:
         if not self._studies:

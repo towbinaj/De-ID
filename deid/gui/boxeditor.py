@@ -73,8 +73,9 @@ class BoxEditor(ctk.CTkToplevel):
                                  parent=master)
             self.after(0, self.destroy)
             return
-        self._w, self._h = w, h
-        self._scale = min(_MAX_W / w, _MAX_H / h, 1.0)
+        self._img_w, self._img_h = w, h
+        # Small frames (e.g. 256px MR) are enlarged so boxes are easy to draw.
+        self._scale = min(_MAX_W / w, _MAX_H / h, 3.0)
         dw, dh = max(1, round(w * self._scale)), max(1, round(h * self._scale))
         from PIL import ImageTk
         self._photo = ImageTk.PhotoImage(img.resize((dw, dh)))
@@ -124,8 +125,8 @@ class BoxEditor(ctk.CTkToplevel):
         s = self._scale
         ox0, ox1 = sorted((int(x0 / s), int(x1 / s)))
         oy0, oy1 = sorted((int(y0 / s), int(y1 / s)))
-        ox0, ox1 = max(0, ox0), min(self._w - 1, ox1)
-        oy0, oy1 = max(0, oy0), min(self._h - 1, oy1)
+        ox0, ox1 = max(0, ox0), min(self._img_w - 1, ox1)
+        oy0, oy1 = max(0, oy0), min(self._img_h - 1, oy1)
         return (oy0, oy1, ox0, ox1)                 # (y0, y1, x0, x1)
 
     def _to_display(self, box) -> tuple:
@@ -205,7 +206,7 @@ class BoxEditor(ctk.CTkToplevel):
     def _save(self) -> None:
         boxes = list(self._boxes)
         if self._redact_all:                 # one full-image box covers it all
-            boxes = [(0, self._h - 1, 0, self._w - 1)]
+            boxes = [(0, self._img_h - 1, 0, self._img_w - 1)]
         self.result = {"boxes": boxes, "redact_all": self._redact_all,
                        "drop": bool(self.drop_var.get())}
         self.grab_release()
