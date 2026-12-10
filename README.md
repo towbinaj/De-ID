@@ -122,6 +122,15 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   studies fail in a row. Drop/quarantine rules follow the project; files named
   after their SOPInstanceUID are renamed when the profile remaps UIDs. Pixel
   steps (blanking/OCR) are never applied in Re-clean — they need human review.
+- **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect
+  one header (drop a file, or a folder and step through it with ◀ ▶), filter by
+  text, tag class and VR validity, and **⚑ Flag PHI** to mark direct
+  identifiers / dates & UIDs / review-worthy tags (PS3.15-based); export a
+  header to CSV. Tag Compare diffs two images, series or studies — e.g. an
+  original against its de-identified copy — and either side can be a saved Tag
+  Lister CSV. Tag values stay on screen and in the CSVs you choose to save; they
+  are never written to the log. (The Toolkit's IOD conformance check and
+  DICOMDIR builder are not included.)
 - **Receive → anonymize → export queue** — a C-STORE inbox / watch-folder that
   de-identifies incoming studies against the active project and forwards them to a
   research PACS/VNA. The inbox listens on **loopback only** (`127.0.0.1`) by

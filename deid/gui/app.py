@@ -33,11 +33,15 @@ from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
 from .view_settings import SettingsView
+from .view_taglist import TagListView
+from .view_compare import CompareView
 
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
              RecleanView, PseudonymsView, QueueView]
+# Header inspection tools (ported from the DICOM Toolkit).
+TOOL_VIEWS = [TagListView, CompareView]
 CONFIG_VIEWS = [SettingsView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
@@ -243,7 +247,10 @@ class App(*_APP_BASES):
         self.project_menu.pack(anchor="w", padx=16, pady=(0, 12))
         self.refresh_project_menu()
 
-        self._nav_host = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        # Scrollable so every view stays reachable on a short window.
+        self._nav_host = ctk.CTkScrollableFrame(
+            self.sidebar, fg_color="transparent", width=196,
+            scrollbar_button_color=("gray78", "gray28"))
         self._nav_host.pack(fill="both", expand=True, padx=0, pady=0)
 
     def _build_statusbar(self) -> None:
@@ -271,18 +278,18 @@ class App(*_APP_BASES):
         def add_group(label, classes):
             ctk.CTkLabel(self._nav_host, text=label,
                          font=ctk.CTkFont(size=11, weight="bold"),
-                         text_color=MUTED).pack(anchor="w", padx=16,
-                                                pady=(10, 2))
+                         text_color=MUTED).pack(anchor="w", padx=8,
+                                                pady=(8, 1))
             for cls in classes:
                 key = cls.key
                 self._view_classes[key] = cls
                 item = ctk.CTkFrame(self._nav_host, fg_color="transparent")
-                item.pack(fill="x", padx=8, pady=2)
+                item.pack(fill="x", padx=0, pady=1)
                 ctk.CTkFrame(item, width=5, height=30, corner_radius=3,
                              fg_color=view_color(key)).pack(side="left",
                                                             padx=(0, 6))
                 btn = ctk.CTkButton(
-                    item, text=cls.title, anchor="w", height=34,
+                    item, text=cls.title, anchor="w", height=32,
                     font=ctk.CTkFont(size=14), fg_color="transparent",
                     text_color=("gray10", "gray90"),
                     hover_color=("gray75", "gray25"),
@@ -291,6 +298,7 @@ class App(*_APP_BASES):
                 self._buttons[key] = btn
 
         add_group("WORKFLOW", NAV_VIEWS)
+        add_group("TOOLS", TOOL_VIEWS)
         add_group("CONFIG", CONFIG_VIEWS)
 
     # -- view switching --------------------------------------------------

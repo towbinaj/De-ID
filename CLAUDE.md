@@ -49,6 +49,11 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   header index (paths = possible PHI) lives only in the LOCAL data folder
   (`reclean/<run id>/`), linked by a run ID in the log; deleted on completion,
   30-day stale cleanup at launch. A folder is locked to its project.
+- **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
+  `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
+  PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
+  series or studies (a snapshot CSV can be one side). Values render via
+  `set_text` only; only counts are logged.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
 
 ## Security & privacy — non-negotiable
@@ -109,7 +114,9 @@ hooks or signing unless asked.
   `anon_profiles.py` (vendored profiles), plus (added over the phases) `objectrules.py`,
   `pseudonyms.py`, `ocr.py`, `ctpscript.py`, `phimatch.py` (match OCR text to a
   study's own metadata), `scan.py` (header-only folder preview + patient-separation),
-  `reclean.py` (in-place, resumable study-by-study re-clean), `dates.py`
+  `reclean.py` (in-place, resumable study-by-study re-clean), `compare.py` /
+  `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister + Tag Compare, vendored
+  from the Toolkit: header listing, diff, class, VR validity, PHI flag), `dates.py`
   (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
   sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
@@ -122,7 +129,8 @@ hooks or signing unless asked.
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · Re-clean · Pseudonyms · Queue · Settings); build panels lazily, keep heavy
+  Rules · Run · Re-clean · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare |
+  Settings); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled
   Tesseract engine) —
