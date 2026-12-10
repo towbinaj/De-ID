@@ -58,22 +58,30 @@ def load_display_image(path):
 class BoxEditor(ctk.CTkToplevel):
     """Modal annotator over a series' images. After ``wait_window`` read
     ``.result``: ``None`` if cancelled, else ``{path: {"boxes": [(y0,y1,x0,x1),
-    ...], "redact_all": bool, "drop": bool}}`` for every image of the series
-    (an empty entry means nothing to apply). Boxes are in original pixels."""
+    ...], "redact_all": bool, "drop": bool}}`` for every image of every series
+    offered (an empty entry means nothing to apply). Boxes are in original
+    pixels. ``series`` - optional ``[(label, paths), ...]`` - adds a series
+    selector; ``paths`` is the series shown first."""
 
     def __init__(self, master, paths, existing: dict | None = None,
-                 findings: dict | None = None, start: int = 0):
+                 findings: dict | None = None, start: int = 0,
+                 series: list | None = None):
         super().__init__(master)
         self.title("Edit redactions")
         self.result = None
         self._paths = [str(p) for p in paths]
+        self._series = [(str(lbl), [str(p) for p in ps])
+                        for lbl, ps in (series or []) if ps]
+        if not any(ps == self._paths for _l, ps in self._series):
+            self._series.insert(0, ("This series", self._paths))
         existing = existing or {}
+        all_paths = [p for _l, ps in self._series for p in ps]
         self._entries = {p: {"boxes": list((existing.get(p) or {}).get("boxes")
                                            or []),
                              "redact_all": bool((existing.get(p) or {})
                                                 .get("redact_all")),
                              "drop": bool((existing.get(p) or {}).get("drop"))}
-                         for p in self._paths}
+                         for p in all_paths}
         self._findings = findings or {}
         self._sizes: dict[str, tuple] = {}
         self._idx = max(0, min(start, len(self._paths) - 1))
@@ -116,6 +124,21 @@ class BoxEditor(ctk.CTkToplevel):
         self.bind("<End>", lambda e: self._key_go(e, len(self._paths)))
         self.bind("<Delete>", self._key_delete)
         self.bind("<BackSpace>", self._key_delete)
+
+        # Switch series without closing; edits on every series are kept.
+        if len(self._series) > 1:
+            srow = ctk.CTkFrame(self, fg_color="transparent")
+            srow.grid(row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+            ctk.CTkLabel(srow, text="Series:").pack(side="left", padx=(0, 4))
+            self._series_labels = [lbl for lbl, _p in self._series]
+            cur = next(lbl for lbl, ps in self._series if ps == self._paths)
+            self.series_var = ctk.StringVar(value=cur)
+            self.series_menu = ctk.CTkOptionMenu(
+                srow, values=self._series_labels, variable=self.series_var,
+                width=320, dynamic_resizing=False, command=self._pick_series)
+            self.series_menu.pack(side="left")
+            # The selector takes the top row; the help text moves to the foot.
+            self.info_lbl.grid_configure(row=6, pady=(0, PAD))
 
         # Jump anywhere: drag the slider, or type an image number + Enter.
         jump = ctk.CTkFrame(self, fg_color="transparent")
@@ -218,6 +241,28 @@ class BoxEditor(ctk.CTkToplevel):
         self._sel = None
         self._redraw()
         return True
+
+    def _pick_series(self, label: str) -> None:
+        """Show another series, at its first image with an OCR finding."""
+        paths = next(ps for lbl, ps in self._series if lbl == label)
+        if paths == self._paths:
+            return
+        old_paths, old_idx = self._paths, self._idx
+        self._paths = paths
+        self._idx = next((k for k, p in enumerate(paths)
+                          if self._findings.get(p)), 0)
+        n = len(paths)
+        self.slider.configure(to=max(2, n), number_of_steps=max(1, n - 1),
+                              state="normal" if n > 1 else "disabled")
+        self.copy_range.delete(0, "end")     # ranges were for the old series
+        if not self._load():
+            self._paths, self._idx = old_paths, old_idx
+            n = len(old_paths)
+            self.slider.configure(to=max(2, n), number_of_steps=max(1, n - 1),
+                                  state="normal" if n > 1 else "disabled")
+            self.series_var.set(next(lbl for lbl, ps in self._series
+                                     if ps == old_paths))
+            self._load()
 
     def _go(self, step: int) -> None:
         self._goto(max(0, min(len(self._paths) - 1, self._idx + step)))
@@ -396,10 +441,15 @@ class BoxEditor(ctk.CTkToplevel):
         else:
             n = len(e["boxes"])
             here = f"{n} box(es) on this image." if n else "No boxes on this image."
-        edited = sum(1 for v in self._entries.values()
-                     if v["boxes"] or v["redact_all"] or v["drop"])
-        self.count_lbl.configure(
-            text=f"{here}   ·   {edited} of {len(self._paths)} image(s) edited")
+        def touched(p):
+            v = self._entries[p]
+            return v["boxes"] or v["redact_all"] or v["drop"]
+        edited = sum(1 for p in self._paths if touched(p))
+        text = f"{here}   ·   {edited} of {len(self._paths)} image(s) edited"
+        if len(self._series) > 1:
+            total = sum(1 for p in self._entries if touched(p))
+            text += f" in this series  ·  {total} across all series"
+        self.count_lbl.configure(text=text)
 
     def _toggle_whole(self) -> None:
         e = self._entry
@@ -483,10 +533,10 @@ def parse_ranges(text: str, n: int) -> list[int]:
 
 def edit_redactions(master, paths, existing: dict | None = None,
                     findings: dict | None = None,
-                    start: int = 0) -> dict | None:
-    """Open the annotator modally over ``paths``; return ``{path: entry}`` or
-    ``None`` if cancelled."""
-    editor = BoxEditor(master, paths, existing, findings, start)
+                    start: int = 0, series: list | None = None) -> dict | None:
+    """Open the annotator modally over ``paths`` (plus a selector for the other
+    ``series``); return ``{path: entry}`` or ``None`` if cancelled."""
+    editor = BoxEditor(master, paths, existing, findings, start, series)
     if not editor.winfo_exists():            # failed to load the image
         return None
     master.wait_window(editor)

@@ -103,7 +103,9 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   10), drag the slider, or type a number in **Go to image**; OCR finds are
   outlined. **Copy boxes to images** repeats one image's boxes on all same-size
   images or a list such as `1-20, 25` (Clear image undoes one); click a box first
-  to copy (or **Delete box**) just that one. An optional
+  to copy (or **Delete box**) just that one. A **Series** menu switches to the
+  study's other series without closing; edits on every series are saved
+  together. An optional
   **known-region pass** (CTP `DicomPixelAnonymizer` style) runs first: it blanks
   fixed rectangles for known devices (CT dose reports, modality banners) using a
   **bundled MIRC CTP library** — or your own CTP pixel script — deterministically
