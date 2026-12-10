@@ -333,17 +333,20 @@ class PixelScanView(View):
         self._adjudications = {}          # fresh results clear prior decisions
         self._manual = {}                 # and any manual redactions
         self._show_all = set()
-        # Auto-expand when there are only a couple of studies (no need to click);
-        # larger result sets start collapsed so the view stays fast.
+        # Open the studies that need review (their series rows hold the View /
+        # Edit redactions… buttons), up to a few so the view stays fast; with
+        # only a couple of studies, open them all.
+        review = [s.study_uid for s in self._studies
+                  if s.status == pixelscan.STATUS_REVIEW]
         self._expanded = ({s.study_uid for s in self._studies}
-                          if len(self._studies) <= 2 else set())
+                          if len(self._studies) <= 2 else set(review[:5]))
         self._viewer_started = False      # new results -> fresh viewer manifest
         self._viewer_dirty = False
         self.scan_btn.configure(state="normal")
         self.cancel_btn.configure(state="disabled")
         self._render()
         if self._studies:
-            ov, fn = pixelscan.default_report_paths(self.app.active_project.name)
+            ov, fn = pixelscan.default_report_paths()
             try:
                 pixelscan.write_overview_csv(self._studies, ov)
                 pixelscan.write_findings_csv(self._studies, fn,
@@ -434,7 +437,8 @@ class PixelScanView(View):
                 handled_series.append((se, matched))
         self._render_group(
             parent, st, "Needs review  —  click OK (not PHI) or PHI (confirmed) "
-            "on each item", _STATUS_COLOR[pixelscan.STATUS_REVIEW],
+            "on each item. Edit redactions… draws boxes, blanks the image or "
+            "excludes it", _STATUS_COLOR[pixelscan.STATUS_REVIEW],
             review_series, review=True)
         self._render_group(
             parent, st, "Already matched — handled",
@@ -567,21 +571,24 @@ class PixelScanView(View):
         if not series_items:
             return
         ctk.CTkLabel(parent, text=f"   {title}", anchor="w", text_color=color,
+                     justify="left", wraplength=560,
                      font=ctk.CTkFont(size=12, weight="bold")).grid(
             sticky="ew", padx=4, pady=(4, 0))
         for se, findings in series_items:
             srow = ctk.CTkFrame(parent, fg_color="transparent")
             srow.grid(sticky="ew", padx=4)
-            srow.grid_columnconfigure(0, weight=1)
+            # Buttons first: a long series description must never push them
+            # out of sight.
+            srow.grid_columnconfigure(2, weight=1)
+            self._edit_button(srow, se, row=0, column=0, sticky="w",
+                              padx=(24, 0))
+            self._view_button(srow, st, se, row=0, column=1, sticky="w",
+                              padx=(6, 0))
             ctk.CTkLabel(
                 srow, anchor="w", justify="left", text_color=MUTED,
-                text=f"      Series {se.series_number or '?'} "
+                text=f"  Series {se.series_number or '?'} "
                 f"{se.series_desc or ''}{self._manual_note(se)}").grid(
-                    row=0, column=0, sticky="ew")
-            self._view_button(srow, st, se, row=0, column=1, sticky="e",
-                              padx=(8, 0))
-            self._edit_button(srow, se, row=0, column=2, sticky="e",
-                              padx=(8, 0))
+                    row=0, column=2, sticky="ew")
             skey = (st.study_uid, se.series_uid, review)
             capped = (findings if skey in self._show_all
                       else findings[:self._GROUP_CAP])
@@ -770,7 +777,7 @@ class PixelScanView(View):
                                          "findings) to folder")
         if not folder:
             return
-        ov, fn = pixelscan.default_report_paths(self.app.active_project.name)
+        ov, fn = pixelscan.default_report_paths()
         try:
             pixelscan.write_overview_csv(self._studies, Path(folder) / ov.name)
             pixelscan.write_findings_csv(self._studies, Path(folder) / fn.name,

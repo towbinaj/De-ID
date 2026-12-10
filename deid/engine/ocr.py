@@ -87,6 +87,10 @@ def _run_tsv(exe: str, png_path: str) -> str:
     tessdata = Path(exe).parent / "tessdata"
     if tessdata.is_dir():
         env["TESSDATA_PREFIX"] = str(tessdata)
+    # One thread per Tesseract process: frames are small, so OpenMP threading
+    # costs more than it gains, and the Pixel PHI Scan runs several processes
+    # in parallel already.
+    env["OMP_THREAD_LIMIT"] = "1"
     # --psm 11 = sparse text: find as much text as possible, any orientation.
     # Capture bytes and decode as UTF-8 (what Tesseract emits); decoding as the
     # Windows locale (cp1252, the `text=True` default) crashed on any non-cp1252
@@ -155,7 +159,11 @@ def _tsv_words(exe, img, min_conf: float, scale: float,
         img.save(png)
         tsv = _run_tsv(exe, png)
     out: list[dict] = []
-    for row in csv.DictReader(io.StringIO(tsv), delimiter="\t"):
+    # QUOTE_NONE: a recognised word can be a lone '"', which the default
+    # dialect read as an opening quote and swallowed the following rows into
+    # one bogus multi-line "word".
+    for row in csv.DictReader(io.StringIO(tsv), delimiter="\t",
+                              quoting=csv.QUOTE_NONE):
         try:
             text = (row.get("text") or "").strip()
             conf = float(row.get("conf", "-1"))
@@ -179,7 +187,8 @@ def _tsv_words(exe, img, min_conf: float, scale: float,
     return out
 
 
-def _ocr_words(frame: np.ndarray, min_conf: float) -> list[dict]:
+def _ocr_words(frame: np.ndarray, min_conf: float,
+               faint: bool = True) -> list[dict]:
     """OCR one frame → word dicts: {text, conf, box:(y0,y1,x0,x1), line}.
 
     Runs two passes - the upscaled grayscale frame and a local-contrast
@@ -219,8 +228,12 @@ def _ocr_words(frame: np.ndarray, min_conf: float) -> list[dict]:
             seen.add(key)
             words.append(w)
 
-    # Whole-frame passes: plain + local-contrast high-pass.
+    # Whole-frame passes: plain + local-contrast high-pass. ``faint=False``
+    # (cross-sectional images, whose burned-in text is a crisp overlay) skips
+    # the high-pass and tiled passes: they only add texture misread as words.
     merge(_tsv_words(exe, prep(base), min_conf, scale))
+    if not faint:
+        return words
     merge(_tsv_words(exe, prep(_highpass(base)), hp_floor, scale))
 
     # Large document pages (face sheets / scanned forms) upscale too little as a
@@ -374,6 +387,29 @@ def _warn_unavailable() -> None:
         _warned_missing = True
 
 
+# Cross-sectional modalities: burned-in text, when present, is a bright overlay
+# (scanner annotations); the image itself is anatomy that OCR misreads as short
+# "words". For these, pattern suspects must sit on overlay-bright pixels.
+CROSS_SECTIONAL = {"CT", "MR", "PT", "NM"}
+_OVERLAY_LEVEL = 0.9      # of the frame's range: overlay text is at/near max
+_OVERLAY_FRACTION = 0.05  # share of the word box that must be that bright
+
+
+def overlay_like(frame, box) -> bool:
+    """True when the word box holds overlay-bright pixels (rendered text),
+    not mid-gray anatomy texture."""
+    f = np.asarray(frame, dtype=np.float64)
+    if f.ndim == 3:
+        f = f.mean(axis=2)
+    lo, hi = float(f.min()), float(f.max())
+    y0, y1, x0, x1 = box
+    crop = f[max(0, y0):y1 + 1, max(0, x0):x1 + 1]
+    if hi <= lo or crop.size == 0:
+        return False
+    bright = (crop - lo) / (hi - lo) >= _OVERLAY_LEVEL
+    return float(bright.mean()) >= _OVERLAY_FRACTION
+
+
 def _representative_frame(arr):
     """(frame, is_single) — a 2D/RGB frame to OCR (first frame of a stack)."""
     single = arr.ndim == 2 or (arr.ndim == 3 and arr.shape[2] in (3, 4))
@@ -480,11 +516,16 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
         log.warning("OCR skipped (cannot read pixels): %s", exc)
         return [], 0
     rep, single = _representative_frame(arr)
+    cross = str(getattr(ds, "Modality", "")).upper() in CROSS_SECTIONAL
     try:
-        hits = classify_words(_ocr_words(rep, min_confidence), phi)
+        hits = classify_words(
+            _ocr_words(rep, min_confidence, faint=not cross), phi)
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR scan failed: %s", exc)
         return [], 0
+    if cross:   # metadata matches always stay; texture "words" do not
+        hits = [h for h in hits
+                if h["category"] != "suspect" or overlay_like(rep, h["box"])]
     redacted = 0
     if redact:
         boxes = [h["box"] for h in hits if h["category"] != "suspect"]

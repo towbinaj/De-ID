@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import csv
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -36,7 +38,6 @@ from . import paths, imagefile
 from .engine import ocr, phimatch, fileops, pixelregions
 from .engine.processing import neutralize_preamble
 from .logging_setup import get_logger
-from .project import _slug
 
 log = get_logger("pixelscan")
 
@@ -245,6 +246,10 @@ def _scan_image(f: Path, min_confidence: float, on_item, i: int,
     return inst
 
 
+def _scan_workers() -> int:
+    return max(1, min(4, (os.cpu_count() or 2) - 1))
+
+
 def scan_studies(files, *, redact: bool = False, out_dir=None,
                  min_confidence: float = 0.4, modalities=None,
                  pixel_regions: bool = False, pixel_regions_script: str = "",
@@ -280,32 +285,39 @@ def scan_studies(files, *, redact: bool = False, out_dir=None,
             log.warning("Pixel-region script %r unreadable (%s); using the "
                         "bundled library.", pixel_regions_script, exc)
             region_rules = pixelregions.default_rules()
-    instances: list[InstanceReport] = []
-    total = len(files)
     # Redaction is strictly per instance: a box is blanked only where it was
     # actually detected on that image. Boxes are NOT propagated across instances
     # of a series - a series can mix different images (e.g. a form among still
     # frames), and propagating one image's text positions onto another would
     # black out anatomy / scan text. Within a single multi-frame object the
     # overlay is static, so ocr blanks the matched boxes on every frame of it.
-    for i, f in enumerate(files, 1):
+    total = len(files)
+    done = 0
+    lock = threading.Lock()
+
+    def report(_i, tot, f, n):        # progress counts completed files
+        nonlocal done
+        with lock:
+            done += 1
+            on_item(done, tot, f, n)
+
+    progress = report if on_item else None
+
+    def scan_one(i: int, f: Path):
         if should_cancel and should_cancel():
-            break
+            return None
         f = Path(f)
         # Plain image files (JPEG/PNG) have no metadata to match: OCR them and
         # flag everything as a suspect for the user to adjudicate + Clean.
         if imagefile.is_image(f) and not fileops.looks_like_dicom(f):
-            inst = _scan_image(f, min_confidence, on_item, i, total)
-            if inst is not None:
-                instances.append(inst)
-            continue
+            return _scan_image(f, min_confidence, progress, i, total)
         try:
             ds = dcmread(str(f), force=True)
         except Exception as exc:  # noqa: BLE001
             log.warning("Pixel scan: cannot read %s: %s", f.name, exc)
-            if on_item:
-                on_item(i, total, f, -1)
-            continue
+            if progress:
+                progress(i, total, f, -1)
+            return None
         # Known-region pass runs first (deterministic, no OCR), so OCR then sees
         # the already-blanked image and the corrected copy carries both.
         region_redacted = 0
@@ -341,9 +353,16 @@ def scan_studies(files, *, redact: bool = False, out_dir=None,
             patient_id=_s(ds, "PatientID"), findings=findings,
             redacted=redacted, region_redacted=region_redacted,
             out_path=out_path)
-        instances.append(inst)
-        if on_item:
-            on_item(i, total, f, len(findings))
+        if progress:
+            progress(i, total, f, len(findings))
+        return inst
+
+    # Tesseract runs as a subprocess, so threads scan files truly in parallel
+    # (each process is single-threaded; see ocr._run_tsv). Results keep the
+    # input order.
+    with ThreadPoolExecutor(max_workers=_scan_workers()) as pool:
+        found = list(pool.map(scan_one, range(1, total + 1), files))
+    instances = [inst for inst in found if inst is not None]
     return build_studies(instances)
 
 
@@ -503,10 +522,11 @@ def write_findings_csv(studies: list[StudyReport], path,
     return n
 
 
-def default_report_paths(label: str = "scan", when: datetime | None = None):
-    """(overview_path, findings_path) in the local pixelscan folder."""
+def default_report_paths(when: datetime | None = None):
+    """(overview_path, findings_path) in the local pixelscan folder, named
+    after the tool (not the active profile, which a scan does not use)."""
     ts = (when or datetime.now()).strftime("%Y%m%d-%H%M%S")
     base = paths.pixelscan_dir()
-    stem = _slug(label)
+    stem = "PixelPHIScan"
     return (base / f"{stem}_{ts}_overview.csv",
             base / f"{stem}_{ts}_findings.csv")
