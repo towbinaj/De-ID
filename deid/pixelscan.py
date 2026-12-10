@@ -77,6 +77,7 @@ class InstanceReport:
     modality: str
     accession: str = ""
     patient_id: str = ""
+    instance_number: str = ""
     findings: list = field(default_factory=list)
     redacted: int = 0                 # regions blanked by OCR / metadata match
     region_redacted: int = 0          # rectangles blanked by a known-region rule
@@ -171,7 +172,9 @@ class StudyReport:
 
 
 def build_studies(instances: list[InstanceReport]) -> list[StudyReport]:
-    """Group instance reports into study → series, preserving first-seen order."""
+    """Group instance reports into study → series, preserving first-seen order;
+    each series' images are put in Instance Number order (then path), so the
+    redaction editor's "image 5" is the series' fifth image."""
     studies: dict[str, StudyReport] = {}
     series_idx: dict[tuple, SeriesReport] = {}
     for inst in instances:
@@ -187,7 +190,16 @@ def build_studies(instances: list[InstanceReport]) -> list[StudyReport]:
             series_idx[skey] = se
             st.series.append(se)
         se.instances.append(inst)
+    for se in series_idx.values():
+        se.instances.sort(key=_instance_order)
     return list(studies.values())
+
+
+def _instance_order(inst: InstanceReport) -> tuple:
+    try:
+        return (0, float(inst.instance_number), inst.path)
+    except (TypeError, ValueError):
+        return (1, 0.0, inst.path)
 
 
 def mirror_base(files) -> Path | None:
@@ -350,7 +362,8 @@ def scan_studies(files, *, redact: bool = False, out_dir=None,
             series_desc=_s(ds, "SeriesDescription"),
             modality=_s(ds, "Modality"),
             accession=_s(ds, "AccessionNumber"),
-            patient_id=_s(ds, "PatientID"), findings=findings,
+            patient_id=_s(ds, "PatientID"),
+            instance_number=_s(ds, "InstanceNumber"), findings=findings,
             redacted=redacted, region_redacted=region_redacted,
             out_path=out_path)
         if progress:
