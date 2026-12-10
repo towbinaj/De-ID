@@ -188,3 +188,31 @@ class DestinationPicker(ctk.CTkFrame):
             if n.name == name:
                 return n
         return None
+
+
+def toggle_row(master, label: str, options, command, *, all_none: bool = False):
+    """A compact row of pre-checked checkboxes (one per ``(key, text)`` in
+    ``options``) with an optional All/None pair. Returns ``(frame, vars)`` where
+    ``vars`` maps key -> checkbox. Used by the Tag Lister / Tag Compare filters,
+    whose class rows are too wide for the window at full-size checkboxes."""
+    row = ctk.CTkFrame(master, fg_color="transparent")
+    ctk.CTkLabel(row, text=label).pack(side="left", padx=(0, 6))
+    boxes = {}
+    for key, text in options:
+        cb = ctk.CTkCheckBox(row, text=text, width=20, command=command,
+                             checkbox_width=18, checkbox_height=18,
+                             border_width=2)
+        cb.select()
+        cb.pack(side="left", padx=(0, 5))
+        boxes[key] = cb
+    if all_none:
+        def set_all(on: bool) -> None:
+            for b in boxes.values():
+                b.select() if on else b.deselect()
+            command()
+        ctk.CTkButton(row, text="All", width=38, height=24,
+                      command=lambda: set_all(True)).pack(side="left",
+                                                          padx=(4, 2))
+        ctk.CTkButton(row, text="None", width=44, height=24,
+                      command=lambda: set_all(False)).pack(side="left", padx=2)
+    return row, boxes
