@@ -43,11 +43,11 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   `pixelscan/` folder only, never logged.
 - **De-ID on Disk** (`engine/ondisk.py`, `view_ondisk.py`): in-place, tag-only de-id of
   an existing folder, study by study (header index → per-file temp writes →
-  manifest-driven commit swap), with a per-study `De-ID_reclean_log.csv` in the
+  manifest-driven commit swap), with a per-study `De-ID_ondisk_log.csv` in the
   target folder (no original identifiers) that drives crash-safe resume. Failed
   studies are held unchanged; pause/stop/fail-streak via `RunControl`. The
   header index (paths = possible PHI) lives only in the LOCAL data folder
-  (`reclean/<run id>/`), linked by a run ID in the log; deleted on completion,
+  (`ondisk/<run id>/`), linked by a run ID in the log; deleted on completion,
   30-day stale cleanup at launch. A folder is locked to its project.
 - **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
   `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
@@ -68,12 +68,12 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   `engine/masterlist.py`, naming in `engine/naming.py`, C-FIND/C-GET in
   `net/scu.py`): per master-list row, C-FIND (accession + MRN) → naming-schema
   IDs (assigned in row order, persisted in the pseudonym index as kinds
-  "Subject ID" / "Study ID") → C-GET into LOCAL staging (`qds/<hash>/staging`)
+  "Subject ID" / "Study ID") → C-GET into LOCAL staging (`qrdeid/<hash>/staging`)
   → de-id (tags only, identifiers stamped; the schema owns PatientID /
   PatientName / AccessionNumber) → publish into the output folder → optional
   C-STORE → results appended as new `DeID *` columns (write-once study key,
   never overwrites). Ambiguous accession (≥2 patients, no MRN) is never pulled.
-  Pending results live in `qds/<hash>/pending.json` while the master is locked.
+  Pending results live in `qrdeid/<hash>/pending.json` while the master is locked.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine

@@ -60,7 +60,7 @@ def _run(folder, proj=None, **kw):
 
 def _dicoms(folder):
     return sorted(p for p in folder.rglob("*")
-                  if p.is_file() and not p.name.startswith("De-ID_reclean_log")
+                  if p.is_file() and not p.name.startswith("De-ID_ondisk_log")
                   and ondisk.WORK_DIR not in p.parts)
 
 

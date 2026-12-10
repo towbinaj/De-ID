@@ -33,7 +33,7 @@ from ..logging_setup import get_logger
 
 log = get_logger("engine.masterlist")
 
-DATA_SUBDIR = "qds"   # local data folder for Q/R De-ID (name kept for saved jobs)
+DATA_SUBDIR = "qrdeid"   # local data folder for Q/R De-ID
 
 COL_STATUS = "DeID Status"
 COL_NAME = "DeID New Name"

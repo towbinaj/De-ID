@@ -101,7 +101,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   at a time. Originals are replaced only after **every** file in a study has
   succeeded, so a study is never left half-cleaned; if any file fails, the whole
   study is **held for review** (left unchanged) and the run moves on. Each
-  study is logged to `De-ID_reclean_log.csv` **in that folder**, and **Resume**
+  study is logged to `De-ID_ondisk_log.csv` **in that folder**, and **Resume**
   picks up where a crash, stop or pause left off (an interrupted commit is
   finished first). The log holds no original identifiers: completed studies are
   listed by their new StudyInstanceUID, held studies by a one-way hash. Held

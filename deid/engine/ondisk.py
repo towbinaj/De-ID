@@ -60,13 +60,11 @@ from .processing import Processor, ReceiverConfig
 
 log = get_logger("engine.ondisk")
 
-# On-disk names keep the feature's original "reclean" spelling so existing
-# logs, local indexes and quarantines still resume / clean up.
-DATA_SUBDIR = "reclean"
-LOG_NAME = "De-ID_reclean_log.csv"
-WORK_DIR = ".deid-reclean"          # transient commit manifest lives here
+DATA_SUBDIR = "ondisk"
+LOG_NAME = "De-ID_ondisk_log.csv"
+WORK_DIR = ".deid-ondisk"          # transient commit manifest lives here
 MANIFEST = "commit.json"
-TMP_SUFFIX = ".reclean-tmp"
+TMP_SUFFIX = ".ondisk-tmp"
 STALE_DAYS = 30
 INDEX_NAME = "index.json.gz"
 DONE_NAME = "done.txt"              # final names of committed files
