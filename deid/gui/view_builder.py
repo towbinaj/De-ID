@@ -631,7 +631,7 @@ class ProfileBuilderView(View):
         if not messagebox.askyesno(
                 "Overwrite profile?",
                 f"This OVERWRITES the tag rules of “{name}” with your "
-                f"{len(self._edits)} edit(s). Every future run, Re-clean and "
+                f"{len(self._edits)} edit(s). Every future run, De-ID on Disk and "
                 f"queue job using “{name}” will use them.{self._residual_warning()}"
                 "\n\nSave to the baseline profile?", icon="warning",
                 parent=self):

@@ -1,4 +1,4 @@
-"""Query → De-ID → Send view: process a master list of accession numbers.
+"""Q/R De-ID view: process a master list of accession numbers.
 
 Pick the master CSV/XLSX and map its columns, pick the source archive, the
 project (its tag profile, object-type filters and naming schema), an output
@@ -210,8 +210,7 @@ class NamingDialog(ctk.CTkToplevel):
 
 class QdsView(View):
     key = "qds"
-    title = "Query → De-ID → Send"
-    nav_title = "Query → Send"
+    title = "Q/R De-ID"
     description = ("Work through a master list: query and retrieve each study, "
                    "de-identify it, optionally send it, and record the study "
                    "key in the list.")
@@ -649,7 +648,7 @@ class QdsView(View):
         self._t0 = time.monotonic()
         self.bar.set(0)
         # Names only: no original identifiers go to the log.
-        self.log.write(f"--- Query → De-ID → Send started [{p.name}] "
+        self.log.write(f"--- Q/R De-ID started [{p.name}] "
                        f"source {src.name}"
                        + (f", sending to {dest.name}" if dest else "") + " ---")
         run = qds.QdsRun(

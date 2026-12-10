@@ -1,5 +1,5 @@
 """DICOM SCU operations used by De-ID: C-ECHO, C-STORE (export), and
-C-FIND / C-GET (Query → De-ID → Send).
+C-FIND / C-GET (Q/R De-ID).
 
 Lean subset of the DICOM Toolkit's SCU: enough to test a destination, to
 C-STORE de-identified output to a research PACS/VNA, and to query and retrieve

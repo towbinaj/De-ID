@@ -1,4 +1,4 @@
-"""Re-clean: de-identify an existing folder of DICOM **in place**, study by study.
+"""De-ID on Disk: de-identify an existing folder of DICOM **in place**, study by study.
 
 Built for very large folders (hundreds of thousands of objects):
 
@@ -83,10 +83,10 @@ class Stopped(Exception):
 
 
 class ProjectMismatch(Exception):
-    """The folder was re-cleaned with a different project."""
+    """The folder was de-identified on disk with a different project."""
 
     def __init__(self, logged: str, selected: str):
-        super().__init__(f"This folder was re-cleaned with project "
+        super().__init__(f"This folder was de-identified on disk with profile "
                          f"“{logged}”, not “{selected}”.")
         self.logged = logged
         self.selected = selected
@@ -200,7 +200,7 @@ def tag_only_config(cfg: ReceiverConfig) -> ReceiverConfig:
 
 
 def profile_fingerprint(cfg: ReceiverConfig) -> str:
-    """One-way fingerprint of the settings a Re-clean applies (tag-only), so a
+    """One-way fingerprint of the settings a De-ID on Disk applies (tag-only), so a
     resume can tell when the project's rules changed mid-folder."""
     from dataclasses import asdict
     blob = json.dumps(asdict(tag_only_config(cfg)), sort_keys=True,
@@ -226,7 +226,7 @@ def runs_root() -> Path:
 def run_dir(run_id: str) -> Path:
     """LOCAL per-run folder: index, done list, held-study reports (PHI ok)."""
     if not valid_run_id(run_id):
-        raise ValueError("invalid Re-clean run id")
+        raise ValueError("invalid De-ID on Disk run id")
     d = runs_root() / run_id
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -414,7 +414,7 @@ def _dir_bytes(d: Path) -> int:
 
 def cleanup_stale(days: int = STALE_DAYS, keep=(),
                   now: float | None = None) -> tuple[int, int]:
-    """Delete local Re-clean run folders untouched for ``days`` days.
+    """Delete local De-ID on Disk run folders untouched for ``days`` days.
 
     Removes indexes and held-study review reports alike. ``keep`` lists run IDs
     in use. Returns ``(folders removed, bytes freed)``.
@@ -435,13 +435,13 @@ def cleanup_stale(days: int = STALE_DAYS, keep=(),
             removed += 1
             freed += size
         except OSError as exc:
-            log.warning("Re-clean cleanup: could not remove a run folder (%s)",
+            log.warning("De-ID on Disk cleanup: could not remove a run folder (%s)",
                         type(exc).__name__)
     return removed, freed
 
 
 def local_usage() -> tuple[int, int]:
-    """(run folders, bytes) of local Re-clean data."""
+    """(run folders, bytes) of local De-ID on Disk data."""
     root = paths.data_dir() / "reclean"
     if not root.is_dir():
         return 0, 0
@@ -450,7 +450,7 @@ def local_usage() -> tuple[int, int]:
 
 
 def clear_local(keep=()) -> tuple[int, int]:
-    """Delete every local Re-clean run folder except ``keep``."""
+    """Delete every local De-ID on Disk run folder except ``keep``."""
     return cleanup_stale(days=0, keep=keep, now=time.time() + 1)
 
 
@@ -603,7 +603,7 @@ def _finish_commit(folder: Path, manifest: dict, rlog: RecleanLog,
             if data.get("crosswalk_path") and data.get("row"):
                 _append_crosswalk(Path(data["crosswalk_path"]), data["row"])
         except (OSError, ValueError) as exc:
-            log.warning("Re-clean: could not append crosswalk row: %s", exc)
+            log.warning("De-ID on Disk: could not append crosswalk row: %s", exc)
         pending.unlink(missing_ok=True)
     _manifest_path(folder).unlink(missing_ok=True)
 
@@ -616,7 +616,7 @@ def recover(folder: Path) -> bool:
         return False
     manifest = json.loads(mp.read_text(encoding="utf-8"))
     _finish_commit(folder, manifest, RecleanLog(folder), replay=True)
-    log.info("Re-clean: finished an interrupted study commit.")
+    log.info("De-ID on Disk: finished an interrupted study commit.")
     return True
 
 
@@ -750,7 +750,7 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
     ``index`` (files), ``plan``, ``study_start``, ``file``, ``study_done``,
     ``study_held``, ``streak`` (the run has auto-paused), ``finished``.
     Raises :class:`ProjectMismatch` before touching anything if the folder was
-    re-cleaned with another project.
+    de-identified on disk with another project.
     """
     folder = Path(folder)
     opts = options or RecleanOptions()
@@ -765,7 +765,7 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
         b, f = backup.resolve(), folder.resolve()
         if b == f or f in b.parents:
             raise ValueError("The keep-originals folder must be outside the "
-                             "folder being re-cleaned.")
+                             "folder being de-identified.")
         backup.mkdir(parents=True, exist_ok=True)
 
     # 1) Finish an interrupted commit before anything else looks at the files.
@@ -980,7 +980,7 @@ def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
                 raise
             except Exception as exc:  # noqa: BLE001 - collect, hold study
                 failures.append((rel, f"{type(exc).__name__}: {exc}"))
-                log.warning("Re-clean: file failed (%s)", type(exc).__name__)
+                log.warning("De-ID on Disk: file failed (%s)", type(exc).__name__)
                 emit("file", {"index": j, "total": len(st.files), "ok": False})
     except Stopped:
         discard_tmps()

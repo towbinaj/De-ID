@@ -1,4 +1,4 @@
-"""Query → De-ID → Send: work through a master list of accession numbers.
+"""Q/R De-ID: work through a master list of accession numbers.
 
 For each eligible row of a CSV/XLSX master list:
 
@@ -501,7 +501,7 @@ class QdsRun:
             self._record(plan, ml.FAILED, str(exc), objects)
             return
         except Exception as exc:  # noqa: BLE001 - never kill the pool
-            log.exception("Query-DeID-Send row failed")
+            log.exception("Q/R De-ID row failed")
             self._phase(token, None)
             self._record(plan, ml.FAILED, f"error: {type(exc).__name__}",
                          objects)

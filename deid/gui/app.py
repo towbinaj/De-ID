@@ -112,7 +112,7 @@ class App(*_APP_BASES):
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
-        # Delete local Re-clean indexes / held-study reports (PHI) that have
+        # Delete local De-ID on Disk indexes / held-study reports (PHI) that have
         # gone unused for 30 days. Off the UI thread; counts only in the log.
         threading.Thread(target=self._cleanup_reclean, daemon=True).start()
 
@@ -137,7 +137,7 @@ class App(*_APP_BASES):
             return
         if removed:
             get_logger("reclean").info(
-                "Removed %d unused Re-clean run folder(s) older than %d days "
+                "Removed %d unused De-ID on Disk run folder(s) older than %d days "
                 "(%.1f MB).", removed, reclean.STALE_DAYS, freed / 1e6)
 
     # -- self-update -----------------------------------------------------
@@ -410,8 +410,8 @@ class App(*_APP_BASES):
         if rv is not None and getattr(rv, "running", False):
             from tkinter import messagebox
             if not messagebox.askyesno(
-                    "Re-clean is running",
-                    "A Re-clean is in progress. Close anyway?\n\nIt is safe: "
+                    "De-ID on Disk is running",
+                    "A De-ID on Disk is in progress. Close anyway?\n\nIt is safe: "
                     "the study in progress is left unchanged and redone when "
                     "you resume from the folder's log.", parent=self):
                 return

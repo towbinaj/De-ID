@@ -205,13 +205,13 @@ class SettingsView(View):
     def _build_reclean(self) -> None:
         from ..engine import reclean
         f = self.form
-        section(f, "Re-clean local data").grid(
+        section(f, "De-ID on Disk local data").grid(
             row=15, column=0, columnspan=2, sticky="w", padx=PAD,
             pady=(12, 4))
         ctk.CTkLabel(
             f, anchor="w", justify="left", wraplength=620,
             text=(f"Resume indexes and held-study reports (PHI — kept on this "
-                  f"computer only). Removed automatically when a Re-clean "
+                  f"computer only). Removed automatically when a De-ID on Disk "
                   f"completes, or after {reclean.STALE_DAYS} days unused.")
         ).grid(row=16, column=0, columnspan=2, sticky="w", padx=PAD)
         row = ctk.CTkFrame(f, fg_color="transparent")
@@ -219,7 +219,7 @@ class SettingsView(View):
                  pady=(4, 0))
         self.reclean_lbl = ctk.CTkLabel(row, text="")
         self.reclean_lbl.pack(side="left")
-        ctk.CTkButton(row, text="Clear Re-clean indexes…", width=180,
+        ctk.CTkButton(row, text="Clear De-ID on Disk indexes…", width=180,
                       fg_color="#a33", hover_color="#c44",
                       command=self._clear_reclean).pack(side="left", padx=PAD)
         self._refresh_reclean_usage()
@@ -235,25 +235,25 @@ class SettingsView(View):
         from ..engine import reclean
         rv = self.app.views.get("reclean")
         if rv is not None and getattr(rv, "running", False):
-            messagebox.showinfo("Re-clean", "A Re-clean is running — stop it "
+            messagebox.showinfo("De-ID on Disk", "A De-ID on Disk is running — stop it "
                                 "first.", parent=self)
             return
         n, size = reclean.local_usage()
         if not n:
-            messagebox.showinfo("Re-clean", "There is no local Re-clean data.",
+            messagebox.showinfo("De-ID on Disk", "There is no local De-ID on Disk data.",
                                 parent=self)
             return
         if not messagebox.askyesno(
-                "Clear Re-clean indexes",
-                f"Delete {n} local Re-clean run folder(s) "
+                "Clear De-ID on Disk indexes",
+                f"Delete {n} local De-ID on Disk run folder(s) "
                 f"({size / 1e6:.1f} MB): resume indexes and held-study "
-                f"reports?\n\nUnfinished Re-cleans can still resume — they "
+                f"reports?\n\nUnfinished De-ID on Disk runs can still resume — they "
                 f"re-read file headers first. The logs in the data folders "
                 f"are not touched.", parent=self):
             return
         removed, freed = reclean.clear_local()
         self._refresh_reclean_usage()
-        messagebox.showinfo("Re-clean", f"Removed {removed} run folder(s) "
+        messagebox.showinfo("De-ID on Disk", f"Removed {removed} run folder(s) "
                             f"({freed / 1e6:.1f} MB).", parent=self)
 
     def _build_about(self) -> None:

@@ -1,4 +1,4 @@
-"""Master list (CSV / XLSX) for the Query → De-ID → Send workflow.
+"""Master list (CSV / XLSX) for the Q/R De-ID workflow.
 
 A master list is the user's own spreadsheet: one row per study to fetch, with
 an accession number and (optionally) an MRN, a predefined Subject ID / Study ID,

@@ -121,7 +121,7 @@ class Project:
     export_enabled: bool = False
     export_dest: str = ""              # destination name (resolved in Settings)
 
-    # -- Query → De-ID → Send naming schema (engine/naming.py) ----------
+    # -- Q/R De-ID naming schema (engine/naming.py) ----------
     naming: dict = field(default_factory=dict)
 
     # -- (de)serialization ----------------------------------------------

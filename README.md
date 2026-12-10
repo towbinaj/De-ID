@@ -63,7 +63,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   date-time element, including ones nested in sequences. Independently, ages
   **over 89 are capped at 90** (HIPAA Safe Harbor; on by default), Patient Age
   is recalculated, and times of day can be set to 00:00:00. Existing profiles
-  pick these up in Rules (they open with the defaults above). A Re-clean warns
+  pick these up in Rules (they open with the defaults above). A De-ID on Disk run warns
   before resuming if its profile's rules changed since it started.
 - **Consistent pseudonyms, your way** — a persistent local crosswalk so the same
   patient or accession always maps to the same anonymized ID across runs and days.
@@ -94,7 +94,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   and expand on click — so large reports stay responsive. Overview + per-finding
   CSV reports are written to a local, secure folder. The same known-region toggle
   is available on a **Profile** recipe (Rules view) so batch de-id uses it too.
-- **Re-clean (in place, resumable)** — de-identify the DICOM *tags* of an
+- **De-ID on Disk (in place, resumable)** — de-identify the DICOM *tags* of an
   existing folder **in place**, built for folders of hundreds of thousands of
   images. Pick the folder and a De-ID profile; De-ID indexes the folder from
   headers only, then cleans **one study at a time**, holding one file in memory
@@ -110,18 +110,18 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   data folder, since folder and file names can carry PHI), linked to the
   folder by a random run ID in its log, so resuming only lists the folder and
   reads headers of new files. If the index is missing or no longer matches the
-  folder, Re-clean re-reads the headers instead — slower, never wrong. The
+  folder, De-ID on Disk re-reads the headers instead — slower, never wrong. The
   index is **deleted automatically** when every study is complete; anything
   left (unfinished runs, held-study reports) is removed after **30 days**
-  unused, or now via **Settings → Clear Re-clean indexes**. A folder is
+  unused, or now via **Settings → Clear De-ID on Disk indexes**. A folder is
   **locked to its profile**: continuing with another profile is refused
   (use *Start fresh* to re-apply a different one). Options:
   **keep a copy of the originals** in another folder, **pause** (immediate and
   safe) or **stop**, retry held studies, and auto-pause to ask after *N*
   studies fail in a row. Drop/quarantine rules follow the profile; files named
   after their SOPInstanceUID are renamed when the profile remaps UIDs. Pixel
-  steps (blanking/OCR) are never applied in Re-clean — they need human review.
-- **Query → De-ID → Send** (master-list workflow) — point it at a CSV or Excel
+  steps (blanking/OCR) are never applied in De-ID on Disk — they need human review.
+- **Q/R De-ID** (master-list workflow) — point it at a CSV or Excel
   list of accession numbers (MRN, Subject ID and Study ID columns optional) and
   a source archive. For each row it **queries** the archive (C-FIND by
   accession, plus MRN when the row has one), **retrieves** the study (C-GET —
@@ -171,8 +171,8 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   follows the dose setting, and an ordinary CT series named "low dose" is
   untouched. Each object belongs to one type, checked in the order listed
   (e.g. a flagged SC counts as burned-in, a flagged dose screen as a dose
-  report). Applies to every run path (Quick, Run, Re-clean, Queue, Query →
-  De-ID → Send). For anything the types don't cover, **custom object rules**
+  report). Applies to every run path (Quick, Run, De-ID on Disk, Queue,
+  Q/R De-ID). For anything the types don't cover, **custom object rules**
   delete or quarantine objects whose tag matches a condition (any tag; equals /
   contains / regex / in / exists), per object or for the **whole series**, with
   common rules ready to add (localizer / scout series, Modality OT, series
@@ -231,7 +231,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 ## Privacy & security
 
 Everything identifying stays **local**. The pseudonym crosswalk, re-id crosswalk
-CSVs, pixel-scan reports, quarantined originals, Query → De-ID → Send staging,
+CSVs, pixel-scan reports, quarantined originals, Q/R De-ID staging,
 pending results and master-list backups, destinations, and settings live in
 a git-ignored data folder — in the installed app, a per-user folder
 (`%LOCALAPPDATA%\De-ID`) kept outside the program folder so updates never touch

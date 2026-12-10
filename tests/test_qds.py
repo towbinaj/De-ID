@@ -1,4 +1,4 @@
-"""Query → De-ID → Send engine, end to end against localhost SCPs.
+"""Q/R De-ID engine, end to end against localhost SCPs.
 
 Synthetic data only: fake patients, a throwaway Q/R SCP as the "archive"
 and a throwaway Storage SCP as the destination.
