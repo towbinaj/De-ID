@@ -54,6 +54,16 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
   series or studies (a snapshot CSV can be one side). Values render via
   `set_text` only; only counts are logged.
+- **Profile Builder** (`engine/profilebuilder.py`, `view_builder.py`): sample a
+  folder (≤500 files, round-robin across folders), run a baseline project on
+  in-memory header copies (`Processor(isolated_uids=True)`: private Basic-Profile
+  UID map; throwaway `:memory:` pseudonym index; no pixel steps), and show per
+  tag before/after, outcome, and residual PHI. Per-tag edits (Keep / Remove /
+  Blank / Replace / Pseudonymize / Morph) map onto `rules`, `pseudonym_tags`,
+  `morph_target_tags` via `apply_edits`; saved as a new project or into the
+  baseline. Engine semantics it relies on: custom rules apply inside sequences
+  too; private-tag KEEP survives at its exact tag unless `strip_all_private`;
+  morph looks its key up in the ORIGINAL values.
 - **CTP anonymizer-script** import/export for RSNA/CTP interoperability.
 
 ## Security & privacy — non-negotiable
@@ -116,7 +126,8 @@ hooks or signing unless asked.
   study's own metadata), `scan.py` (header-only folder preview + patient-separation),
   `reclean.py` (in-place, resumable study-by-study re-clean), `compare.py` /
   `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister + Tag Compare, vendored
-  from the Toolkit: header listing, diff, class, VR validity, PHI flag), `dates.py`
+  from the Toolkit: header listing, diff, class, VR validity, PHI flag),
+  `profilebuilder.py` (sample-based profile evaluation + editing), `dates.py`
   (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
   sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
@@ -129,8 +140,8 @@ hooks or signing unless asked.
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · Re-clean · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare |
-  Settings); the rail scrolls on short windows; build panels lazily, keep heavy
+  Rules · Run · Re-clean · Pseudonyms · Queue | Tools: Tag Lister · Tag Compare ·
+  Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled
   Tesseract engine) —

@@ -47,6 +47,7 @@ VIEW_COLORS: dict[str, str] = {
     "queue": "#7fa650",         # olive
     "taglist": "#8e7cc3",       # lavender (header inspection)
     "compare": "#6c8ebf",       # slate blue (header diff)
+    "builder": "#c27ba0",       # mauve (profile building)
     "settings": "#8a8f94",      # gray
 }
 

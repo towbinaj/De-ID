@@ -35,13 +35,14 @@ from .view_queue import QueueView
 from .view_settings import SettingsView
 from .view_taglist import TagListView
 from .view_compare import CompareView
+from .view_builder import ProfileBuilderView
 
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # Quick as the guided front door, then the full control panel for power users.
 NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
              RecleanView, PseudonymsView, QueueView]
-# Header inspection tools (ported from the DICOM Toolkit).
-TOOL_VIEWS = [TagListView, CompareView]
+# Header tools: inspection (ported from the DICOM Toolkit) + Profile Builder.
+TOOL_VIEWS = [TagListView, CompareView, ProfileBuilderView]
 CONFIG_VIEWS = [SettingsView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)

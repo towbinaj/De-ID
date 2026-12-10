@@ -196,12 +196,14 @@ class RulesView(View):
         self.proj_menu = ctk.CTkOptionMenu(
             top, values=self.app.projects.names()
             or [self.app.active_project.name],
-            command=self._pick_project, width=260)
+            command=self._pick_project, width=210, dynamic_resizing=False)
         self.proj_menu.pack(side="left", padx=PAD)
-        ctk.CTkButton(top, text="Manage projects…", width=140,
+        ctk.CTkButton(top, text="Manage projects…", width=130,
                       fg_color="gray40", hover_color="gray30",
                       command=lambda: self.app.select("projects")).pack(
             side="left")
+        ctk.CTkButton(top, text="Open in Profile Builder", width=180,
+                      command=self._open_builder).pack(side="left", padx=PAD)
 
         self.form = ctk.CTkScrollableFrame(self.body)
         self.form.grid(row=1, column=0, sticky="nsew", padx=PAD, pady=PAD)
@@ -313,8 +315,13 @@ class RulesView(View):
         self.zero_times.pack(side="left", padx=PAD)
         place(datebar, span_full=True)
 
-        self.rm_private = ctk.CTkCheckBox(f, text="Remove private tags")
-        place(self.rm_private, span_full=True)
+        privbar = ctk.CTkFrame(f, fg_color="transparent")
+        self.rm_private = ctk.CTkCheckBox(privbar, text="Remove private tags")
+        self.rm_private.pack(side="left")
+        self.strip_private = ctk.CTkCheckBox(
+            privbar, text="Strip ALL private tags (ignore private Keep rules)")
+        self.strip_private.pack(side="left", padx=PAD)
+        place(privbar, span_full=True)
 
         self.rm_groups = place(ctk.CTkEntry(f), "Remove Groups (gggg|..)")
         self.rm_tags = place(ctk.CTkEntry(f), "Remove Tags (ggggeeee|..)")
@@ -537,6 +544,7 @@ class RulesView(View):
         self._set_check(self.zero_times, p.date_zero_times)
         self._date_params_refresh()
         self._set_check(self.rm_private, p.remove_private)
+        self._set_check(self.strip_private, p.strip_all_private)
         self._set_entry(self.rm_groups, "|".join(p.remove_groups))
         self._set_entry(self.rm_tags, "|".join(p.remove_tags))
         self._set_entry(self.img_top, p.remove_image_top or "")
@@ -703,6 +711,7 @@ class RulesView(View):
         p.retain_dates = (mode == "keep")
         p.calculated_dates = (mode == "baseline")
         p.remove_private = bool(self.rm_private.get())
+        p.strip_all_private = bool(self.strip_private.get())
         p.remove_groups = self._split(self.rm_groups.get(), "|,")
         p.remove_tags = self._split(self.rm_tags.get(), "|,")
         p.remove_image_top = self._int0(self.img_top.get())
@@ -726,8 +735,12 @@ class RulesView(View):
         p.pseudonym_mode = self.pseudo_mode.get()
         p.pseudonym_prefix = self.pseudo_prefix.get().strip()
         p.pseudonym_pad = self._int0(self.pseudo_pad.get()) or 4
+        # Keep tags set elsewhere (e.g. the Profile Builder) that have no
+        # checkbox here; the checkboxes only govern their own four tags.
+        extra = [t for t in (p.pseudonym_tags or [])
+                 if t not in self.pseudo_tag_vars]
         p.pseudonym_tags = [kw for kw, cb in self.pseudo_tag_vars.items()
-                            if cb.get()]
+                            if cb.get()] + extra
         drops = [r.to_rule() for r in self._drop_rows]
         p.drop_rules = [d.to_dict() for d in drops if d is not None]
 
@@ -754,6 +767,27 @@ class RulesView(View):
     def _pick_project(self, name: str) -> None:
         if not self.app.set_active_project(name):
             self._sync_proj_menu()
+
+    def _open_builder(self) -> None:
+        """Evaluate this project on a sample in the Profile Builder. Unsaved
+        edits are saved first (or discarded) so the builder sees them."""
+        cur = self.app.active_project
+        if cur.name in self.app.projects.names() and self.is_dirty():
+            answer = messagebox.askyesnocancel(
+                "Unsaved changes",
+                f"Save your changes to “{cur.name}” before opening it in the "
+                "Profile Builder?\n\nYes = save · No = use the saved version "
+                "· Cancel = stay", parent=self)
+            if answer is None:
+                return
+            if answer:
+                self._save()
+            else:
+                self._load(self.app.projects.load(cur.name) or cur)
+        self.app.select("builder")
+        view = self.app.views.get("builder")
+        if view is not None:
+            view.set_baseline(cur.name)
 
     def confirm_project_switch(self, new_name: str) -> bool:
         """Called by the app before the active project changes."""

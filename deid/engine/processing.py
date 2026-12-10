@@ -73,6 +73,8 @@ class ReceiverConfig:
     require_client_cert: bool = False
     # [ANONYMIZE]
     remove_private_tags: bool = False
+    # Strip ALL private tags, ignoring any private-tag KEEP rule.
+    strip_all_private: bool = False
     remove_groups: list[str] = field(default_factory=list)   # ["6000", ...]
     remove_tags: list[str] = field(default_factory=list)     # ["00081040", ...]
     anonymize_tags: bool = False
@@ -146,9 +148,13 @@ def _vr_for(tag: Tag) -> str:
 class Processor:
     """Stateful processor; keeps UID and morph tables across objects."""
 
-    def __init__(self, cfg: ReceiverConfig, pseudonymizer=None):
+    def __init__(self, cfg: ReceiverConfig, pseudonymizer=None, *,
+                 isolated_uids: bool = False):
         self.cfg = cfg
         self._pseudonymizer = pseudonymizer
+        # A private UID map for the Basic Profile library instead of its
+        # process-global one (previews must not disturb a concurrent real run).
+        self._anon_uids: dict | None = {} if isolated_uids else None
         self._uid_map: dict[str, str] = {}
         self._uid_lock = threading.Lock()
         self._anon_rules = self._load_anon_rules()
@@ -286,12 +292,19 @@ class Processor:
         # profile runs. Independent of PHI de-id.
         if self.cfg.sanitize_enabled:
             self._apply_sanitize(ds)
+        # Private tags the profile KEEPs survive the private-tag removal at
+        # their exact tag (with their creator), restored straight after it.
+        private_keeps = self._snapshot_private_keeps(ds)
+        # Look the morph key up in the ORIGINAL values too - the Basic Profile
+        # empties typical keys (PatientID, AccessionNumber) before morph runs.
+        morph_row = self._morph_lookup(ds) if self.cfg.morph_tags else None
         if self.cfg.basic_profile:
             self._apply_basic_profile(ds)
         if self.cfg.morph_tags:
-            self._apply_morph(ds)
+            self._apply_morph(ds, morph_row)
         if self.cfg.remove_private_tags and not self.cfg.basic_profile:
             ds.remove_private_tags()   # the Basic Profile already removes these
+        self._restore_private_keeps(ds, private_keeps)
         self._apply_remove_groups(ds)
         self._apply_remove_tags(ds)
         # Structured profile rules (REMOVE/BLANK/REPLACE) always apply when set;
@@ -419,11 +432,24 @@ class Processor:
             for t in self._RETAIN_DATE_TAGS:
                 extra[(t >> 16, t & 0xFFFF)] = _keep
         # Profile KEEP rules: exempt these tags from the Basic Profile.
+        # (Private KEEPs are restored by _restore_private_keeps at their exact
+        # tag; the library would re-create them in a new private block.)
         for tag in self._keep_tags:
-            extra[(tag.group, tag.element)] = _keep
+            if not tag.is_private:
+                extra[(tag.group, tag.element)] = _keep
         with _ANON_LOCK:
-            anonymize_dataset(ds, extra_anonymization_rules=extra,
-                              delete_private_tags=True)
+            if self._anon_uids is None:
+                anonymize_dataset(ds, extra_anonymization_rules=extra,
+                                  delete_private_tags=True)
+            else:
+                from dicomanonymizer import simpledicomanonymizer as _sda
+                shared = _sda.dictionary
+                _sda.dictionary = self._anon_uids
+                try:
+                    anonymize_dataset(ds, extra_anonymization_rules=extra,
+                                      delete_private_tags=True)
+                finally:
+                    _sda.dictionary = shared
         # PS3.15 de-identification markers.
         ds.PatientIdentityRemoved = "YES"
         ds.DeidentificationMethod = "PS3.15 Basic Conf. Profile (De-ID)"
@@ -455,9 +481,56 @@ class Processor:
             if tag in ds:
                 del ds[tag]
 
+    def _snapshot_private_keeps(self, ds: Dataset) -> list:
+        """Top-level private elements a KEEP rule names (plus their private
+        creator element), copied before any removal step runs."""
+        import copy
+        keeps = [t for t in self._keep_tags if t.is_private]
+        if not keeps or self.cfg.strip_all_private or not (
+                self.cfg.basic_profile or self.cfg.remove_private_tags):
+            return []
+        snap = []
+        for tag in keeps:
+            if tag not in ds:
+                continue
+            creator = Tag(tag.group, tag.element >> 8)
+            snap.append((copy.deepcopy(ds[creator]) if creator in ds else None,
+                         copy.deepcopy(ds[tag])))
+        return snap
+
+    @staticmethod
+    def _restore_private_keeps(ds: Dataset, snap: list) -> None:
+        for creator, elem in snap:
+            if creator is not None and creator.tag not in ds:
+                ds[creator.tag] = creator
+            if elem.tag not in ds:
+                ds[elem.tag] = elem
+
+    @staticmethod
+    def _iter_datasets(ds: Dataset):
+        """``ds`` and every dataset nested in its sequences."""
+        yield ds
+        for elem in ds:
+            if elem.VR == "SQ":
+                for item in elem.value or []:
+                    yield from Processor._iter_datasets(item)
+
     def _apply_custom_mods(self, ds: Dataset) -> None:
-        """Apply profile REMOVE/BLANK/REPLACE rules (KEEP handled earlier)."""
+        """Apply profile REMOVE/BLANK/REPLACE rules (KEEP handled earlier).
+
+        A rule applies wherever its tag occurs - at the top level and inside
+        sequences (e.g. a name repeated in Request Attributes). REPLACE also
+        adds the tag at the top level when it is absent there."""
         for tag, action, value in self._custom_mods:
+            for sub in list(self._iter_datasets(ds)):
+                if sub is ds or tag not in sub:
+                    continue
+                if action == "REMOVE":
+                    del sub[tag]
+                elif action == "BLANK":
+                    sub[tag].value = ""
+                elif action == "REPLACE":
+                    sub[tag].value = value
             if action == "REMOVE":
                 if tag in ds:
                     del ds[tag]
@@ -552,14 +625,18 @@ class Processor:
             if getattr(ds.file_meta, "MediaStorageSOPInstanceUID", None):
                 ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
 
-    def _apply_morph(self, ds: Dataset) -> None:
+    def _morph_lookup(self, ds: Dataset):
+        """The crosswalk row for ``ds``'s key value, or None."""
         if not self._morph_format or not self._morph_table:
-            return
+            return None
         search_tag = self._morph_format[0]
         if search_tag not in ds:
-            return
-        key = str(ds[search_tag].value).strip()
-        row = self._morph_table.get(key)
+            return None
+        return self._morph_table.get(str(ds[search_tag].value).strip())
+
+    def _apply_morph(self, ds: Dataset, row=None) -> None:
+        if row is None:
+            row = self._morph_lookup(ds)
         if not row:
             return
         # format[i] (i>=1) receives row[i]
@@ -570,7 +647,7 @@ class Processor:
                 if tag in ds:
                     ds[tag].value = row[i]
                 else:
-                    ds.add_new(tag, "LO", row[i])
+                    ds.add_new(tag, _vr_for(tag), row[i])
 
     def _apply_pixel_blanking(self, ds: Dataset) -> None:
         top = self.cfg.remove_image_top

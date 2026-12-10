@@ -48,6 +48,8 @@ class Project:
     # -- Anonymization (standards-based) --------------------------------
     basic_profile: bool = True
     remove_private: bool = True
+    # When set, every private tag goes - private-tag KEEP rules are ignored.
+    strip_all_private: bool = False
     # Date handling: remove | keep | baseline | jitter | round. The legacy
     # retain_dates / calculated_dates flags are still accepted (older projects)
     # and map to "keep" / "baseline" when date_mode is unset.
@@ -158,6 +160,7 @@ class Project:
         cfg = ReceiverConfig(
             basic_profile=self.basic_profile,
             remove_private_tags=self.remove_private,
+            strip_all_private=self.strip_all_private,
             date_mode=mode,
             date_baseline=self.date_baseline or "19000101",
             date_jitter_days=int(self.date_jitter_days or 0),
