@@ -33,6 +33,8 @@ from ..logging_setup import get_logger
 
 log = get_logger("engine.masterlist")
 
+DATA_SUBDIR = "qds"   # local data folder for Q/R De-ID (name kept for saved jobs)
+
 COL_STATUS = "DeID Status"
 COL_NAME = "DeID New Name"
 COL_MRN = "DeID New MRN"
@@ -203,7 +205,7 @@ def guess_column(headers: list, *candidates: str) -> str:
 def backup(path) -> Path:
     """Copy the master file into the local data folder (PHI stays local)."""
     path = Path(path)
-    d = paths.data_dir() / "qds" / "backups"
+    d = paths.data_dir() / DATA_SUBDIR / "backups"
     d.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = d / f"{path.stem}_{stamp}{path.suffix}"

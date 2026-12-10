@@ -5,7 +5,7 @@ Built for very large folders (hundreds of thousands of objects):
 * **Index (headers only), saved locally.** The first run walks the folder and
   reads each object's header up to ``StudyInstanceUID`` (no pixel data) to group
   files into numbered studies. That index is saved in the LOCAL data folder
-  (``reclean/<run id>/index.json.gz``) - never in the target folder, because
+  (``ondisk/<run id>/index.json.gz``) - never in the target folder, because
   folder and file names often carry PHI. A resume only *lists* the folder (no
   files opened) and reads headers just for files that are new.
 * **Run ID links the folder to its index.** Each run gets a random ID
@@ -17,13 +17,13 @@ Built for very large folders (hundreds of thousands of objects):
   to a full header rescan, which is slower but always correct.
 * **One study at a time, one file at a time.** Each file is read, de-identified
   with the project's *tag* profile, written to a temp file beside the original
-  (``<name>.reclean-tmp``) and released before the next. Pixel steps (region
+  (``<name>.ondisk-tmp``) and released before the next. Pixel steps (region
   blanking, known regions, OCR) are always off here.
 * **All-or-nothing per study.** Originals are replaced only after every file of
   the study succeeded, via a small commit manifest (idempotent, replayed after
   a crash). Any failure holds the whole study unchanged for review and the run
   moves on.
-* **Log in the data folder.** ``De-ID_reclean_log.csv`` gets run rows and one
+* **Log in the data folder.** ``De-ID_ondisk_log.csv`` gets run rows and one
   row per study. It holds **no original identifiers**: completed studies carry
   their *post-clean* StudyInstanceUID, every study a one-way hash key.
 * **Project lock.** A folder's log records the project; continuing with a
@@ -58,8 +58,11 @@ from ..logging_setup import get_logger
 from . import objectrules
 from .processing import Processor, ReceiverConfig
 
-log = get_logger("engine.reclean")
+log = get_logger("engine.ondisk")
 
+# On-disk names keep the feature's original "reclean" spelling so existing
+# logs, local indexes and quarantines still resume / clean up.
+DATA_SUBDIR = "reclean"
 LOG_NAME = "De-ID_reclean_log.csv"
 WORK_DIR = ".deid-reclean"          # transient commit manifest lives here
 MANIFEST = "commit.json"
@@ -134,7 +137,7 @@ class RunControl:
 # Options / results
 # --------------------------------------------------------------------------
 @dataclass
-class RecleanOptions:
+class OnDiskOptions:
     keep_originals: str | Path | None = None   # copy originals here first
     retry_held: bool = False                   # retry studies held last time
     fail_streak_limit: int = 5                 # auto-pause after N held in a row
@@ -142,7 +145,7 @@ class RecleanOptions:
 
 
 @dataclass
-class RecleanResult:
+class OnDiskResult:
     run_id: str = ""
     used_index: bool = False           # resumed from the saved local index
     index_note: str = ""               # why a rescan happened, if it did
@@ -218,7 +221,7 @@ def valid_run_id(run_id: str) -> bool:
 
 
 def runs_root() -> Path:
-    d = paths.data_dir() / "reclean"
+    d = paths.data_dir() / DATA_SUBDIR
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -247,7 +250,7 @@ def _fsync_write(path: Path, data: str | bytes) -> None:
 # --------------------------------------------------------------------------
 # Log (in the target folder - no original identifiers)
 # --------------------------------------------------------------------------
-class RecleanLog:
+class OnDiskLog:
     """Append-only CSV in the target folder; every row is flushed + fsynced."""
 
     def __init__(self, folder: Path):
@@ -302,7 +305,7 @@ def _int(v) -> int:
 
 def read_log(folder: Path) -> LogState:
     st = LogState()
-    rows = RecleanLog(folder).rows()
+    rows = OnDiskLog(folder).rows()
     st.exists = bool(rows) or log_path(folder).exists()
     for r in rows:
         ev = r.get("event", "")
@@ -340,7 +343,7 @@ def archive_log(folder: Path) -> Path | None:
     if st.run_id:
         discard_index(st.run_id)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = p.with_name(f"De-ID_reclean_log_{ts}.csv")
+    dest = p.with_name(f"{Path(LOG_NAME).stem}_{ts}.csv")
     os.replace(p, dest)
     return dest
 
@@ -419,7 +422,7 @@ def cleanup_stale(days: int = STALE_DAYS, keep=(),
     Removes indexes and held-study review reports alike. ``keep`` lists run IDs
     in use. Returns ``(folders removed, bytes freed)``.
     """
-    root = paths.data_dir() / "reclean"
+    root = paths.data_dir() / DATA_SUBDIR
     if not root.is_dir():
         return 0, 0
     cutoff = (now if now is not None else time.time()) - days * 86400
@@ -442,7 +445,7 @@ def cleanup_stale(days: int = STALE_DAYS, keep=(),
 
 def local_usage() -> tuple[int, int]:
     """(run folders, bytes) of local De-ID on Disk data."""
-    root = paths.data_dir() / "reclean"
+    root = paths.data_dir() / DATA_SUBDIR
     if not root.is_dir():
         return 0, 0
     dirs = [d for d in root.iterdir() if d.is_dir()]
@@ -467,7 +470,7 @@ def list_folder(folder: Path) -> tuple[list[str], list[str]]:
         dirs[:] = sorted(d for d in dirs if d != WORK_DIR)
         rel_root = os.path.relpath(root, folder)
         for name in sorted(files):
-            if name.startswith("De-ID_reclean_log"):
+            if name.startswith(Path(LOG_NAME).stem):
                 continue
             rel = name if rel_root == "." else os.path.join(rel_root, name)
             low = name.lower()
@@ -581,7 +584,7 @@ def _append_crosswalk(path: Path, row: dict) -> None:
         w.writerow([row.get(k, "") for k, _ in CROSSWALK_COLUMNS])
 
 
-def _finish_commit(folder: Path, manifest: dict, rlog: RecleanLog,
+def _finish_commit(folder: Path, manifest: dict, rlog: OnDiskLog,
                    replay: bool = False) -> None:
     _apply_commit(folder, manifest)
     run_id = manifest.get("run_id", "")
@@ -615,7 +618,7 @@ def recover(folder: Path) -> bool:
     if not mp.exists():
         return False
     manifest = json.loads(mp.read_text(encoding="utf-8"))
-    _finish_commit(folder, manifest, RecleanLog(folder), replay=True)
+    _finish_commit(folder, manifest, OnDiskLog(folder), replay=True)
     log.info("De-ID on Disk: finished an interrupted study commit.")
     return True
 
@@ -648,7 +651,7 @@ def _release_uid_maps(proc: Processor, before: set | None) -> None:
 # Planning: resume from the saved index, or (re)build it
 # --------------------------------------------------------------------------
 def _plan_from_index(folder: Path, state: LogState, rels: list[str],
-                     res: RecleanResult, emit: OnEvent,
+                     res: OnDiskResult, emit: OnEvent,
                      ctl: RunControl, earliest: dict | None = None
                      ) -> list[Study] | None:
     """Studies for ``state.run_id`` from its saved index, or ``None`` (with
@@ -739,11 +742,11 @@ def check_project(folder: Path, project_name: str) -> None:
         raise ProjectMismatch(st.project, project_name)
 
 
-def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
+def run_ondisk(folder: str | Path, cfg: ReceiverConfig, *,
                 project_name: str = "", pseudonymizer=None, drop_rules=None,
-                options: RecleanOptions | None = None,
+                options: OnDiskOptions | None = None,
                 control: RunControl | None = None,
-                on_event: OnEvent | None = None) -> RecleanResult:
+                on_event: OnEvent | None = None) -> OnDiskResult:
     """De-identify ``folder`` in place, study by study (see module doc).
 
     ``on_event(kind, info)`` is called from the worker thread with kinds:
@@ -753,11 +756,11 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
     de-identified on disk with another project.
     """
     folder = Path(folder)
-    opts = options or RecleanOptions()
+    opts = options or OnDiskOptions()
     ctl = control or RunControl()
     emit = on_event or (lambda k, i: None)
-    res = RecleanResult()
-    rlog = RecleanLog(folder)
+    res = OnDiskResult()
+    rlog = OnDiskLog(folder)
 
     check_project(folder, project_name)
     backup = Path(opts.keep_originals) if opts.keep_originals else None
@@ -829,13 +832,13 @@ def run_reclean(folder: str | Path, cfg: ReceiverConfig, *,
         proc.seed_date_anchors(earliest)
     rules = objectrules.parse_rules(drop_rules)
     inst_rules, series_rules = objectrules.split_by_scope(rules)
-    qroot = paths.quarantine_dir() / "reclean" / run_id
+    qroot = paths.quarantine_dir() / DATA_SUBDIR / run_id
     if opts.write_crosswalk:
         # One crosswalk per run: resumes append to the same file.
         from ..project import _slug
         res.crosswalk_path = str(
             paths.crosswalks_dir()
-            / f"{_slug(project_name or 'reclean')}_reclean_{run_id}.csv")
+            / f"{_slug(project_name or 'ondisk')}_ondisk_{run_id}.csv")
     review = run_dir(run_id) / f"held_{datetime.now():%Y%m%d-%H%M%S}.csv"
     res.review_path = str(review)
 
@@ -899,7 +902,7 @@ def _write_review(path: Path, st: Study, failures: list) -> None:
 
 def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
               inst_rules, series_rules, qroot: Path, backup: Path | None,
-              rlog: RecleanLog, res: RecleanResult, ctl: RunControl,
+              rlog: OnDiskLog, res: OnDiskResult, ctl: RunControl,
               emit: OnEvent) -> dict:
     ops: list[dict] = []
     failures: list[tuple[str, str]] = []

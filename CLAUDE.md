@@ -41,7 +41,7 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   review** status, can redact matches into corrected copies, and flags pattern
   "suspects"; its overview + findings reports list burned-in text (PHI) → local
   `pixelscan/` folder only, never logged.
-- **De-ID on Disk** (`engine/reclean.py`, De-ID on Disk view; formerly "Re-clean"; the log filename and `reclean/` data folder keep the old name for resume compatibility): in-place, tag-only de-id of
+- **De-ID on Disk** (`engine/ondisk.py`, `view_ondisk.py`): in-place, tag-only de-id of
   an existing folder, study by study (header index → per-file temp writes →
   manifest-driven commit swap), with a per-study `De-ID_reclean_log.csv` in the
   target folder (no original identifiers) that drives crash-safe resume. Failed
@@ -64,7 +64,7 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   baseline. Engine semantics it relies on: custom rules apply inside sequences
   too; private-tag KEEP survives at its exact tag unless `strip_all_private`;
   morph looks its key up in the ORIGINAL values.
-- **Q/R De-ID** (`engine/qds.py`, `view_qds.py`; master list I/O in
+- **Q/R De-ID** (`engine/qrdeid.py`, `view_qrdeid.py`; master list I/O in
   `engine/masterlist.py`, naming in `engine/naming.py`, C-FIND/C-GET in
   `net/scu.py`): per master-list row, C-FIND (accession + MRN) → naming-schema
   IDs (assigned in row order, persisted in the pseudonym index as kinds
@@ -150,10 +150,10 @@ hooks or signing unless asked.
   `anon_profiles.py` (vendored profiles), plus (added over the phases) `objectrules.py`,
   `pseudonyms.py`, `ocr.py`, `ctpscript.py`, `phimatch.py` (match OCR text to a
   study's own metadata), `scan.py` (header-only folder preview + patient-separation),
-  `reclean.py` (in-place, resumable study-by-study De-ID on Disk), `compare.py` /
+  `ondisk.py` (in-place, resumable study-by-study De-ID on Disk), `compare.py` /
   `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister + Tag Compare, vendored
   from the Toolkit: header listing, diff, class, VR validity, PHI flag),
-  `profilebuilder.py` (sample-based profile evaluation + editing), `qds.py` /
+  `profilebuilder.py` (sample-based profile evaluation + editing), `qrdeid.py` /
   `masterlist.py` / `naming.py` (Q/R De-ID), `dates.py`
   (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
   sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).

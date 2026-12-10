@@ -1,9 +1,9 @@
 """De-ID on Disk view: de-identify an existing folder IN PLACE, study by study.
 
 Pick a folder, pick the project whose tag profile to apply, press Start. The
-engine (``engine/reclean.py``) indexes the folder from headers, then cleans one
+engine (``engine/ondisk.py``) indexes the folder from headers, then cleans one
 study at a time - originals are only replaced once a whole study succeeds - and
-logs each study to ``De-ID_reclean_log.csv`` in that folder, so an interrupted
+logs each study to ``De-ID_ondisk_log.csv`` in that folder, so an interrupted
 run resumes where it left off. Pixel steps are never applied here.
 
 Worker-thread events only update a plain state dict; a timer on the UI thread
@@ -20,7 +20,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from ..engine import reclean
+from ..engine import ondisk
 from .base import View
 from .theme import MUTED
 from .widgets import LogBox, PAD
@@ -29,8 +29,8 @@ _WARN = "#d9a441"
 _OK = "#5cb85c"
 
 
-class RecleanView(View):
-    key = "reclean"
+class OnDiskView(View):
+    key = "ondisk"
     title = "De-ID on Disk"
     description = ("De-identify the DICOM tags of an existing folder in place, "
                    "one study at a time — resumable from the log.")
@@ -38,12 +38,12 @@ class RecleanView(View):
     def build(self) -> None:
         self.folder: Path | None = None
         self.backup: Path | None = None
-        self.control: reclean.RunControl | None = None
+        self.control: ondisk.RunControl | None = None
         self._thread: threading.Thread | None = None
         self._events: queue.Queue = queue.Queue()
         self._st: dict = {}
         self._t0 = 0.0
-        self._last_state: reclean.LogState | None = None
+        self._last_state: ondisk.LogState | None = None
 
         b = self.body
         b.grid_columnconfigure(0, weight=1)
@@ -150,7 +150,7 @@ class RecleanView(View):
                            pady=(4, 0))
 
         # Messages here never contain tag values or file paths (no PHI).
-        self.log = LogBox(b, logger_name="reclean", height=140)
+        self.log = LogBox(b, logger_name="ondisk", height=140)
         self.log.grid(row=6, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
 
         self._refresh_project()
@@ -206,9 +206,9 @@ class RecleanView(View):
             self.state_lbl.configure(text="")
             self.start_btn.configure(text="Start")
             return
-        st = reclean.read_log(self.folder)
+        st = ondisk.read_log(self.folder)
         self._last_state = st
-        pending = (self.folder / reclean.WORK_DIR / reclean.MANIFEST).exists()
+        pending = (self.folder / ondisk.WORK_DIR / ondisk.MANIFEST).exists()
         if not st.exists:
             self.state_lbl.configure(
                 text="No previous De-ID on Disk in this folder.", text_color=MUTED)
@@ -224,7 +224,7 @@ class RecleanView(View):
             msg = (f"An unfinished De-ID on Disk was found ({st.completed:,} "
                    f"studies complete{held}). Resume continues where it "
                    f"stopped; completed studies are skipped.")
-        if st.run_id and reclean.load_index(st.run_id) is not None:
+        if st.run_id and ondisk.load_index(st.run_id) is not None:
             msg += ("\nA saved index for this folder is on this computer — "
                     "resume will not need to re-read every file.")
         elif st.run_id and not st.finished:
@@ -273,7 +273,7 @@ class RecleanView(View):
                 "cleaned?\n\nOnly do this to re-apply a profile to studies "
                 "that were already de-identified.", parent=self):
             return
-        reclean.archive_log(self.folder)
+        ondisk.archive_log(self.folder)
         self.log.write("Previous De-ID on Disk log set aside.")
         self._refresh_state()
         self._start()
@@ -291,8 +291,8 @@ class RecleanView(View):
             return
         p = self.app.active_project
         try:
-            reclean.check_project(self.folder, p.name)
-        except reclean.ProjectMismatch as exc:
+            ondisk.check_project(self.folder, p.name)
+        except ondisk.ProjectMismatch as exc:
             messagebox.showerror(
                 "Different profile",
                 f"{exc}\n\nProfiles must not be mixed within one folder. "
@@ -300,9 +300,9 @@ class RecleanView(View):
                 f"Start fresh to re-apply a different profile to every "
                 f"study.", parent=self)
             return
-        st = reclean.read_log(self.folder)
+        st = ondisk.read_log(self.folder)
         if (st.resumable and st.profile
-                and st.profile != reclean.profile_fingerprint(
+                and st.profile != ondisk.profile_fingerprint(
                     p.to_receiver_config())):
             if not messagebox.askyesno(
                     "Profile rules changed",
@@ -349,10 +349,10 @@ class RecleanView(View):
 
         cfg = p.to_receiver_config()
         pseudonymizer = p.build_pseudonymizer(self.app.pseudonyms)
-        opts = reclean.RecleanOptions(keep_originals=backup,
+        opts = ondisk.OnDiskOptions(keep_originals=backup,
                                       retry_held=self.retry_var.get(),
                                       fail_streak_limit=streak)
-        self.control = reclean.RunControl()
+        self.control = ondisk.RunControl()
         self._st = {"phase": "Indexing folder (headers only)…", "indexed": 0,
                     "todo": 0, "study": 0, "file": 0, "files_in_study": 0,
                     "done": 0, "held": 0, "files_done": 0, "files_total": 0}
@@ -364,7 +364,7 @@ class RecleanView(View):
 
         def work():
             try:
-                res = reclean.run_reclean(
+                res = ondisk.run_ondisk(
                     folder, cfg, project_name=project_name,
                     pseudonymizer=pseudonymizer, drop_rules=drop_rules,
                     options=opts, control=self.control,
@@ -518,7 +518,7 @@ class RecleanView(View):
                  f"{st['file']:,} of {st['files_in_study']:,}   ·   "
                  f"{st['done']:,} complete, {st['held']:,} held{eta}{paused}")
 
-    def _finish(self, res: reclean.RecleanResult) -> None:
+    def _finish(self, res: ondisk.OnDiskResult) -> None:
         self._set_running(False)
         if res.recovered_commit:
             self.log.write("Finished an interrupted study commit from the "
@@ -533,7 +533,7 @@ class RecleanView(View):
             f"{res.files_cleaned:,}, renamed {res.files_renamed:,}, dropped "
             f"{res.files_dropped:,}, quarantined {res.files_quarantined:,}.")
         # Folder names can carry PHI: name the log file, not its full path.
-        self.log.write(f"Per-study log: {reclean.LOG_NAME} in the de-identified "
+        self.log.write(f"Per-study log: {ondisk.LOG_NAME} in the de-identified "
                        f"folder.")
         if res.index_deleted:
             self.log.write("Every study is complete — the local resume index "
@@ -541,7 +541,7 @@ class RecleanView(View):
         elif not res.stopped and res.studies_held:
             self.log.write(f"The local resume index is kept while studies "
                            f"are held (removed after "
-                           f"{reclean.STALE_DAYS} days unused).")
+                           f"{ondisk.STALE_DAYS} days unused).")
         if res.studies_held:
             self.log.write("Held-study details (PHI — local only):")
             self.log.write(f"  {res.review_path}")

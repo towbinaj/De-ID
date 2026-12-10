@@ -18,9 +18,9 @@ from pydicom.uid import generate_uid
 from conftest import make_ct, qr_scp, storage_scp
 from deid.engine import masterlist as ml
 from deid.engine import naming as nm
-from deid.engine import qds
+from deid.engine import qrdeid
 from deid.engine.pseudonyms import PseudonymIndex
-from deid.engine.reclean import RunControl
+from deid.engine.ondisk import RunControl
 from deid.model import Node
 from deid.project import Project
 
@@ -62,7 +62,7 @@ def _project(**kw):
     schema = nm.NamingSchema(mrn_template="{TRIAL_NAME}_{SUBJECT_ID}",
                              accession_template="{SUBJECT_ID}{STUDY_ID}",
                              trial_name="TR")
-    return Project(name="QDS test", naming=schema.to_dict(), **kw)
+    return Project(name="QR test", naming=schema.to_dict(), **kw)
 
 
 def _opts(tmp_path, master, **kw):
@@ -70,12 +70,12 @@ def _opts(tmp_path, master, **kw):
                 mrn_col="MRN", out_dir=str(tmp_path / "out"), workers=2,
                 timeout=10, get_timeout=20, flush_seconds=0)
     base.update(kw)
-    return qds.QdsOptions(**base)
+    return qrdeid.QrDeidOptions(**base)
 
 
 def _run(opts, project, source, index, **kw):
     events = []
-    run = qds.QdsRun(opts, project, source, my_aetitle="DEID", index=index,
+    run = qrdeid.QrDeidRun(opts, project, source, my_aetitle="DEID", index=index,
                      on_row=events.append, **kw)
     return run.run(), events
 
@@ -110,7 +110,7 @@ def test_end_to_end(tmp_path, index):
     assert len(list((tmp_path / "out").rglob("*.dcm"))) == 6
     # Staged originals and partial folders are gone; a crosswalk was saved
     # in the local data folder, not in the output.
-    assert not list((tmp_path / "data" / "qds").rglob("*.dcm"))
+    assert not list((tmp_path / "data" / ml.DATA_SUBDIR).rglob("*.dcm"))
     assert not (tmp_path / "out" / ".deid-partial").exists()
     assert res.crosswalk_path and "out" not in Path(res.crosswalk_path).parts
     # Events carry new identifiers only.
@@ -242,14 +242,14 @@ def test_locked_master_keeps_results_until_writable(tmp_path, index,
         res, _ = _run(_opts(tmp_path, master), _project(), src, index,
                       control=ctl)
     t.join(5)
-    assert res.pending == 1 and qds.pending_count(master) == 1
+    assert res.pending == 1 and qrdeid.pending_count(master) == 1
     assert _read(master)[0].get(ml.COL_STATUS, "") == ""
     # Next start: the file is writable again, the result lands first and the
     # row is not processed twice.
     monkeypatch.setattr(ml, "write_updates", real)
     with qr_scp(_study("P1", "A1")) as src:
         res, events = _run(_opts(tmp_path, master), _project(), src, index)
-    assert qds.pending_count(master) == 0 and events == []
+    assert qrdeid.pending_count(master) == 0 and events == []
     assert _read(master)[0][ml.COL_STATUS] == ml.DONE
 
 
@@ -266,7 +266,7 @@ def test_workflow_project_strips_stamped_tags():
     p = Project(name="x", pseudonymize=True,
                 pseudonym_tags=["PatientID", "StudyID"], morph_enabled=True,
                 morph_target_tags=["00100010"], ocr_enabled=True)
-    w = qds.workflow_project(p)
+    w = qrdeid.workflow_project(p)
     assert w.pseudonym_tags == ["StudyID"]
     assert not w.morph_enabled and not w.ocr_enabled
     assert p.pseudonym_tags == ["PatientID", "StudyID"]   # original intact
