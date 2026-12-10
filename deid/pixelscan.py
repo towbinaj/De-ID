@@ -395,7 +395,9 @@ def _apply_drop(inst: InstanceReport, out: Path, base) -> None:
 
 
 def _pending_match(f: dict) -> bool:
-    return f["category"] in PHI_CATEGORIES and not f.get("cleaned")
+    """PHI found but not yet blanked - unless the user chose to ignore it."""
+    return (f["category"] in PHI_CATEGORIES and not f.get("cleaned")
+            and not f.get("ignored"))
 
 
 def pending_matched(studies: list) -> int:

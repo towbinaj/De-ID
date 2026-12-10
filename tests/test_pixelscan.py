@@ -383,3 +383,13 @@ def test_redact_includes_matched_phi_not_yet_redacted(tmp_path):
     assert summary["boxes"] == 1
     assert (dcmread(inst.out_path).pixel_array[1:4, 1:4] == 0).all()
     assert pixelscan.pending_matched(studies) == 0
+
+
+def test_ignored_phi_finding_is_not_pending():
+    inst = InstanceReport(path="a", sop="a", study_uid="S1", series_uid="A",
+                          series_number="1", series_desc="", modality="US",
+                          findings=[{"category": "name", "text": "[First Name field]",
+                                     "box": (0, 1, 0, 1)},
+                                    {"category": "id", "text": "[Patient ID field]",
+                                     "box": (2, 3, 2, 3), "ignored": True}])
+    assert pixelscan.pending_matched(build_studies([inst])) == 1

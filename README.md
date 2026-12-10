@@ -94,7 +94,8 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   not yet redacted, suspects you marked PHI, and boxes you drew, into corrected
   copies; **All OK** clears a series' suspects in one click. On electronic
   **face sheets** (patient / worklist screens), when a PHI field label is read
-  ("Last / Family Name", "Patient ID", "Date of Birth", "Accession #",
+  ("Last / Family Name", "Patient ID", "Date of Birth", "Accession #" — also when
+  OCR runs a label together, e.g. "FirstName",
   "Referring Physician", "Comments", …) the **input box beside it** — a solid
   block of a different shade — is blanked whole, so a value too faint for OCR is
   still removed (a split MM / DD / YYYY date counts as one field). On **CT / MR / PET / NM** a suspect must sit on overlay-bright
@@ -108,7 +109,11 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   10), drag the slider, or type a number in **Go to image**; OCR finds are
   outlined. **Copy boxes to images** repeats one image's boxes on all same-size
   images or a list such as `1-20, 25` (Clear image undoes one); click a box first
-  to copy (or **Delete box**) just that one. A **Series** menu switches to the
+  to copy (or **Delete box**) just that one. Click a green / yellow OCR outline
+  to select it: **Ignore finding** (or Delete) keeps that region from being
+  redacted (a suspect is marked OK), clicking again restores it, and Copy puts
+  its region on other images. Once an image has a corrected copy the editor
+  shows that copy, so redactions already applied appear black. A **Series** menu switches to the
   study's other series without closing; edits on every series are saved
   together. An optional
   **known-region pass** (CTP `DicomPixelAnonymizer` style) runs first: it blanks

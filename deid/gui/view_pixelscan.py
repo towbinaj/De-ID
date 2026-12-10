@@ -588,16 +588,40 @@ class PixelScanView(View):
             self, [i.path for i in insts],
             {i.path: self._manual[i.path] for i in every
              if i.path in self._manual},
-            {i.path: i.findings for i in every}, start, series)
+            {i.path: i.findings for i in every}, start, series,
+            {i.path: i.out_path for i in every if i.out_path})
         if result is None:                       # cancelled
             return
+        owner = {}
+        for other in (study.series if study else [se]):
+            for i in other.instances:
+                owner[i.path] = (other, i)
         for path, entry in result.items():
+            self._apply_ignored(study, *owner[path],
+                                set(entry.pop("ignored", ())))
             if entry.get("boxes") or entry.get("drop"):
                 self._manual[path] = entry
             else:                                # everything cleared
                 self._manual.pop(path, None)
         self._update_adj_counter()
         self._render()
+
+    def _apply_ignored(self, st, se, inst, ignored: set) -> None:
+        """Record which OCR findings the user chose not to redact in the
+        editor: a PHI finding is skipped by Redact PHI; a suspect is marked OK
+        (its review row covers every image of the series with that text)."""
+        for k, f in enumerate(inst.findings):
+            was, now = bool(f.get("ignored")), k in ignored
+            if was == now:
+                continue
+            f["ignored"] = now
+            if f["category"] == "suspect" and st is not None:
+                key = pixelscan.adjudication_key(st.study_uid, se.series_uid,
+                                                 "suspect", f["text"])
+                if now:
+                    self._adjudications[key] = "ok"
+                elif self._adjudications.get(key) == "ok":
+                    self._adjudications.pop(key, None)
 
     def _render_group(self, parent, st, title, color, series_items,
                       review) -> None:
