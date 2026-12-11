@@ -137,3 +137,62 @@ def test_backup_goes_to_the_local_data_folder(tmp_path):
     _csv(p, [["Accession"], ["A1"]])
     b = ml.backup(p)
     assert (tmp_path / "data") in b.parents and b.read_bytes() == p.read_bytes()
+
+
+def test_header_guess_and_letters():
+    assert ml.col_letter(0) == "A" and ml.col_letter(25) == "Z"
+    assert ml.col_letter(26) == "AA"
+    assert ml.looks_like_data(["ACC123456", "M1"])
+    assert ml.looks_like_data(["ZZACC7701", "", "keep"])
+    assert not ml.looks_like_data(["Accession", "MRN", "Study 2"])
+    assert not ml.looks_like_data(["Scan date 2024", "Site"])
+
+
+def test_csv_without_header_reads_every_row(tmp_path):
+    p = tmp_path / "m.csv"
+    _csv(p, [["A100001", "M1"], ["A100002", "M2", "note"]])
+    m = ml.load(p, has_header=False)
+    assert not m.has_header
+    assert m.headers == ["Column A", "Column B", "Column C"]
+    assert [r.number for r in m.rows] == [1, 2]
+    assert m.rows[0].get("Column A") == "A100001"
+    guessed = ml.load(p, has_header=None)              # guessed from row 1
+    assert not guessed.has_header and len(guessed.rows) == 2
+    assert ml.load(p).headers == ["A100001", "M1"]       # forced: row 1 = names
+
+
+def test_csv_without_header_gets_one_header_row_once(tmp_path):
+    p = tmp_path / "m.csv"
+    _csv(p, [["A100001", "M1"], ["A100002", "M2"]])
+    kw = dict(accession_col="Column A", mrn_col="Column B", has_header=False)
+    ml.write_updates(p, [ml.RowUpdate(2, "A100002", "M2", ml.DONE, "N", "S",
+                                      "A")], **kw)
+    ml.write_updates(p, [ml.RowUpdate(1, "A100001", "M1", ml.FAILED)], **kw)
+    rows = _read_csv(p)
+    assert rows[0] == ["Column A", "Column B"] + ml.RESULT_COLUMNS
+    assert rows[1][:3] == ["A100001", "M1", ml.FAILED]
+    assert rows[2][:4] == ["A100002", "M2", ml.DONE, "N"]
+    assert len(rows) == 3                               # header added once
+    # Read back: the header De-ID wrote counts, whatever the caller says.
+    m = ml.load(p, has_header=False)
+    assert m.has_header and m.rows[1].get(ml.COL_STATUS) == ml.DONE
+    assert m.rows[1].get("Column A") == "A100002"
+
+
+def test_xlsx_without_header_gets_one_header_row(tmp_path):
+    p = tmp_path / "m.xlsx"
+    _xlsx(p, [[100001, "M1"], [100002, "M2"]])
+    m = ml.load(p, has_header=None)
+    assert not m.has_header and len(m.rows) == 2
+    ml.write_updates(p, [ml.RowUpdate(1, "100001", "M1", ml.DONE, "N", "S",
+                                      "A")],
+                     accession_col="Column A", mrn_col="Column B",
+                     sheet="List", has_header=False)
+    from openpyxl import load_workbook
+    wb = load_workbook(p)
+    ws = wb["List"]
+    assert [c.value for c in ws[1]][:3] == ["Column A", "Column B",
+                                            ml.COL_STATUS]
+    assert ws.cell(2, 1).value == 100001 and ws.cell(2, 3).value == ml.DONE
+    assert ws.cell(3, 1).value == 100002 and ws.cell(3, 3).value is None
+    assert wb["Notes"].cell(1, 1).value == "keep me"

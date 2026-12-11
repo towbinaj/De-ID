@@ -12,6 +12,13 @@ De-ID columns to the existing rows:
 * rows are matched back by row number AND accession (and MRN when mapped), so a
   file edited between runs (rows inserted / sorted) is still updated correctly.
 
+A sheet without a header row is read with ``has_header=False``: its columns
+are named ``Column A``, ``Column B``, ... and every row is data. De-ID's
+columns still need names, so the first write inserts ONE header row at the
+top (those same ``Column X`` names + the De-ID columns); no cell is changed.
+From then on the file has a header row, which :func:`load` recognises by its
+De-ID columns whatever ``has_header`` says.
+
 The file links real identifiers to new ones, so it is PHI: callers never copy it
 into an output or send folder, and its values are never logged. A timestamped
 backup is kept in the LOCAL data folder before the first write of each run.
@@ -73,6 +80,7 @@ class Row:
 class MasterList:
     path: Path
     sheet: str = ""             # XLSX sheet name ('' for CSV)
+    has_header: bool = True     # first row held column names
     headers: list = field(default_factory=list)
     rows: list = field(default_factory=list)       # list[Row]
     sheets: list = field(default_factory=list)     # XLSX sheet names
@@ -147,9 +155,57 @@ def _unique_headers(raw: list) -> list[str]:
     return out
 
 
-def load(path, sheet: str = "") -> MasterList:
+def col_letter(i: int) -> str:
+    """0-based column index -> spreadsheet letters (0 -> A, 26 -> AA)."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def letter_headers(width: int) -> list[str]:
+    """Names for the columns of a sheet without a header row."""
+    return [f"Column {col_letter(i)}" for i in range(width)]
+
+
+def has_result_header(cells) -> bool:
+    """True if a row is a header De-ID already wrote (holds its columns)."""
+    return any(cell_text(c) in RESULT_COLUMNS for c in cells or [])
+
+
+def looks_like_data(cells) -> bool:
+    """Guess: does this first row hold data rather than column names? An
+    accession or MRN is a single token with several digits (``12345678``,
+    ``ACC0042``); a column name rarely is."""
+    for c in cells or []:
+        t = cell_text(c)
+        if sum(ch.isdigit() for ch in t) >= 4 and not any(
+                ch.isspace() for ch in t):
+            return True
+    return False
+
+
+def _width(rows: list) -> int:
+    """Columns up to the last one holding a value in any row."""
+    w = 0
+    for cells in rows:
+        for i in range(len(cells) - 1, -1, -1):
+            if cell_text(cells[i]):
+                w = max(w, i + 1)
+                break
+    return w
+
+
+def load(path, sheet: str = "", has_header: bool | None = True) -> MasterList:
     """Read a master list. Rows that are entirely empty are skipped (their
-    numbers are kept, so row numbers still match the file)."""
+    numbers are kept, so row numbers still match the file).
+
+    ``has_header``: True (first row is column names), False (no header row:
+    columns are named ``Column A``...), or None to guess from the first row
+    (:func:`looks_like_data`). A header De-ID wrote always counts as one.
+    """
     path = Path(path)
     ml = MasterList(path=path)
     if is_xlsx(path):
@@ -159,23 +215,25 @@ def load(path, sheet: str = "") -> MasterList:
             ml.sheets = list(wb.sheetnames)
             ws = wb[sheet] if sheet in wb.sheetnames else wb.worksheets[0]
             ml.sheet = ws.title
-            it = ws.iter_rows(values_only=True)
-            header = next(it, None) or []
-            ml.headers = _unique_headers(list(header))
-            for n, values in enumerate(it, 1):
-                cells = [cell_text(v) for v in values]
-                if not any(cells):
-                    continue
-                ml.rows.append(Row(n, dict(zip(ml.headers, cells))))
+            grid = [[cell_text(v) for v in values]
+                    for values in ws.iter_rows(values_only=True)]
         finally:
             wb.close()
-        return ml
-    text, _enc, delim = _sniff_csv(path)
-    reader = csv.reader(io.StringIO(text), delimiter=delim)
-    header = next(reader, None) or []
-    ml.headers = _unique_headers(header)
-    for n, cells in enumerate(reader, 1):
-        cells = [c.strip() for c in cells]
+    else:
+        text, _enc, delim = _sniff_csv(path)
+        grid = [[c.strip() for c in cells]
+                for cells in csv.reader(io.StringIO(text), delimiter=delim)]
+    first = grid[0] if grid else []
+    if has_header is None:
+        has_header = not looks_like_data(first)
+    ml.has_header = bool(has_header) or has_result_header(first)
+    if ml.has_header:
+        ml.headers = _unique_headers(first)
+        body = grid[1:]
+    else:
+        body = grid
+        ml.headers = letter_headers(_width(body))
+    for n, cells in enumerate(body, 1):
         if not any(cells):
             continue
         ml.rows.append(Row(n, dict(zip(ml.headers, cells))))
@@ -269,10 +327,15 @@ def _apply(cells: list, col_index: dict, upd: RowUpdate) -> list:
 
 
 def write_updates(path, updates: list, *, accession_col: str,
-                  mrn_col: str = "", sheet: str = "") -> list:
+                  mrn_col: str = "", sheet: str = "",
+                  has_header: bool = True) -> list:
     """Write ``updates`` into the master file. Returns the updates whose row
     could not be found (left for the caller to report). Raises
-    :class:`MasterFileLocked` when the file cannot be replaced."""
+    :class:`MasterFileLocked` when the file cannot be replaced.
+
+    ``has_header=False``: the file has no header row yet, so one is inserted
+    at the top (``Column A``... + the De-ID columns) unless an earlier write
+    already added it."""
     path = Path(path)
     if not updates:
         return []
@@ -280,8 +343,9 @@ def write_updates(path, updates: list, *, accession_col: str,
     for u in updates:
         u.date = u.date or stamp
     if is_xlsx(path):
-        return _write_xlsx(path, updates, accession_col, mrn_col, sheet)
-    return _write_csv(path, updates, accession_col, mrn_col)
+        return _write_xlsx(path, updates, accession_col, mrn_col, sheet,
+                           has_header)
+    return _write_csv(path, updates, accession_col, mrn_col, has_header)
 
 
 def _col_map(headers: list) -> tuple[list, dict]:
@@ -292,11 +356,14 @@ def _col_map(headers: list) -> tuple[list, dict]:
     return headers, {c: headers.index(c) for c in RESULT_COLUMNS}
 
 
-def _write_csv(path, updates, accession_col, mrn_col) -> list:
+def _write_csv(path, updates, accession_col, mrn_col,
+               has_header=True) -> list:
     text, enc, delim = _sniff_csv(path)
     lines = list(csv.reader(io.StringIO(text), delimiter=delim))
     if not lines:
         return list(updates)
+    if not has_header and not has_result_header(lines[0]):
+        lines.insert(0, letter_headers(_width(lines)))
     raw_header = lines[0]
     uniq = _unique_headers(raw_header)
     headers, col_index = _col_map(raw_header)
@@ -322,12 +389,21 @@ def _write_csv(path, updates, accession_col, mrn_col) -> list:
     return missing
 
 
-def _write_xlsx(path, updates, accession_col, mrn_col, sheet) -> list:
+def _write_xlsx(path, updates, accession_col, mrn_col, sheet,
+                has_header=True) -> list:
     from openpyxl import load_workbook
     keep_vba = path.suffix.lower() == ".xlsm"
     wb = load_workbook(path, keep_vba=keep_vba)   # formulas kept as written
     try:
         ws = wb[sheet] if sheet in wb.sheetnames else wb.worksheets[0]
+        first = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+        if not has_header and not has_result_header(first):
+            grid = [[cell_text(v) for v in row]
+                    for row in ws.iter_rows(values_only=True)]
+            names = letter_headers(_width(grid))
+            ws.insert_rows(1)
+            for c, h in enumerate(names, 1):
+                ws.cell(1, c).value = h
         max_col = ws.max_column
         raw_header = [ws.cell(1, c).value for c in range(1, max_col + 1)]
         # Trailing empty header cells are not real columns.

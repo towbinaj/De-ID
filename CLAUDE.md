@@ -88,6 +88,10 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   C-STORE → results appended as new `DeID *` columns (write-once study key,
   never overwrites). Ambiguous accession (≥2 patients, no MRN) is never pulled.
   Pending results live in `qrdeid/<hash>/pending.json` while the master is locked.
+  A master list without a header row (`has_header=False`, guessed by
+  `masterlist.looks_like_data`, saved per list) names columns `Column A`…;
+  the first write inserts one header row (those names + `DeID *`), which
+  `load` then always treats as a header.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine

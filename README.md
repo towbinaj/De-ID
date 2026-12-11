@@ -155,7 +155,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   steps (blanking/OCR) are never applied in De-ID on Disk — they need human review.
 - **Q/R De-ID** (master-list workflow) — point it at a CSV or Excel
   list of accession numbers (MRN, Subject ID and Study ID columns optional) and
-  a source archive. For each row it **queries** the archive (C-FIND by
+  a source archive. Map its columns with the dropdowns (guessed from the
+  header names). If the sheet has **no header row**, untick *First row is
+  column headers* (it is unticked for you when row 1 looks like data): the
+  columns are offered as *Column A, B, …*, every row is processed, and De-ID
+  adds one header row at the top when it first writes results. For each row
+  it **queries** the archive (C-FIND by
   accession, plus MRN when the row has one), **retrieves** the study (C-GET —
   the archive needs no route back to this machine), **de-identifies** it with
   the chosen profile (tags only, no pixel steps), writes it to the output
