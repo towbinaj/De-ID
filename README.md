@@ -225,6 +225,15 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   Lister CSV. Tag values stay on screen and in the CSVs you choose to save; they
   are never written to the log. (The Toolkit's IOD conformance check and
   DICOMDIR builder are not included.)
+- **Sortable result tables.** Every results list uses one table, matching the
+  DICOM Toolkit: the Tag Lister and Tag Compare listings, Profile Builder's
+  tags, Q/R De-ID's row results, the Viewer's studies and the Pseudonyms
+  crosswalk. Click a column header to sort (numbers numerically, the rest
+  alphabetically; click again to reverse, a third time for the original
+  order). Rows are colour-coded where it helps: VR status or PHI category
+  (Tag Lister), diff status (Tag Compare), residual PHI / review (Profile
+  Builder) and result status (Q/R De-ID). The tables follow Light / Dark
+  appearance and the text size.
 - **Profile Builder** (Tools) — build or check a De-ID profile's tag rules on a
   real data sample. Drop an image, a series, a study or any folder onto the
   drop zone, or use Folder… / Files… — no need to say which it is (up to 500

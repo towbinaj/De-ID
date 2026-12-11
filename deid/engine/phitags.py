@@ -32,6 +32,10 @@ LABELS = {IDENTITY: "Direct identifier", QUASI: "Quasi / linkage",
 # non-Consolas fallback 1.5 cells wide - it looked oversized and misaligned the
 # table; U+2666 ♦ is a real Consolas glyph, same width as ● / ? / ·).
 ICONS = {IDENTITY: "●", QUASI: "♦", POSSIBLE: "?", CLEAR: "·"}
+# Row colours (red / amber / blue / grey) shared by the Tag Lister and Profile
+# Builder tables so the categories read the same everywhere.
+COLORS = {IDENTITY: "#d9695f", QUASI: "#d9a441", POSSIBLE: "#7b8ce0",
+          CLEAR: "#8a8a8a"}
 _RANK = {IDENTITY: 3, QUASI: 2, POSSIBLE: 1, CLEAR: 0}
 
 _DATE_VRS = {"DA", "DT", "TM"}

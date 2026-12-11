@@ -5,8 +5,10 @@ Ported from the DICOM Toolkit's Tag Lister. Drop/open a file, or a folder
 filtered by search text, information-model class and VR validity, and can flag
 which tags carry identity (PS3.15-grounded, ``engine/phitags.py``).
 
-Tag values may be PHI: the listing is rendered with ``LogBox.set_text`` (never
-mirrored to the log file) and only element counts are logged.
+The listing is the shared sortable table (``gui/table.py``): click a column to
+sort; rows are coloured by VR status, or by PHI category when flagging PHI.
+Tag values may be PHI: they live only in that on-screen table (never mirrored
+to the log file) and only element counts are logged.
 """
 
 from __future__ import annotations
@@ -20,12 +22,24 @@ from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
 from .theme import MUTED
-from .widgets import LogBox, run_threaded, toggle_row, PAD
+from .table import SortableTable
+from .widgets import run_threaded, toggle_row, PAD
 
 # Shorter labels so the class filter row fits the window.
 _SHORT = {tagclass.EQUIPMENT: "Equip.", tagclass.FRAME: "Frame"}
 
 log = get_logger("taglist")
+
+# Results table. "phi" is hidden unless Flag PHI is on.
+_COLS = [
+    ("status", "St", 38, "str", "center"),
+    ("phi", "PHI", 46, "str", "center"),
+    ("cls", "Class", 110, "str"),
+    ("tag", "Tag", 150, "str"),
+    ("vr", "VR", 46, "str"),
+    ("keyword", "Keyword", 230, "str"),
+    ("value", "Value", 360, "str"),
+]
 
 
 class TagListView(View):
@@ -41,7 +55,7 @@ class TagListView(View):
         self._idx = 0
 
         b = self.body
-        b.grid_rowconfigure(5, weight=1)
+        b.grid_rowconfigure(6, weight=1)
 
         bar = ctk.CTkFrame(b, border_width=2,
                            border_color=("gray60", "gray45"), corner_radius=10)
@@ -116,10 +130,23 @@ class TagListView(View):
             cb.pack(side="left", padx=4)
             self.phi_type_vars[cat] = cb
 
-        # No logger: the listing holds tag values (possible PHI).
-        self.out = LogBox(b, logger_name="")
-        self.out.configure(wrap="none")
-        self.out.grid(row=5, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        # Summary strip (PHI legend / messages) above the shared table. Tag
+        # values live only in the table - never mirrored to the log file.
+        self.summary = ctk.CTkLabel(b, text="", text_color=MUTED, anchor="w",
+                                    justify="left")
+        self.summary.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+        self.table = SortableTable(b, _COLS, filter_box=False,
+                                   selection_bar=False, selectmode="extended",
+                                   height=16, hscroll=True)
+        self.table.stretch_column("value")
+        self.table.grid(row=6, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
+        for key, col in validity.COLORS.items():
+            if col:
+                self.table.tag_style(f"st_{key}", foreground=col)
+        for cat, col in phitags.COLORS.items():
+            self.table.tag_style(f"phi_{cat}", foreground=col)
+        self.table.set_visible_columns(
+            [c[0] for c in _COLS if c[0] != "phi"])
 
     # -- loading ---------------------------------------------------------
     def _on_drop(self, dropped: list) -> None:
@@ -158,14 +185,14 @@ class TagListView(View):
         def done(found):
             if not found:
                 self.path_lbl.configure(text="")
-                self.out.set_text("No DICOM files found in the folder "
-                                  "(subfolders were searched too).")
+                self._message("No DICOM files found in the folder "
+                              "(subfolders were searched too).")
                 return
             self._set_found(found)
 
         def err(exc, tb):
             self.path_lbl.configure(text="")
-            self.out.set_text(f"[ERROR] {exc}")
+            self._message(f"[ERROR] {exc}")
 
         run_threaded(self, work, done, err)
 
@@ -194,7 +221,8 @@ class TagListView(View):
         self._rows, self._path, self._found, self._idx = [], None, [], 0
         self.prev_btn.pack_forget()
         self.next_btn.pack_forget()
-        self.out.clear()
+        self.table.clear()
+        self.summary.configure(text="")
         self.search.delete(0, "end")
         for v in (*self.class_vars.values(), *self.status_vars.values(),
                   *self.phi_type_vars.values()):
@@ -225,7 +253,7 @@ class TagListView(View):
             if path != self._path:
                 return
             self._rows = []
-            self.out.set_text(f"[ERROR] Not readable as DICOM: {exc}")
+            self._message(f"[ERROR] Not readable as DICOM: {exc}")
 
         run_threaded(self, work, done, err)
 
@@ -270,7 +298,14 @@ class TagListView(View):
         m = tagclass._TAG_RE.search(row.tag or "")
         return (int(m.group(1), 16), int(m.group(2), 16)) if m else None
 
+    def _message(self, text: str) -> None:
+        self.table.clear()
+        self.summary.configure(text=text)
+        self.match_lbl.configure(text="")
+
     def _render(self) -> None:
+        """Fill the table, filtered by the search terms (all must match
+        somewhere in a row) AND the chosen classes / statuses / PHI types."""
         if not self._rows:
             return
         terms = [t for t in self.search.get().lower().split() if t]
@@ -279,9 +314,11 @@ class TagListView(View):
         phi_on = bool(self.phi_chk.get())
         sel_phi = ({c for c, v in self.phi_type_vars.items() if v.get()}
                    if phi_on else set())
+        self.table.set_visible_columns(
+            [c[0] for c in _COLS if phi_on or c[0] != "phi"])
         counts = {phitags.IDENTITY: 0, phitags.QUASI: 0, phitags.POSSIBLE: 0}
-        body, shown = [], 0
-        for r in self._rows:
+        rows = []
+        for idx, r in enumerate(self._rows):
             cls = tagclass.classify_tag_str(r.tag)
             if cls not in sel:
                 continue
@@ -299,25 +336,23 @@ class TagListView(View):
                 if cat not in sel_phi:
                     continue
                 counts[cat] += 1
-            line = f"{validity.ICONS[st]:<3}"
-            if phi_on:
-                line += f"{phitags.ICONS[cat]:<4}"
-            line += f"{cls:<13}{r.tag:<24}{r.vr:<4}{r.keyword:<28}{r.value}"
-            body.append(line)
-            shown += 1
-        header = []
+            vals = {"status": validity.ICONS[st],
+                    "phi": phitags.ICONS[cat] if phi_on else "",
+                    "cls": cls, "tag": r.tag, "vr": r.vr,
+                    "keyword": r.keyword, "value": r.value}
+            rows.append((idx, vals, f"phi_{cat}" if phi_on else f"st_{st}"))
+        self.table.set_rows(rows)
+        shown = len(rows)
         if phi_on:
             legend = "   ".join(f"{phitags.ICONS[c]} {phitags.LABELS[c]}"
                                 for c in (phitags.IDENTITY, phitags.QUASI,
                                           phitags.POSSIBLE))
-            header += [f"[PHI]  {legend}",
-                       f"       {counts[phitags.IDENTITY]} direct, "
-                       f"{counts[phitags.QUASI]} quasi, "
-                       f"{counts[phitags.POSSIBLE]} review  —  {shown} shown",
-                       ""]
-        cols = (f"{'St':<3}" + (f"{'PHI':<4}" if phi_on else "")
-                + f"{'Class':<13}{'Tag':<24}{'VR':<4}{'Keyword':<28}Value")
-        self.out.set_text("\n".join(header + [cols, "-" * 100] + body))
+            self.summary.configure(
+                text=f"[PHI]  {legend}   —   {counts[phitags.IDENTITY]} "
+                     f"direct, {counts[phitags.QUASI]} quasi, "
+                     f"{counts[phitags.POSSIBLE]} review")
+        else:
+            self.summary.configure(text="")
         total = len(self._rows)
         filtered = (bool(terms) or len(sel) < len(self.class_vars)
                     or len(sel_status) < len(self.status_vars) or phi_on)

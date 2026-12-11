@@ -508,12 +508,16 @@ class SettingsView(View):
     # -- preference setters ---------------------------------------------
     def _set_appearance(self, mode: str) -> None:
         ctk.set_appearance_mode(mode)
+        from .table import restyle_all
+        self.after(50, restyle_all)            # results tables follow the theme
         self.app.settings.appearance = mode
         self.app.settings.save()
 
     def _set_scale(self, name: str) -> None:
         value = SCALE_OPTIONS.get(name, 1.15)
         apply_scale(value)
+        from .table import restyle_all
+        self.after(50, restyle_all)            # table rows / fonts rescale too
         self.app.settings.ui_scale = value
         self.app.settings.save()
 

@@ -16,9 +16,8 @@ from __future__ import annotations
 import queue
 import threading
 import time
-import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -28,17 +27,22 @@ from ..engine import qrdeid
 from ..engine.ondisk import RunControl
 from .base import View
 from .theme import MUTED
+from .table import SortableTable
 from .widgets import PAD, DestinationPicker, LogBox
 
 _NONE = "(none)"
-_COLUMNS = [("row", "Row", 60, "e"), ("status", "Status", 110, "w"),
-            ("mrn", "New MRN", 150, "w"), ("acc", "New accession", 150, "w"),
-            ("objects", "Objects", 70, "e"), ("note", "Note", 360, "w")]
+_COLUMNS = [("row", "Row", 60, "num", "e"),
+            ("status", "Status", 110, "str", "w"),
+            ("mrn", "New MRN", 150, "str", "w"),
+            ("acc", "New accession", 150, "str", "w"),
+            ("objects", "Objects", 70, "num", "e"),
+            ("note", "Note", 360, "str", "w")]
+# Row backgrounds (light, dark) by result status.
 _STATUS_COLORS = {
-    ml.DONE_REVIEW: ("#54471f", "#fbefc8"),
-    ml.FAILED: ("#5c2626", "#f8d0d0"),
-    ml.NOT_FOUND: ("#3d3d3d", "#e6e6e6"),
-    ml.AMBIGUOUS: ("#54471f", "#fbefc8"),
+    ml.DONE_REVIEW: ("#fbefc8", "#54471f"),
+    ml.FAILED: ("#f8d0d0", "#5c2626"),
+    ml.NOT_FOUND: ("#e6e6e6", "#3d3d3d"),
+    ml.AMBIGUOUS: ("#fbefc8", "#54471f"),
 }
 
 _NAME_MODES = {"Same as the new MRN": nm.NAME_SAME_AS_MRN,
@@ -362,25 +366,15 @@ class QrDeidView(View):
         self.active_lbl.grid(row=2, column=0, sticky="ew")
 
         # -- results table -----------------------------------------------------
-        holder = ctk.CTkFrame(b)
-        holder.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=(6, 0))
-        holder.grid_rowconfigure(0, weight=1)
-        holder.grid_columnconfigure(0, weight=1)
-        self._style()
-        self.tree = ttk.Treeview(holder, columns=[c[0] for c in _COLUMNS],
-                                 show="headings", style="QrDeid.Treeview",
-                                 height=6)
-        for cid, head, width, anchor in _COLUMNS:
-            self.tree.heading(cid, text=head)
-            self.tree.column(cid, width=width, anchor=anchor,
-                             stretch=cid == "note")
-        ys = ttk.Scrollbar(holder, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=ys.set)
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        ys.grid(row=0, column=1, sticky="ns")
-        dark = ctk.get_appearance_mode() == "Dark"
-        for status, (d, light) in _STATUS_COLORS.items():
-            self.tree.tag_configure(status, background=d if dark else light)
+        # The shared sortable table; new results stream in at the top.
+        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+                                   selection_bar=False, selectmode="extended",
+                                   height=6)
+        self.table.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=(6, 0))
+        self.table.stretch_column("note")
+        for status, bg in _STATUS_COLORS.items():
+            self.table.tag_style(status, background=bg)
+        self._row_seq = 0
 
         self.log = LogBox(b, logger_name="qrdeid", height=54)
         self.log.grid(row=4, column=0, sticky="ew", padx=PAD, pady=PAD)
@@ -391,27 +385,6 @@ class QrDeidView(View):
                                pady=0)
         self._toggle_send()
         self._refresh_project()
-
-    # -- styling -------------------------------------------------------------
-    def _style(self) -> None:
-        dark = ctk.get_appearance_mode() == "Dark"
-        bg, fg = ("#2b2b2b", "#e6e6e6") if dark else ("#ffffff", "#1a1a1a")
-        head = "#3a3a3a" if dark else "#e4e4e4"
-        scale = ctk.ScalingTracker.get_widget_scaling(self) \
-            if hasattr(ctk, "ScalingTracker") else 1.0
-        st = ttk.Style(self)
-        try:
-            st.theme_use("clam")
-        except tk.TclError:
-            pass
-        size = max(9, int(10 * scale))
-        st.configure("QrDeid.Treeview", background=bg, fieldbackground=bg,
-                     foreground=fg, rowheight=int(22 * scale),
-                     font=("Segoe UI", size), borderwidth=0)
-        st.configure("QrDeid.Treeview.Heading", background=head, foreground=fg,
-                     font=("Segoe UI", size, "bold"))
-        st.map("QrDeid.Treeview", background=[("selected", "#1f6aa5")],
-               foreground=[("selected", "#ffffff")])
 
     # -- state ---------------------------------------------------------------
     @property
@@ -642,8 +615,7 @@ class QrDeidView(View):
             "send": bool(dest), "workers": opts.workers,
             "retry": opts.retry_failed, "streak": opts.fail_streak_limit})
         self.control = RunControl()
-        for item in self.tree.get_children():
-            self.tree.delete(item)
+        self.table.clear()
         self._snap = {}
         self._t0 = time.monotonic()
         self.bar.set(0)
@@ -723,10 +695,12 @@ class QrDeidView(View):
             self.after(200, self._poll)
 
     def _add_row(self, e: qrdeid.RowEvent) -> None:
-        # Table only (set via insert, never mirrored to the log).
-        self.tree.insert("", 0, values=(e.number, e.status, e.new_mrn,
-                                        e.new_accession, e.objects, e.note),
-                         tags=(e.status,))
+        # Table only (never mirrored to the log).
+        self._row_seq += 1
+        self.table.add_row(self._row_seq, {
+            "row": e.number, "status": e.status, "mrn": e.new_mrn,
+            "acc": e.new_accession, "objects": e.objects, "note": e.note},
+            e.status, top=True)
 
     def _render(self) -> None:
         s = self._snap

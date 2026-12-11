@@ -35,6 +35,44 @@ def mono(size: int = 13) -> ctk.CTkFont:
     return ctk.CTkFont(family="Consolas", size=size)
 
 
+def style_treeview(widget=None, row_height: int = 24) -> None:
+    """Theme ttk.Treeview (every results table) to match the current
+    CustomTkinter appearance and text size.
+
+    ttk ignores background colours under the native Windows theme, so switch
+    to 'clam' first. Safe to call repeatedly; ttk styles are app-global.
+    """
+    from tkinter import ttk
+
+    scale = 1.0
+    if widget is not None:
+        try:
+            scale = ctk.ScalingTracker.get_widget_scaling(widget)
+        except Exception:  # noqa: BLE001
+            scale = 1.0
+    dark = ctk.get_appearance_mode() == "Dark"
+    bg = "#2b2b2b" if dark else "#fbfbfb"
+    fg = "#dce4ee" if dark else "#1a1a1a"
+    head_bg = "#3a3a3a" if dark else "#e8e8e8"
+    sel = "#1f6aa5"
+    size = max(9, int(10 * scale))
+    style = ttk.Style()
+    try:
+        style.theme_use("clam")
+    except Exception:  # noqa: BLE001
+        pass
+    style.configure("Treeview", background=bg, fieldbackground=bg,
+                    foreground=fg, rowheight=int(row_height * scale),
+                    font=("Segoe UI", size), borderwidth=0)
+    style.map("Treeview", background=[("selected", sel)],
+              foreground=[("selected", "#ffffff")])
+    style.configure("Treeview.Heading", background=head_bg, foreground=fg,
+                    relief="flat", font=("Segoe UI", size, "bold"))
+    style.map("Treeview.Heading",
+              background=[("active", sel), ("pressed", sel)],
+              foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
+
+
 # Per-view accent colors (nav-rail accent bar + view title). Keyed by view key.
 VIEW_COLORS: dict[str, str] = {
     "quick": "#4f9dde",         # blue (the guided front door)

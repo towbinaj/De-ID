@@ -8,7 +8,7 @@ their own sub-sections in later phases. Press Save to persist to the project.
 
 from __future__ import annotations
 
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 

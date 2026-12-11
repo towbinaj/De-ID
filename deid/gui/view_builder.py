@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -24,6 +24,7 @@ from ..engine import phitags
 from ..engine import profilebuilder as pb
 from ..logging_setup import get_logger
 from .base import View
+from .table import SortableTable
 from .theme import MUTED
 from .widgets import run_threaded, PAD
 
@@ -33,19 +34,21 @@ _FILTERS = ["All tags", "Residual PHI / review", "PHI-flagged tags",
             "Changed by me", "Explicit actions", "Private tags",
             "In sequences"]
 _RES_ICON = {pb.PHI: "⛔", pb.REVIEW: "⚠", "": ""}
-_COLUMNS = [  # id, heading, width, anchor
-    ("res", "!", 28, "center"),
-    ("phi", "PHI", 36, "center"),
-    ("tag", "Tag", 106, "w"),
-    ("keyword", "Keyword", 150, "w"),
-    ("before", "Before (this file)", 160, "w"),
-    ("after", "After (this file)", 160, "w"),
-    ("action", "Action", 120, "w"),
-    ("outcome", "Result", 150, "w"),
-    ("files", "Files", 56, "e"),
-    ("vr", "VR", 34, "center"),
-    ("note", "Residual", 230, "w"),
+_COLUMNS = [  # id, heading, width, sort kind, anchor
+    ("res", "!", 28, "str", "center"),
+    ("phi", "PHI", 40, "str", "center"),
+    ("tag", "Tag", 106, "str", "w"),
+    ("keyword", "Keyword", 150, "str", "w"),
+    ("before", "Before (this file)", 160, "str", "w"),
+    ("after", "After (this file)", 160, "str", "w"),
+    ("action", "Action", 120, "str", "w"),
+    ("outcome", "Result", 150, "str", "w"),
+    ("files", "Files", 56, "num", "e"),
+    ("vr", "VR", 34, "str", "center"),
+    ("note", "Residual", 230, "str", "w"),
 ]
+# Row backgrounds (light, dark): residual PHI red, to-review amber.
+_RES_BG = {pb.PHI: ("#f8d0d0", "#5c2626"), pb.REVIEW: ("#fbefc8", "#54471f")}
 
 
 class ProfileBuilderView(View):
@@ -154,26 +157,17 @@ class ProfileBuilderView(View):
                                       command=lambda: self._step(-1))
         self.prev_btn.pack(side="right")
 
-        # -- table -------------------------------------------------------
-        holder = ctk.CTkFrame(b)
-        holder.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=PAD)
-        holder.grid_rowconfigure(0, weight=1)
-        holder.grid_columnconfigure(0, weight=1)
-        self._style()
-        self.tree = ttk.Treeview(holder, columns=[c[0] for c in _COLUMNS],
-                                 show="headings", style="Builder.Treeview",
-                                 selectmode="extended")
-        for cid, head, width, anchor in _COLUMNS:
-            self.tree.heading(cid, text=head)
-            self.tree.column(cid, width=width, anchor=anchor,
-                             stretch=cid in ("before", "after"))
-        ys = ttk.Scrollbar(holder, orient="vertical", command=self.tree.yview)
-        xs = ttk.Scrollbar(holder, orient="horizontal",
-                           command=self.tree.xview)
-        self.tree.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        ys.grid(row=0, column=1, sticky="ns")
-        xs.grid(row=1, column=0, sticky="ew")
+        # -- table (the shared sortable table) ----------------------------
+        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+                                   selection_bar=False, selectmode="extended",
+                                   hscroll=True)
+        self.table.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        for col in ("before", "after"):
+            self.table.stretch_column(col)
+        for lvl, bg in _RES_BG.items():
+            self.table.tag_style(lvl, background=bg)
+        self.table.tag_style("edited", font=("Segoe UI", 10, "bold"))
+        self.tree = self.table.tree
         self.app.enable_drop(self.tree, self._on_drop,
                              on_enter=self._zone_enter,
                              on_leave=self._zone_leave)
@@ -196,32 +190,6 @@ class ProfileBuilderView(View):
                       command=self._revert).pack(side="right")
 
         self._refresh_projects(select=self.app.active_project.name)
-
-    # -- styling ---------------------------------------------------------
-    def _style(self) -> None:
-        dark = ctk.get_appearance_mode() == "Dark"
-        bg, fg = ("#2b2b2b", "#e6e6e6") if dark else ("#ffffff", "#1a1a1a")
-        head = "#3a3a3a" if dark else "#e4e4e4"
-        sel = "#1f6aa5"
-        scale = ctk.ScalingTracker.get_widget_scaling(self) \
-            if hasattr(ctk, "ScalingTracker") else 1.0
-        st = ttk.Style(self)
-        try:
-            st.theme_use("clam")
-        except tk.TclError:
-            pass
-        size = max(9, int(10 * scale))
-        st.configure("Builder.Treeview", background=bg, fieldbackground=bg,
-                     foreground=fg, rowheight=int(22 * scale),
-                     font=("Segoe UI", size), borderwidth=0)
-        st.configure("Builder.Treeview.Heading", background=head,
-                     foreground=fg, font=("Segoe UI", size, "bold"))
-        st.map("Builder.Treeview", background=[("selected", sel)],
-               foreground=[("selected", "#ffffff")])
-        self._tag_colors = {
-            pb.PHI: "#5c2626" if dark else "#f8d0d0",
-            pb.REVIEW: "#54471f" if dark else "#fbefc8",
-        }
 
     # -- projects --------------------------------------------------------
     def _refresh_projects(self, select: str | None = None) -> None:
@@ -398,16 +366,10 @@ class ProfileBuilderView(View):
         return True
 
     def _render(self) -> None:
-        tree = self.tree
-        sel = set(tree.selection())
-        top = tree.yview()[0] if tree.get_children() else 0
-        tree.delete(*tree.get_children())
-        for lvl, color in self._tag_colors.items():
-            tree.tag_configure(lvl, background=color)
-        tree.tag_configure("edited", font=("Segoe UI", 10, "bold"))
         ev = self._ev
         n = len(self._samples)
         if not ev or not self._samples:
+            self.table.clear()
             self.file_lbl.configure(text="")
             self.summary.configure(
                 text="Load a sample folder and pick a baseline profile."
@@ -420,7 +382,7 @@ class ProfileBuilderView(View):
         name = s.label if len(s.label) <= 16 else s.label[:15] + "…"
         self.file_lbl.configure(text=f"{name} ({i + 1:,}/{n:,})")
         terms = [t for t in self.search.get().lower().split() if t]
-        shown = 0
+        rows = []
         for r in ev.rows:
             if not self._visible(r):
                 continue
@@ -440,17 +402,17 @@ class ProfileBuilderView(View):
                 (" · mixed" if r.mixed else "")
             note = r.residual_reason + (
                 f" ({r.residual_files} file(s))" if r.residual else "")
-            tags = [t for t in (r.residual, "edited" if edited else "") if t]
-            tree.insert("", "end", iid=r.hex, tags=tags, values=(
-                _RES_ICON[r.residual], phitags.ICONS.get(r.phi, ""), r.tag,
-                r.keyword or ("(private)" if r.private else ""),
-                before_v[:120], after_v[:120], action, outcome,
-                f"{r.files_before}/{n}", r.vr, note))
-            shown += 1
-        keep = [x for x in sel if tree.exists(x)]
-        if keep:
-            tree.selection_set(keep)
-        tree.yview_moveto(top)
+            tags = (r.residual, "edited" if edited else "")
+            rows.append((r.hex, {
+                "res": _RES_ICON[r.residual],
+                "phi": phitags.ICONS.get(r.phi, ""), "tag": r.tag,
+                "keyword": r.keyword or ("(private)" if r.private else ""),
+                "before": before_v[:120], "after": after_v[:120],
+                "action": action, "outcome": outcome,
+                "files": f"{r.files_before}/{n}", "vr": r.vr, "note": note},
+                tags))
+        self.table.set_rows(rows)          # keeps selection + scroll position
+        shown = len(rows)
         parts = [f"{shown} of {len(ev.rows)} tags",
                  f"⛔ {ev.residual_phi} residual PHI",
                  f"⚠ {ev.residual_review} to review",
