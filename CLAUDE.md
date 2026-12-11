@@ -188,8 +188,12 @@ hooks or signing unless asked.
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
   Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
-  Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
+  Profile Builder | Config: Settings · Echo All); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
+- Settings (`view_settings.py`) mirrors the Toolkit's panel layout
+  (`_Form` label | control rows; destinations as in-place `_DestRow`s,
+  autosaved on focus-out, per-node TLS checks in `TlsDialog`). Echo All
+  (`view_echoall.py`, Config group) is the Toolkit's C-ECHO health table.
 - Every results list uses one shared widget, `gui/table.py` `SortableTable`
   (ported from the Toolkit: a themed `ttk.Treeview`, click-to-sort columns,
   optional filter box / external predicate, single/multi-select, per-row

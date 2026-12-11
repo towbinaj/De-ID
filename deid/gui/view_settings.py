@@ -1,4 +1,10 @@
-"""Settings view: appearance, the receiver AE/port, and export destinations.
+"""Settings view, laid out like the DICOM Toolkit's.
+
+Panels, top to bottom: identity & appearance (My AE Title, appearance, text
+size, bug-report email, version / updates), the C-STORE receiver, export
+destinations (edited in place, Toolkit-style rows), and De-ID on Disk local
+data. Everything saves automatically; the line at the bottom confirms it.
+Reachability of the destinations is tested in the Echo All tool.
 
 Destinations and receiver settings are local (git-ignored) - they hold real AE
 titles / hosts and never belong in the repository.
@@ -6,224 +12,350 @@ titles / hosts and never belong in the repository.
 
 from __future__ import annotations
 
-import threading
-import time
 from pathlib import Path
-from tkinter import messagebox, filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
 from .. import config, paths
-from ..model import Node
+from ..model import Node, validate_aetitle
 from .base import View
 from .theme import SCALE_OPTIONS, apply_scale, scale_name, MUTED
-from .widgets import PAD, run_threaded, section
+from .widgets import PAD
+
+_RED = "#d9695f"
+_HINT = dict(text_color=MUTED)
 
 
-class NodeDialog(ctk.CTkToplevel):
-    """Add / edit one export destination."""
+def _panel(parent) -> ctk.CTkFrame:
+    """A Toolkit-style panel: one shade off the view body, in either theme
+    (a frame inside a scrollable frame would otherwise blend into it)."""
+    return ctk.CTkFrame(
+        parent, fg_color=ctk.ThemeManager.theme["CTkFrame"]["top_fg_color"])
 
-    def __init__(self, app, node: Node | None = None, on_save=None):
-        super().__init__(app)
-        self.app = app
-        self.on_save = on_save
-        self.title("Destination")
-        self.geometry("460x560")
-        self.transient(app)
+
+class TlsDialog(ctk.CTkToplevel):
+    """Per-destination TLS peer checks (only used when TLS is ticked)."""
+
+    def __init__(self, master, row: "_DestRow"):
+        super().__init__(master)
+        self.row = row
+        self.title("TLS options")
+        self.geometry("440x260")
+        self.transient(master.winfo_toplevel())
         self.grab_set()
-        node = node or Node(name="", aetitle="", host="", port=104)
-
-        self._entries = {}
-        for label, key, val in (("Name", "name", node.name),
-                                ("AE Title", "aetitle", node.aetitle),
-                                ("Host", "host", node.host),
-                                ("Port", "port", str(node.port)),
-                                ("Calling AE (optional)", "calling_aetitle",
-                                 node.calling_aetitle)):
-            ctk.CTkLabel(self, text=label, anchor="w").pack(anchor="w",
-                                                            padx=PAD, pady=(8, 0))
-            e = ctk.CTkEntry(self)
-            e.insert(0, val)
-            e.pack(fill="x", padx=PAD)
-            self._entries[key] = e
-        self.tls = ctk.CTkCheckBox(self, text="Use TLS")
-        if node.tls:
-            self.tls.select()
-        self.tls.pack(anchor="w", padx=PAD, pady=(PAD, 2))
-        self.tls_verify = ctk.CTkCheckBox(
+        name = row.name.get().strip() or row.aet.get().strip() or "destination"
+        ctk.CTkLabel(self, text=f"TLS for {name}",
+                     font=ctk.CTkFont(weight="bold")).pack(
+            anchor="w", padx=PAD, pady=(PAD, 4))
+        self.verify = ctk.CTkCheckBox(
             self, text="Verify peer certificate (recommended)")
-        if node.tls_verify:
-            self.tls_verify.select()
-        self.tls_verify.pack(anchor="w", padx=PAD * 2, pady=2)
-        self.tls_hostname = ctk.CTkCheckBox(
+        if row.tls_verify:
+            self.verify.select()
+        self.verify.pack(anchor="w", padx=PAD, pady=2)
+        self.hostname = ctk.CTkCheckBox(
             self, text="Also verify hostname matches certificate")
-        if node.tls_verify_hostname:
-            self.tls_hostname.select()
-        self.tls_hostname.pack(anchor="w", padx=PAD * 2, pady=2)
+        if row.tls_verify_hostname:
+            self.hostname.select()
+        self.hostname.pack(anchor="w", padx=PAD, pady=2)
         ctk.CTkLabel(self, text="CA / pinned certificate file (optional)",
-                     anchor="w").pack(anchor="w", padx=PAD * 2, pady=(6, 0))
+                     anchor="w").pack(anchor="w", padx=PAD, pady=(8, 0))
         carow = ctk.CTkFrame(self, fg_color="transparent")
-        carow.pack(fill="x", padx=PAD * 2)
-        self.tls_ca = ctk.CTkEntry(carow)
-        self.tls_ca.insert(0, node.tls_ca_file)
-        self.tls_ca.pack(side="left", fill="x", expand=True)
+        carow.pack(fill="x", padx=PAD)
+        self.ca = ctk.CTkEntry(carow)
+        self.ca.insert(0, row.tls_ca_file)
+        self.ca.pack(side="left", fill="x", expand=True)
         ctk.CTkButton(carow, text="…", width=36, command=self._pick_ca).pack(
             side="left", padx=(6, 0))
-
         bar = ctk.CTkFrame(self, fg_color="transparent")
         bar.pack(fill="x", padx=PAD, pady=PAD)
-        ctk.CTkButton(bar, text="Save", command=self._save).pack(side="left")
-        ctk.CTkButton(bar, text="Cancel", fg_color="gray40",
+        ctk.CTkButton(bar, text="OK", width=90, command=self._ok).pack(
+            side="left")
+        ctk.CTkButton(bar, text="Cancel", width=90, fg_color="gray40",
                       command=self.destroy).pack(side="left", padx=PAD)
 
     def _pick_ca(self) -> None:
         path = filedialog.askopenfilename(
             parent=self, title="CA or pinned certificate (PEM)",
-            filetypes=[("Certificates", "*.pem *.crt *.cer"), ("All files", "*")])
+            filetypes=[("Certificates", "*.pem *.crt *.cer"),
+                       ("All files", "*")])
         if path:
-            self.tls_ca.delete(0, "end")
-            self.tls_ca.insert(0, path)
+            self.ca.delete(0, "end")
+            self.ca.insert(0, path)
 
-    def _save(self) -> None:
-        g = {k: e.get().strip() for k, e in self._entries.items()}
-        try:
-            port = int(g["port"] or "0")
-        except ValueError:
-            port = 0
-        node = Node(name=g["name"], aetitle=g["aetitle"], host=g["host"],
-                    port=port, calling_aetitle=g["calling_aetitle"],
-                    tls=bool(self.tls.get()),
-                    tls_verify=bool(self.tls_verify.get()),
-                    tls_verify_hostname=bool(self.tls_hostname.get()),
-                    tls_ca_file=self.tls_ca.get().strip())
-        problems = node.validate()
-        if problems:
-            messagebox.showerror("Destination", "\n".join(problems), parent=self)
-            return
-        if self.on_save:
-            self.on_save(node)
+    def _ok(self) -> None:
+        self.row.tls_verify = bool(self.verify.get())
+        self.row.tls_verify_hostname = bool(self.hostname.get())
+        self.row.tls_ca_file = self.ca.get().strip()
         self.destroy()
+        self.row.changed()
+
+
+class _DestRow(ctk.CTkFrame):
+    """One destination, edited in place (Toolkit-style)."""
+
+    def __init__(self, master, node: Node, on_delete, on_change):
+        super().__init__(master, fg_color="transparent")
+        self._on_change = on_change
+        self.tls_verify = node.tls_verify
+        self.tls_verify_hostname = node.tls_verify_hostname
+        self.tls_ca_file = node.tls_ca_file
+        self.note = node.note
+        self.grid_columnconfigure((0, 1, 2), weight=1)
+
+        def entry(col, value, placeholder, width=None, **grid):
+            e = ctk.CTkEntry(self, placeholder_text=placeholder,
+                             **({"width": width} if width else {}))
+            if value:
+                e.insert(0, value)
+            e.grid(row=0, column=col, padx=2, pady=2, **grid)
+            e.bind("<FocusOut>", lambda _e: self.changed())
+            return e
+
+        self.name = entry(0, node.name, "Name", sticky="ew")
+        self.aet = entry(1, node.aetitle, "AE Title", sticky="ew")
+        self.host = entry(2, node.host, "Host", sticky="ew")
+        self.port = entry(3, str(node.port or ""), "Port", 64)
+        self.timeout = entry(4, str(node.timeout or ""), "Tmo", 52)
+        self.calling = entry(5, node.calling_aetitle, "Calling AE (opt)", 120)
+        self.tls = ctk.CTkCheckBox(self, text="TLS", width=48,
+                                   command=self.changed)
+        if node.tls:
+            self.tls.select()
+        self.tls.grid(row=0, column=6, padx=2, pady=2)
+        self.tls_btn = ctk.CTkButton(self, text="⚙", width=28,
+                                     fg_color="gray40", hover_color="gray30",
+                                     command=lambda: TlsDialog(self, self))
+        self.tls_btn.grid(row=0, column=7, padx=2)
+        ctk.CTkButton(self, text="X", width=28, fg_color="#a33",
+                      hover_color="#c44",
+                      command=lambda: on_delete(self)).grid(row=0, column=8,
+                                                            padx=2)
+        self._border = self.aet.cget("border_color")
+        for e in (self.aet, self.calling, self.port):
+            e.bind("<KeyRelease>", lambda _e: self.validate())
+        self.validate()
+
+    def is_blank(self) -> bool:
+        return not self.aet.get().strip() and not self.host.get().strip()
+
+    def validate(self) -> None:
+        self.aet.configure(border_color=_RED if validate_aetitle(
+            self.aet.get().strip()) else self._border)
+        self.calling.configure(border_color=_RED if validate_aetitle(
+            self.calling.get().strip(), allow_empty=True) else self._border)
+        try:
+            ok = 1 <= int(self.port.get().strip()) <= 65535
+        except ValueError:
+            ok = False
+        self.port.configure(border_color=self._border if ok else _RED)
+        self.tls_btn.configure(state="normal" if self.tls.get()
+                               else "disabled")
+
+    def changed(self) -> None:
+        self.validate()
+        self._on_change()
+
+    def to_node(self) -> Node:
+        def num(entry, default):
+            try:
+                return int(entry.get().strip())
+            except ValueError:
+                return default
+        aet = self.aet.get().strip()
+        return Node(name=self.name.get().strip() or aet, aetitle=aet,
+                    host=self.host.get().strip(), port=num(self.port, 104),
+                    timeout=num(self.timeout, 30), note=self.note,
+                    tls=bool(self.tls.get()),
+                    calling_aetitle=self.calling.get().strip(),
+                    tls_verify=self.tls_verify,
+                    tls_verify_hostname=self.tls_verify_hostname,
+                    tls_ca_file=self.tls_ca_file)
+
+
+class _Form:
+    """A Toolkit-style panel: optional bold title, then label | control rows."""
+
+    def __init__(self, parent, row: int, title: str = "", label_w: int = 130):
+        self.frame = _panel(parent)
+        self.frame.grid(row=row, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        self.frame.grid_columnconfigure(1, weight=1)
+        self._r = 0
+        self._w = label_w
+        if title:
+            ctk.CTkLabel(self.frame, text=title, anchor="w",
+                         font=ctk.CTkFont(size=15, weight="bold")).grid(
+                row=0, column=0, columnspan=2, sticky="w", padx=PAD,
+                pady=(PAD, 2))
+            self._r = 1
+
+    def row(self, label: str) -> ctk.CTkFrame:
+        top = PAD if self._r == 0 else 4
+        ctk.CTkLabel(self.frame, text=label, anchor="w", width=self._w).grid(
+            row=self._r, column=0, padx=PAD, pady=(top, 4), sticky="w")
+        cell = ctk.CTkFrame(self.frame, fg_color="transparent")
+        cell.grid(row=self._r, column=1, padx=PAD, pady=(top, 4), sticky="w")
+        self._r += 1
+        return cell
+
+    def end(self) -> None:
+        ctk.CTkFrame(self.frame, width=1, height=PAD // 2,
+                     fg_color="transparent").grid(row=self._r, column=0)
 
 
 class SettingsView(View):
     key = "settings"
     title = "Settings"
-    description = "Appearance, the receiver, and export destinations (all local)."
+    description = ("Local AE identity, appearance, the receiver, and saved "
+                   "destinations (all kept on this computer).")
 
     def build(self) -> None:
+        self._loaded = False
         self.body.grid_rowconfigure(0, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
-        self.form = ctk.CTkScrollableFrame(self.body)
-        self.form.grid(row=0, column=0, sticky="nsew", padx=PAD, pady=PAD)
-        self.form.grid_columnconfigure(1, weight=1)
-        self._health: dict = {}          # key -> {"status","ms","ok"}
-        self._health_cells: dict = {}    # key -> (status_lbl, latency_lbl)
-        self._build_prefs()
+        self.form = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
+        self.form.grid(row=0, column=0, sticky="nsew", padx=0, pady=(PAD, 0))
+        self.form.grid_columnconfigure(0, weight=1)
+        self._build_identity()
         self._build_receiver()
         self._build_destinations()
         self._build_ondisk()
-        self._build_about()
+        # Everything autosaves; this line just confirms it.
+        self.saved_lbl = ctk.CTkLabel(self.body, text="Changes save "
+                                      "automatically", anchor="w", **_HINT)
+        self.saved_lbl.grid(row=1, column=0, sticky="w", padx=PAD * 2,
+                            pady=(4, PAD))
+        self._loaded = True
 
-    # -- preferences -----------------------------------------------------
-    def _build_prefs(self) -> None:
+    # -- panels ----------------------------------------------------------
+    def _build_identity(self) -> None:
+        from .. import __version__
         s = self.app.settings
-        f = self.form
-        section(f, "Appearance").grid(row=0, column=0, columnspan=2,
-                                      sticky="w", padx=PAD, pady=(2, 4))
+        f = _Form(self.form, 0)
+
+        c = f.row("My AE Title")
+        self.my_ae = ctk.CTkEntry(c, width=220)
+        self.my_ae.insert(0, s.my_aetitle)
+        self.my_ae.pack(side="left")
+        self._ae_border = self.my_ae.cget("border_color")
+        self.my_ae.bind("<FocusOut>", lambda _e: self._save_prefs())
+        self.my_ae.bind("<KeyRelease>", lambda _e: self._validate_my_ae())
+        self.ae_warn = ctk.CTkLabel(c, text="", text_color=_RED, anchor="w")
+        self.ae_warn.pack(side="left", padx=10)
+        ctk.CTkLabel(c, text="calling AE for queries, retrieves, sends and "
+                     "echoes", **_HINT).pack(side="left", padx=4)
+
+        c = f.row("Appearance")
         self.appearance = ctk.CTkOptionMenu(
-            f, values=["System", "Light", "Dark"], command=self._set_appearance)
+            c, values=["System", "Light", "Dark"], command=self._set_appearance)
         self.appearance.set(s.appearance)
-        self._row(1, "Appearance", self.appearance)
-        self.scale = ctk.CTkOptionMenu(f, values=list(SCALE_OPTIONS),
+        self.appearance.pack(side="left")
+
+        c = f.row("Text size")
+        self.scale = ctk.CTkOptionMenu(c, width=90, values=list(SCALE_OPTIONS),
                                        command=self._set_scale)
         self.scale.set(scale_name(s.ui_scale))
-        self._row(2, "Text size", self.scale)
-        self.bug_email = ctk.CTkEntry(f, width=300,
-                                      placeholder_text="you@example.org")
+        self.scale.pack(side="left")
+        ctk.CTkLabel(c, text="applies immediately", **_HINT).pack(
+            side="left", padx=10)
+
+        c = f.row("Bug report email")
+        self.bug_email = ctk.CTkEntry(
+            c, width=260, placeholder_text="where 'Report a Bug' sends")
         if s.bug_report_email:
             self.bug_email.insert(0, s.bug_report_email)
+        self.bug_email.pack(side="left")
         self.bug_email.bind("<FocusOut>", lambda _e: self._save_prefs())
-        self._row(3, "Bug-report email", self.bug_email)
+        ctk.CTkButton(c, text="Report a Bug", width=120, fg_color="#b5651d",
+                      hover_color="#c8761f",
+                      command=self.app._report_bug).pack(side="left", padx=10)
+
+        c = f.row(f"Version {__version__}")
+        ctk.CTkButton(
+            c, text="Check for updates", width=150,
+            command=lambda: self.app.check_for_updates(manual=True)).pack(
+            side="left")
+        ctk.CTkLabel(c, text=f"Data folder: {paths.data_dir()}",
+                     **_HINT).pack(side="left", padx=10)
+        f.end()
 
     def _build_receiver(self) -> None:
         s = self.app.settings
-        f = self.form
-        section(f, "Receiver (C-STORE inbox)").grid(
-            row=4, column=0, columnspan=2, sticky="w", padx=PAD, pady=(12, 4))
-        self.recv_ae = ctk.CTkEntry(f, width=200)
-        self.recv_ae.insert(0, s.receiver_aetitle)
-        self.recv_ae.bind("<FocusOut>", lambda _e: self._save_prefs())
-        self._row(5, "Receiver AE Title", self.recv_ae)
-        self.recv_port = ctk.CTkEntry(f, width=120)
-        self.recv_port.insert(0, str(s.receiver_port))
-        self.recv_port.bind("<FocusOut>", lambda _e: self._save_prefs())
-        self._row(6, "Receiver port", self.recv_port)
-        self.recv_bind = ctk.CTkEntry(f, width=200)
-        self.recv_bind.insert(0, s.receiver_bind_host or "127.0.0.1")
-        self.recv_bind.bind("<FocusOut>", lambda _e: self._save_prefs())
-        self._row(7, "Bind address (127.0.0.1 = this machine only)",
-                  self.recv_bind)
-        self.recv_aets = ctk.CTkEntry(f, width=300)
-        self.recv_aets.insert(0, ", ".join(s.receiver_allowed_aets))
-        self.recv_aets.bind("<FocusOut>", lambda _e: self._save_prefs())
-        self._row(8, "Allowed calling AE titles (comma-sep; blank = any)",
-                  self.recv_aets)
+        f = _Form(self.form, 1, "Receiver (C-STORE inbox)")
+
+        def field(label, value, width, hint=""):
+            c = f.row(label)
+            e = ctk.CTkEntry(c, width=width)
+            e.insert(0, value)
+            e.pack(side="left")
+            e.bind("<FocusOut>", lambda _e: self._save_prefs())
+            if hint:
+                ctk.CTkLabel(c, text=hint, **_HINT).pack(side="left", padx=10)
+            return e
+
+        self.recv_ae = field("AE Title", s.receiver_aetitle, 200)
+        self.recv_port = field("Port", str(s.receiver_port), 90)
+        self.recv_bind = field("Bind address", s.receiver_bind_host
+                               or "127.0.0.1", 200,
+                               "127.0.0.1 = this computer only; 0.0.0.0 = "
+                               "all networks")
+        self.recv_aets = field("Allowed callers",
+                               ", ".join(s.receiver_allowed_aets), 260,
+                               "calling AE titles, comma-separated; blank = "
+                               "any")
+        f.end()
 
     def _build_destinations(self) -> None:
-        f = self.form
-        hdr = ctk.CTkFrame(f, fg_color="transparent")
-        hdr.grid(row=9, column=0, columnspan=2, sticky="ew", padx=PAD,
-                 pady=(12, 2))
-        ctk.CTkLabel(hdr, text="Export destinations (PACS / VNA)",
-                     font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
-        self.check_btn = ctk.CTkButton(hdr, text="Check all", width=90,
-                                       command=self._check_all)
-        self.check_btn.pack(side="left", padx=PAD)
-        ctk.CTkButton(hdr, text="+ Add", width=70,
-                      command=self._add_dest).pack(side="right")
-        # Import / export toolbar (CSV or JSON, Toolkit-compatible).
-        bar = ctk.CTkFrame(f, fg_color="transparent")
-        bar.grid(row=10, column=0, columnspan=2, sticky="ew", padx=PAD,
-                 pady=(0, 2))
-        ctk.CTkButton(bar, text="Export…", width=90,
-                      command=self._export).pack(side="left")
-        ctk.CTkButton(bar, text="Import file…", width=110,
-                      command=self._import_file).pack(side="left", padx=PAD)
+        box = _panel(self.form)
+        box.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        box.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(box, text="Destinations  (Tmo = timeout secs)",
+                     font=ctk.CTkFont(size=15, weight="bold")).grid(
+            row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+        bar = ctk.CTkFrame(box, fg_color="transparent")
+        bar.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(0, 4))
+        ctk.CTkButton(bar, text="+ PACS / VNA", width=120,
+                      command=self._add_blank).pack(side="left")
+        ctk.CTkButton(bar, text="Test all in Echo All", width=150,
+                      command=self._echo_all).pack(side="left", padx=PAD)
+        ctk.CTkButton(bar, text="Export…", width=80,
+                      command=self._export).pack(side="right", padx=(4, 0))
         ctk.CTkButton(bar, text="Import from DICOM Toolkit…", width=200,
-                      fg_color="gray40",
-                      command=self._import_toolkit).pack(side="left")
-        self.dest_list = ctk.CTkFrame(f, fg_color="transparent")
-        self.dest_list.grid(row=11, column=0, columnspan=2, sticky="ew",
-                            padx=PAD)
-        self.dest_list.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(f, text=f"Stored locally in {paths.destinations_path()}",
-                     text_color=MUTED, font=ctk.CTkFont(size=11),
-                     anchor="w").grid(row=12, column=0, columnspan=2,
-                                      sticky="w", padx=PAD, pady=(4, 0))
-        self._render_dests()
+                      command=self._import_toolkit).pack(side="right", padx=4)
+        ctk.CTkButton(bar, text="Import file…", width=110,
+                      command=self._import_file).pack(side="right", padx=4)
+        self.rows_frame = ctk.CTkFrame(box, fg_color="transparent")
+        self.rows_frame.grid(row=2, column=0, sticky="ew", padx=PAD - 2)
+        self.rows_frame.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(box, text="Edit in place — ⚙ sets a TLS destination's "
+                     f"certificate checks. Stored locally in "
+                     f"{paths.destinations_path()}", anchor="w", justify="left",
+                     wraplength=900,
+                     **_HINT).grid(row=3, column=0, sticky="w", padx=PAD,
+                                   pady=(2, PAD))
+        self._rows: list[_DestRow] = []
+        self._empty = None
+        self._load_rows()
 
     def _build_ondisk(self) -> None:
         from ..engine import ondisk
-        f = self.form
-        section(f, "De-ID on Disk local data").grid(
-            row=15, column=0, columnspan=2, sticky="w", padx=PAD,
-            pady=(12, 4))
-        ctk.CTkLabel(
-            f, anchor="w", justify="left", wraplength=620,
-            text=(f"Resume indexes and held-study reports (PHI — kept on this "
-                  f"computer only). Removed automatically when a De-ID on Disk "
-                  f"completes, or after {ondisk.STALE_DAYS} days unused.")
-        ).grid(row=16, column=0, columnspan=2, sticky="w", padx=PAD)
-        row = ctk.CTkFrame(f, fg_color="transparent")
-        row.grid(row=17, column=0, columnspan=2, sticky="w", padx=PAD,
-                 pady=(4, 0))
-        self.ondisk_lbl = ctk.CTkLabel(row, text="")
+        f = _Form(self.form, 3, "De-ID on Disk local data")
+        c = f.row("Resume indexes")
+        self.ondisk_lbl = ctk.CTkLabel(c, text="")
         self.ondisk_lbl.pack(side="left")
-        ctk.CTkButton(row, text="Clear De-ID on Disk indexes…", width=180,
-                      fg_color="#a33", hover_color="#c44",
+        ctk.CTkButton(c, text="Clear…", width=80, fg_color="#a33",
+                      hover_color="#c44",
                       command=self._clear_ondisk).pack(side="left", padx=PAD)
+        ctk.CTkLabel(f.frame, anchor="w", justify="left", wraplength=760,
+                     text=(f"Held-study reports and resume indexes (PHI — kept "
+                           f"on this computer only). Removed automatically "
+                           f"when a De-ID on Disk completes, or after "
+                           f"{ondisk.STALE_DAYS} days unused."),
+                     **_HINT).grid(row=f._r, column=0, columnspan=2,
+                                   sticky="w", padx=PAD, pady=(0, PAD))
         self._refresh_ondisk_usage()
 
+    # -- De-ID on Disk data ----------------------------------------------
     def _refresh_ondisk_usage(self) -> None:
         from ..engine import ondisk
         n, size = ondisk.local_usage()
@@ -231,124 +363,124 @@ class SettingsView(View):
             text=f"{n} run folder(s), {size / 1e6:.1f} MB")
 
     def _clear_ondisk(self) -> None:
-        from tkinter import messagebox
         from ..engine import ondisk
         rv = self.app.views.get("ondisk")
         if rv is not None and getattr(rv, "running", False):
-            messagebox.showinfo("De-ID on Disk", "A De-ID on Disk is running — stop it "
-                                "first.", parent=self)
+            messagebox.showinfo("De-ID on Disk", "A De-ID on Disk is running "
+                                "— stop it first.", parent=self)
             return
         n, size = ondisk.local_usage()
         if not n:
-            messagebox.showinfo("De-ID on Disk", "There is no local De-ID on Disk data.",
-                                parent=self)
+            messagebox.showinfo("De-ID on Disk", "There is no local De-ID on "
+                                "Disk data.", parent=self)
             return
         if not messagebox.askyesno(
                 "Clear De-ID on Disk indexes",
                 f"Delete {n} local De-ID on Disk run folder(s) "
                 f"({size / 1e6:.1f} MB): resume indexes and held-study "
-                f"reports?\n\nUnfinished De-ID on Disk runs can still resume — they "
-                f"re-read file headers first. The logs in the data folders "
-                f"are not touched.", parent=self):
+                f"reports?\n\nUnfinished De-ID on Disk runs can still resume "
+                f"— they re-read file headers first. The logs in the data "
+                f"folders are not touched.", parent=self):
             return
         removed, freed = ondisk.clear_local()
         self._refresh_ondisk_usage()
-        messagebox.showinfo("De-ID on Disk", f"Removed {removed} run folder(s) "
-                            f"({freed / 1e6:.1f} MB).", parent=self)
+        messagebox.showinfo("De-ID on Disk", f"Removed {removed} run "
+                            f"folder(s) ({freed / 1e6:.1f} MB).", parent=self)
 
-    def _build_about(self) -> None:
-        from .. import __version__
-        f = self.form
-        section(f, "About").grid(row=18, column=0, columnspan=2, sticky="w",
-                                 padx=PAD, pady=(12, 4))
-        row = ctk.CTkFrame(f, fg_color="transparent")
-        row.grid(row=19, column=0, columnspan=2, sticky="w", padx=PAD)
-        ctk.CTkLabel(row, text=f"Version {__version__}").pack(side="left")
-        ctk.CTkButton(
-            row, text="Check for updates", width=150,
-            command=lambda: self.app.check_for_updates(manual=True)).pack(
-            side="left", padx=PAD)
+    # -- destinations (edited in place, autosaved) ------------------------
+    def _new_row(self, node: Node) -> _DestRow:
+        row = _DestRow(self.rows_frame, node, on_delete=self._delete_row,
+                       on_change=self._save_dests)
+        self._rows.append(row)
+        row.grid(row=len(self._rows) - 1, column=0, sticky="ew", pady=1)
+        return row
 
-    def _row(self, r, label, widget):
-        ctk.CTkLabel(self.form, text=label, anchor="w", width=160).grid(
-            row=r, column=0, sticky="w", padx=PAD, pady=6)
-        widget.grid(row=r, column=1, sticky="w", padx=PAD, pady=6)
+    def _load_rows(self) -> None:
+        for r in self._rows:
+            r.destroy()
+        self._rows = []
+        for node in sorted(self.app.destinations,
+                           key=lambda n: n.name.lower()):
+            self._new_row(node)
+        self._empty_hint()
 
-    # -- destinations CRUD ----------------------------------------------
-    @staticmethod
-    def _health_key(node) -> str:
-        return f"{node.aetitle}@{node.host}:{node.port}"
+    def _empty_hint(self) -> None:
+        if getattr(self, "_empty", None) is not None:
+            self._empty.destroy()
+            self._empty = None
+        if not self._rows:
+            self._empty = ctk.CTkLabel(
+                self.rows_frame, anchor="w", text="No destinations yet — "
+                "click + PACS / VNA, or import them.", **_HINT)
+            self._empty.grid(row=0, column=0, sticky="w", padx=2, pady=4)
 
-    @staticmethod
-    def _health_color(h):
-        if h and h.get("ok") is True:
-            return "#2a2"
-        if h and h.get("ok") is False:
-            return "#d33"
-        return MUTED
+    def _regrid(self) -> None:
+        for i, r in enumerate(self._rows):
+            r.grid(row=i, column=0, sticky="ew", pady=1)
+        self._empty_hint()
 
-    def _render_dests(self) -> None:
-        for w in self.dest_list.winfo_children():
-            w.destroy()
-        self._health_cells = {}
-        if not self.app.destinations:
-            ctk.CTkLabel(self.dest_list, text="No destinations yet.",
-                         text_color=MUTED, anchor="w").grid(sticky="w", pady=2)
+    def _add_blank(self) -> None:
+        if self._empty is not None:
+            self._empty.destroy()
+            self._empty = None
+        row = self._new_row(Node(name="", aetitle="", host="", port=104))
+        row.name.focus_set()
+        self._flash("Added a blank row — fill it in (it saves once it has "
+                    "an AE title or host)")
+
+    def _delete_row(self, row: _DestRow) -> None:
+        label = row.name.get().strip() or row.aet.get().strip()
+        if label and not messagebox.askyesno(
+                "Delete", f"Delete destination '{label}'?", parent=self):
             return
-        for i, node in enumerate(self.app.destinations):
-            row = ctk.CTkFrame(self.dest_list, fg_color="transparent")
-            row.grid(row=i, column=0, sticky="ew", pady=1)
-            row.grid_columnconfigure(0, weight=1)
-            ctk.CTkLabel(row, text=node.label, anchor="w").grid(
-                row=0, column=0, sticky="ew")
-            key = self._health_key(node)
-            h = self._health.get(key)
-            status = ctk.CTkLabel(row, width=80, anchor="w",
-                                  text=(h.get("status") if h else "—"),
-                                  text_color=self._health_color(h))
-            status.grid(row=0, column=1, padx=4)
-            lat = ctk.CTkLabel(
-                row, width=64, anchor="e", text_color=MUTED,
-                text=(f"{h['ms']} ms" if h and h.get("ms") is not None else ""))
-            lat.grid(row=0, column=2, padx=4)
-            self._health_cells[key] = (status, lat)
-            ctk.CTkButton(row, text="Edit", width=56,
-                          command=lambda n=node: self._edit_dest(n)).grid(
-                row=0, column=3, padx=2)
-            ctk.CTkButton(row, text="Delete", width=66, fg_color="#a33",
-                          hover_color="#c44",
-                          command=lambda n=node: self._delete_dest(n)).grid(
-                row=0, column=4, padx=2)
+        row.destroy()
+        self._rows.remove(row)
+        self._regrid()
+        self._save_dests()
 
-    def _persist_dests(self) -> None:
-        config.save_destinations(self.app.destinations)
+    def _save_dests(self) -> None:
+        if not self._loaded:
+            return
+        nodes = [r.to_node() for r in self._rows if not r.is_blank()]
+        problems = []
+        seen = set()
+        for n in nodes:
+            problems += [f"{n.name or n.aetitle}: {p}" for p in n.validate()]
+            if n.name in seen:
+                problems.append(f"Two destinations are named '{n.name}'.")
+            seen.add(n.name)
+        try:
+            config.save_destinations(nodes)
+        except OSError as exc:
+            self._flash(f"Save failed: {exc}", ok=False)
+            return
+        self.app.destinations = nodes
         self.app.broadcast_destinations_changed()
-        self._render_dests()
+        if problems:
+            self._flash(f"Saved — check: {problems[0]}"
+                        + (f" (+{len(problems) - 1} more)"
+                           if len(problems) > 1 else ""), ok=False)
+        else:
+            self._flash(f"Saved ({len(nodes)} destination(s))")
 
-    def _add_dest(self) -> None:
-        def save(node):
-            if any(n.name == node.name for n in self.app.destinations):
-                messagebox.showerror("Destination",
-                                     "A destination with that name exists.",
-                                     parent=self)
-                return
-            self.app.destinations.append(node)
-            self._persist_dests()
-        NodeDialog(self.app, on_save=save)
+    def _echo_all(self) -> None:
+        self.app.select("echoall")
+        view = self.app.views.get("echoall")
+        if view is not None:
+            view.test_all()
 
-    def _edit_dest(self, node: Node) -> None:
-        def save(new):
-            self.app.destinations = [new if n is node else n
-                                     for n in self.app.destinations]
-            self._persist_dests()
-        NodeDialog(self.app, node=node, on_save=save)
+    def _flash(self, text: str, ok: bool = True) -> None:
+        if hasattr(self, "saved_lbl"):
+            self.saved_lbl.configure(
+                text=f"✓ {text}" if ok else f"⚠ {text}",
+                text_color=MUTED if ok else _RED)
 
-    def _delete_dest(self, node: Node) -> None:
-        if not messagebox.askyesno("Delete", f"Delete '{node.name}'?",
-                                   parent=self):
-            return
-        self.app.destinations = [n for n in self.app.destinations if n is not node]
-        self._persist_dests()
+    def on_destinations_changed(self) -> None:
+        # Imports elsewhere (or our own save) - rebuild only if they differ.
+        mine = [r.to_node().to_dict() for r in self._rows if not r.is_blank()]
+        theirs = [n.to_dict() for n in self.app.destinations]
+        if sorted(map(str, mine)) != sorted(map(str, theirs)):
+            self._load_rows()
 
     def _export(self) -> None:
         from tkinter import filedialog
@@ -394,7 +526,7 @@ class SettingsView(View):
         added, skipped = destio.merge_into_saved(result)
         self.app.destinations = config.load_destinations()
         self.app.broadcast_destinations_changed()
-        self._render_dests()
+        self._load_rows()
         msg = [f"Imported {added} new destination(s)."]
         if skipped:
             msg.append(f"Skipped {skipped} already present.")
@@ -434,7 +566,7 @@ class SettingsView(View):
         self.app.settings = config.Settings.load()
         self.app.broadcast_destinations_changed()
         self.app.refresh_project_menu()
-        self._render_dests()
+        self._load_rows()
         self._reload_prefs_widgets()
         ctk.set_appearance_mode(self.app.settings.appearance)
         apply_scale(self.app.settings.ui_scale)
@@ -447,71 +579,30 @@ class SettingsView(View):
 
     def _reload_prefs_widgets(self) -> None:
         s = self.app.settings
+        self._loaded = False
         self.appearance.set(s.appearance)
         self.scale.set(scale_name(s.ui_scale))
-        self.bug_email.delete(0, "end")
-        if s.bug_report_email:
-            self.bug_email.insert(0, s.bug_report_email)
+        for entry, value in ((self.my_ae, s.my_aetitle),
+                             (self.bug_email, s.bug_report_email),
+                             (self.recv_ae, s.receiver_aetitle),
+                             (self.recv_port, str(s.receiver_port)),
+                             (self.recv_bind, s.receiver_bind_host),
+                             (self.recv_aets,
+                              ", ".join(s.receiver_allowed_aets))):
+            entry.delete(0, "end")
+            if value:
+                entry.insert(0, value)
+        self._loaded = True
+        self._validate_my_ae()
 
-    def _set_health(self, key: str, status: str, ms, ok) -> None:
-        h = self._health.setdefault(key, {})
-        h.update(status=status, ms=ms, ok=ok)
-        cell = self._health_cells.get(key)
-        if cell:
-            st, lat = cell
-            st.configure(text=status, text_color=self._health_color(h))
-            lat.configure(text=f"{ms} ms" if ms is not None else "")
-
-    def _check_all(self) -> None:
-        """Ping every destination with C-ECHO; show status inline (no popups)."""
-        from ..net import scu
-        from ..net.tls import client_tls_args
-        nodes = list(self.app.destinations)
-        if not nodes:
-            return
-        self.check_btn.configure(state="disabled")
-        my_ae = self.app.settings.my_aetitle
-        done = {"n": 0}
-        lock = threading.Lock()
-
-        def finish():
-            with lock:
-                done["n"] += 1
-                complete = done["n"] >= len(nodes)
-            if complete:
-                self.check_btn.configure(state="normal")
-
-        for node in nodes:
-            key = self._health_key(node)
-            self._set_health(key, "testing…", None, None)
-
-            def work(n=node):
-                t0 = time.time()
-                res = scu.c_echo(my_ae, n, timeout=min(n.timeout, 15),
-                                 tls_args=client_tls_args(n))
-                return res, int((time.time() - t0) * 1000)
-
-            def ok_cb(result, key=key):
-                res, ms = result
-                if res.success:
-                    self._set_health(key, "OK", ms, True)
-                else:
-                    self._set_health(key, "FAIL", None, False)
-                finish()
-
-            def err_cb(_exc, _tb, key=key):
-                self._set_health(key, "ERROR", None, False)
-                finish()
-
-            run_threaded(self, work, ok_cb, err_cb)
-
-    # -- preference setters ---------------------------------------------
+    # -- preferences (autosaved) -----------------------------------------
     def _set_appearance(self, mode: str) -> None:
         ctk.set_appearance_mode(mode)
         from .table import restyle_all
         self.after(50, restyle_all)            # results tables follow the theme
         self.app.settings.appearance = mode
         self.app.settings.save()
+        self._flash("Saved")
 
     def _set_scale(self, name: str) -> None:
         value = SCALE_OPTIONS.get(name, 1.15)
@@ -520,9 +611,22 @@ class SettingsView(View):
         self.after(50, restyle_all)            # table rows / fonts rescale too
         self.app.settings.ui_scale = value
         self.app.settings.save()
+        self._flash("Saved")
+
+    def _validate_my_ae(self) -> str:
+        problem = validate_aetitle(self.my_ae.get().strip())
+        self.my_ae.configure(border_color=_RED if problem
+                             else self._ae_border)
+        self.ae_warn.configure(text=f"Invalid AE Title: {problem}"
+                               if problem else "")
+        return problem
 
     def _save_prefs(self) -> None:
+        if not self._loaded:
+            return
         s = self.app.settings
+        if not self._validate_my_ae():
+            s.my_aetitle = self.my_ae.get().strip()
         s.bug_report_email = self.bug_email.get().strip()
         s.receiver_aetitle = self.recv_ae.get().strip() or "DEID_SCP"
         try:
@@ -531,5 +635,12 @@ class SettingsView(View):
             pass
         s.receiver_bind_host = self.recv_bind.get().strip() or "127.0.0.1"
         s.receiver_allowed_aets = [a.strip() for a in
-                                   self.recv_aets.get().split(",") if a.strip()]
-        s.save()
+                                   self.recv_aets.get().split(",")
+                                   if a.strip()]
+        try:
+            s.save()
+        except OSError as exc:
+            self._flash(f"Save failed: {exc}", ok=False)
+            return
+        self._flash("Saved")
+

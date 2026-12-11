@@ -145,7 +145,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   folder, De-ID on Disk re-reads the headers instead — slower, never wrong. The
   index is **deleted automatically** when every study is complete; anything
   left (unfinished runs, held-study reports) is removed after **30 days**
-  unused, or now via **Settings → Clear De-ID on Disk indexes**. A folder is
+  unused, or now via **Settings → De-ID on Disk local data → Clear…**. A folder is
   **locked to its profile**: continuing with another profile is refused
   (use *Start fresh* to re-apply a different one). Options:
   **keep a copy of the originals** in another folder, **pause** (immediate and
@@ -268,6 +268,16 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   another host. Outgoing TLS **verifies the peer certificate** by default, with
   optional hostname checking and certificate **pinning** (point a destination at
   the peer's own certificate) per destination.
+- **Settings** (Config) — laid out like the DICOM Toolkit's: **My AE Title**
+  (the calling AE for queries, retrieves, sends and echoes, checked as you
+  type), appearance, text size, bug-report email, version / updates; the
+  C-STORE receiver; and the **destinations**, edited in place (name, AE title,
+  host, port, timeout, optional calling AE, TLS; ⚙ sets a TLS destination's
+  certificate checks). Everything saves automatically.
+- **Echo All** (Config, from the DICOM Toolkit) — one click C-ECHOes every
+  saved destination in parallel and lists each as OK / FAIL with its
+  latency; filter to All / OK / Fail. Settings' *Test all in Echo All* jumps
+  straight there.
 - **Portable destinations** — export your export destinations to a CSV or JSON
   file and import them back (Settings → Export… / Import file…). The CSV matches
   the DICOM Toolkit's, so the two apps can share a destination list; handy for

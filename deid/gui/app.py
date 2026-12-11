@@ -35,6 +35,7 @@ from .view_pixelscan import PixelScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
 from .view_settings import SettingsView
+from .view_echoall import EchoAllView
 from .view_viewer import ViewerView
 from .view_taglist import TagListView
 from .view_compare import CompareView
@@ -47,7 +48,7 @@ NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
 # Tools: the OHIF viewer, header inspection (ported from the DICOM Toolkit)
 # and Profile Builder.
 TOOL_VIEWS = [ViewerView, TagListView, CompareView, ProfileBuilderView]
-CONFIG_VIEWS = [SettingsView]
+CONFIG_VIEWS = [SettingsView, EchoAllView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
 
