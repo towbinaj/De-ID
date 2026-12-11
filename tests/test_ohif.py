@@ -90,3 +90,9 @@ def test_study_url_narrows_to_one_study():
     url = "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.2%2C1.3"
     assert ohif.study_url(url, "1.3") == \
         "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.3"
+
+
+def test_study_url_narrows_to_several_studies():
+    url = "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.2%2C1.3%2C1.4"
+    assert ohif.study_url(url, ["1.2", "1.4"]) == \
+        "http://h/viewer/dicomjson?url=M&StudyInstanceUIDs=1.2%2C1.4"
