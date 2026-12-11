@@ -210,10 +210,14 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   common rules ready to add (localizer / scout series, Modality OT, series
   description contains…). Custom rules are checked before the types.
 - **Viewer** (Tools) — drop an image, a series, a study or any folder (or use
-  Open folder… / Open files…) and it opens straight away in the bundled
+  Open folder… / Open files…) to view it in the bundled
   [OHIF](https://ohif.org/) viewer: window/level, measurements, MPR,
-  multi-series layouts. The studies found are listed, so you can re-open all
-  of them or just one. OHIF runs in your browser but is served by the app from
+  multi-series layouts. A single study opens straight away. When a drop holds
+  several, **When several studies are dropped** chooses: *Pick from list*
+  (the default) lists them so you can select one or more (Ctrl/Shift-click)
+  and click **Open selected**, or double-click one; *Open all studies* opens
+  them together. The choice is remembered, and the list stays for re-opening
+  all of them or a selection. OHIF runs in your browser but is served by the app from
   `127.0.0.1` only, with each file behind a random token. Nothing leaves the
   computer and no PACS is needed.
 - **Tag Lister & Tag Compare** (Tools, ported from the DICOM Toolkit) — inspect

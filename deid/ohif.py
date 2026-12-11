@@ -557,10 +557,17 @@ def collect(paths: Iterable) -> list[Path]:
     return out
 
 
-def study_url(url: str, study_uid: str) -> str:
-    """A viewer URL from :func:`prepare` narrowed to one of its studies."""
+def study_url(url: str, study_uids) -> str:
+    """A viewer URL from :func:`prepare` narrowed to some of its studies.
+
+    ``study_uids`` is one Study Instance UID or a list of them (OHIF takes a
+    comma-separated list and shows them together).
+    """
+    if isinstance(study_uids, str):
+        study_uids = [study_uids]
     head, sep, _old = url.partition("&StudyInstanceUIDs=")
-    return f"{head}{sep or '&StudyInstanceUIDs='}{quote(study_uid, safe='')}"
+    joined = quote(",".join(study_uids), safe="")
+    return f"{head}{sep or '&StudyInstanceUIDs='}{joined}"
 
 
 def prepare_unified(files: Iterable[Path]) -> tuple[str, Manifest]:

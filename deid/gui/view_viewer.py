@@ -1,8 +1,11 @@
 """Viewer: drop an image, series, study or folder and open it in OHIF.
 
 Unlike the DICOM Toolkit's Preview tab there is no thumbnail step: a drop (or
-Folder… / Files…) reads the headers and opens the bundled OHIF viewer straight
-away. The studies found are listed so one can be re-opened on its own.
+Folder… / Files…) reads the headers and lists the studies found. One study
+opens in the bundled OHIF viewer straight away; with several, the "When
+several studies are dropped" choice either opens them all or waits for the
+user to pick one or more from the list (remembered in Settings as
+``viewer_on_drop``).
 
 The list shows patient/study details (possible PHI) on screen only; the log
 gets counts.
@@ -33,6 +36,7 @@ _COLUMNS = [  # id, heading, width, sort kind, anchor
     ("images", "Images", 70, "num", "e"),
 ]
 _DROP_TEXT = "↓   Drop an image, series, study or folder to view it"
+_ON_DROP = {"Open all studies": "open", "Pick from list": "pick"}
 
 
 def _date(v) -> str:
@@ -45,7 +49,7 @@ class ViewerView(View):
     title = "Viewer"
     description = ("Open DICOM in the built-in OHIF viewer (runs locally, "
                    "offline). Drop anything from one image to a folder of "
-                   "studies; it opens straight away.")
+                   "studies; open them all or pick which to view.")
 
     def build(self) -> None:
         self._url = ""                # viewer URL of the last open
@@ -63,11 +67,21 @@ class ViewerView(View):
                                      font=ctk.CTkFont(size=16, weight="bold"))
         self.drop_lbl.grid(row=0, column=0, pady=(16, 6))
         btns = ctk.CTkFrame(zone, fg_color="transparent")
-        btns.grid(row=1, column=0, pady=(0, 16))
+        btns.grid(row=1, column=0, pady=(0, 8))
         ctk.CTkButton(btns, text="Open folder…", width=120,
                       command=self._pick_folder).pack(side="left", padx=6)
         ctk.CTkButton(btns, text="Open files…", width=110,
                       command=self._pick_files).pack(side="left", padx=6)
+        mode = ctk.CTkFrame(zone, fg_color="transparent")
+        mode.grid(row=2, column=0, pady=(0, 12))
+        ctk.CTkLabel(mode, text="When several studies are dropped:",
+                     text_color=MUTED).pack(side="left", padx=(0, 8))
+        cur = self.app.settings.viewer_on_drop
+        self.mode_btn = ctk.CTkSegmentedButton(
+            mode, values=list(_ON_DROP), command=self._set_mode)
+        self.mode_btn.set(next((k for k, v in _ON_DROP.items() if v == cur),
+                               "Pick from list"))
+        self.mode_btn.pack(side="left")
         self._zone = zone
         ok = False
         for w in (zone, self.drop_lbl, btns):
@@ -79,34 +93,55 @@ class ViewerView(View):
         # -- status + actions --------------------------------------------
         bar = ctk.CTkFrame(b, fg_color="transparent")
         bar.grid(row=1, column=0, sticky="ew", padx=PAD)
-        self.status = ctk.CTkLabel(bar, text="Nothing open.",
-                                   text_color=MUTED, anchor="w")
-        self.status.pack(side="left")
         self.clear_btn = ctk.CTkButton(bar, text="Clear", width=70,
                                        fg_color="gray40", hover_color="gray30",
                                        command=self._clear, state="disabled")
         self.clear_btn.pack(side="right")
-        self.study_btn = ctk.CTkButton(bar, text="Open selected study",
-                                       width=160, command=self._open_selected,
+        self.study_btn = ctk.CTkButton(bar, text="Open selected",
+                                       width=130, command=self._open_selected,
                                        state="disabled")
         self.study_btn.pack(side="right", padx=6)
-        self.again_btn = ctk.CTkButton(bar, text="Open all again", width=130,
+        self.again_btn = ctk.CTkButton(bar, text="Open all", width=100,
                                        command=self._open_again,
                                        state="disabled")
         self.again_btn.pack(side="right")
+        # Packed after the buttons so a long message never pushes them off.
+        self.status = ctk.CTkLabel(bar, text="Nothing open.",
+                                   text_color=MUTED, anchor="w",
+                                   justify="left")
+        self.status.pack(side="left", fill="x", expand=True)
+        # Wrap the message to the room the buttons leave rather than clip it.
+        self._bar = bar
+        bar.bind("<Configure>", lambda _e: self._wrap_status())
 
         # -- studies -----------------------------------------------------
         # The shared sortable table (patient details stay on screen only).
+        # Ctrl/Shift-click picks several studies to open together.
         self.table = SortableTable(b, _COLUMNS, filter_box=False,
-                                   selection_bar=False, selectmode="browse",
+                                   selection_bar=False, selectmode="extended",
                                    on_select=lambda _ids: self._sync_buttons())
         self.table.grid(row=2, column=0, sticky="nsew", padx=PAD, pady=PAD)
         for col in ("patient", "desc"):
             self.table.stretch_column(col)
         self.tree = self.table.tree
-        self.tree.bind("<Double-1>", lambda _e: self._open_selected())
+        self.tree.bind("<Double-1>", self._open_clicked)
+        self.tree.bind("<Return>", lambda _e: self._open_selected())
         self.app.enable_drop(self.tree, self._open_paths, self._enter,
                              self._leave)
+
+    def _wrap_status(self) -> None:
+        btns = sum(w.winfo_width() for w in
+                   (self.clear_btn, self.study_btn, self.again_btn)) + 24
+        room = self._bar.winfo_width() - btns
+        scale = ctk.ScalingTracker.get_widget_scaling(self.status)
+        self.status.configure(wraplength=max(150, int(room / scale)))
+
+    def _set_mode(self, label: str) -> None:
+        self.app.settings.viewer_on_drop = _ON_DROP.get(label, "pick")
+        self.app.settings.save()
+
+    def _pick_mode(self) -> bool:
+        return self.app.settings.viewer_on_drop != "open"
 
     # -- input -----------------------------------------------------------
     def _enter(self) -> None:
@@ -150,9 +185,12 @@ class ViewerView(View):
         def done(result):
             self._busy = False
             self._url, m = result
-            self._show(m)
-            ohif.open_window(self._url)
-            log.info("Viewer: opened %d object(s) in %d study(ies)%s",
+            opened = len(m.studies) == 1 or not self._pick_mode()
+            self._show(m, opened)
+            if opened:
+                ohif.open_window(self._url)
+            log.info("Viewer: %s %d object(s) in %d study(ies)%s",
+                     "opened" if opened else "listed",
                      m.instance_count, len(m.studies),
                      f", {m.skipped} skipped" if m.skipped else "")
 
@@ -163,7 +201,7 @@ class ViewerView(View):
 
         run_threaded(self, work, done, err)
 
-    def _show(self, m) -> None:
+    def _show(self, m, opened: bool = True) -> None:
         n_series = 0
         rows = []
         for st in m.studies:
@@ -177,8 +215,11 @@ class ViewerView(View):
                 "series": len(st["series"]),
                 "images": st.get("NumInstances", 0)}, None))
         self.table.set_rows(rows)
-        text = (f"Opened {len(m.studies)} study(ies), {n_series} series, "
-                f"{m.instance_count:,} image object(s) in the viewer.")
+        found = (f"{len(m.studies)} study(ies), {n_series} series, "
+                 f"{m.instance_count:,} image object(s)")
+        text = (f"Opened {found} in the viewer." if opened else
+                f"Found {found}. Pick studies (Ctrl/Shift-click) → "
+                "Open selected, or double-click one.")
         if m.skipped:
             text += f"  {m.skipped:,} file(s) skipped (no displayable image)."
         self.status.configure(text=text, text_color=("gray10", "gray90"))
@@ -190,18 +231,27 @@ class ViewerView(View):
         have = "normal" if self._url else "disabled"
         self.again_btn.configure(state=have)
         self.clear_btn.configure(state=have)
+        n = len(self.tree.selection())
         self.study_btn.configure(
-            state="normal" if self._url and self.tree.selection()
-            else "disabled")
+            text=f"Open selected ({n})" if n > 1 else "Open selected",
+            state="normal" if self._url and n else "disabled")
 
     def _open_again(self) -> None:
         if self._url:
             ohif.open_window(self._url)
 
     def _open_selected(self) -> None:
-        sel = self.tree.selection()
+        sel = list(self.tree.selection())
         if self._url and sel:
-            ohif.open_window(ohif.study_url(self._url, sel[0]))
+            ohif.open_window(ohif.study_url(self._url, sel))
+
+    def _open_clicked(self, event) -> str | None:
+        # Double-click opens the study under the pointer on its own.
+        row = self.tree.identify_row(event.y)
+        if self._url and row:
+            ohif.open_window(ohif.study_url(self._url, row))
+            return "break"
+        return None
 
     def _clear(self) -> None:
         self._url = ""

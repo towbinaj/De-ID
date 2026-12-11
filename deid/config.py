@@ -31,6 +31,10 @@ class Settings:
     ui_scale: float = 1.15
     window_geometry: str = ""
     last_view: str = "projects"
+    # Viewer: what a drop does when it holds several studies - "pick" lists
+    # them to choose from, "open" opens them all at once. One study always
+    # opens straight away.
+    viewer_on_drop: str = "pick"
     # Remembered picker selections, keyed by picker name (filled in later).
     last_destinations: dict = field(default_factory=dict)
 

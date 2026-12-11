@@ -57,9 +57,10 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   30-day stale cleanup at launch. A folder is locked to its project.
 - **Viewer** (Tools group; `view_viewer.py`, server in `deid/ohif.py`): drop
   or pick files / folders → `ohif.collect` → `ohif.prepare` (dicomjson
-  manifest, per-file random tokens, 127.0.0.1-only server) → opens OHIF in the
-  default browser; studies listed for re-open (all / one via
-  `ohif.study_url`). Patient details show in the list only; the log gets
+  manifest, per-file random tokens, 127.0.0.1-only server) → one study opens
+  in the default browser; several are listed to pick from, or all opened, per
+  `Settings.viewer_on_drop` ("pick" default / "open"); re-open all or a
+  multi-selection via `ohif.study_url` (one UID or a list). Patient details show in the list only; the log gets
   counts. Same bundled build as the Pixel PHI Scan review window
   (`scripts/fetch_ohif.py`, `assets/ohif-viewer/`, git-ignored).
 - **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
