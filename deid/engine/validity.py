@@ -23,6 +23,9 @@ from pydicom.valuerep import validate_value
 CATEGORIES = ["valid", "error", "na"]
 LABELS = {"valid": "Valid", "error": "Error", "warn": "Not in IOD", "na": "N/A"}
 ICONS = {"valid": "✓", "error": "✗", "warn": "⚠", "na": "·"}
+# Row colours for the Tag Lister / Tag Compare tables (valid rows keep the
+# default foreground, so "" = no override).
+COLORS = {"valid": "", "error": "#d9695f", "warn": "#d9a441", "na": "#8a8a8a"}
 
 _ERROR_CODES = {"TagEmpty", "TagNotAllowed", "EnumValueNotAllowed"}
 

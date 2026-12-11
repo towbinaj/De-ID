@@ -65,8 +65,8 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
 - **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
   `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
   PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
-  series or studies (a snapshot CSV can be one side). Values render via
-  `set_text` only; only counts are logged.
+  series or studies (a snapshot CSV can be one side). Values render in the
+  shared results table only; only counts are logged.
 - **Profile Builder** (`engine/profilebuilder.py`, `view_builder.py`): sample a
   folder (≤500 files, round-robin across folders), run a baseline project on
   in-memory header copies (`Processor(isolated_uids=True)`: private Basic-Profile
@@ -184,6 +184,14 @@ hooks or signing unless asked.
   Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
   Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
+- Every results list uses one shared widget, `gui/table.py` `SortableTable`
+  (ported from the Toolkit: a themed `ttk.Treeview`, click-to-sort columns,
+  optional filter box / external predicate, single/multi-select, per-row
+  colour / background / font tags via `tag_style` (a colour or a `(light,
+  dark)` pair), `set_visible_columns`, `add_row` for streamed rows; `set_rows`
+  keeps selection + scroll). Feed it rows as `(row_id, {col: text}, tag)`;
+  `table.restyle_all()` re-themes after an appearance / text-size change.
+  Keep tag values (PHI) in the table only, never in the log.
 - Packaging is **onedir** by design (faster launch/close, room for a bundled
   Tesseract engine) —
   diverges from the Toolkit's onefile; flip the spec's COLLECT back to a onefile EXE

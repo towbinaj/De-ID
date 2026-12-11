@@ -10,9 +10,7 @@ gets counts.
 
 from __future__ import annotations
 
-import tkinter as tk
-from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -20,18 +18,19 @@ from .. import ohif
 from ..logging_setup import get_logger
 from .base import View
 from .theme import MUTED
+from .table import SortableTable
 from .widgets import PAD, run_threaded
 
 log = get_logger("viewer")
 
-_COLUMNS = [  # id, heading, width, anchor
-    ("patient", "Patient", 170, "w"),
-    ("pid", "Patient ID", 110, "w"),
-    ("date", "Study date", 90, "w"),
-    ("desc", "Study description", 220, "w"),
-    ("mod", "Modality", 80, "w"),
-    ("series", "Series", 60, "e"),
-    ("images", "Images", 70, "e"),
+_COLUMNS = [  # id, heading, width, sort kind, anchor
+    ("patient", "Patient", 170, "str", "w"),
+    ("pid", "Patient ID", 110, "str", "w"),
+    ("date", "Study date", 90, "str", "w"),
+    ("desc", "Study description", 220, "str", "w"),
+    ("mod", "Modality", 80, "str", "w"),
+    ("series", "Series", 60, "num", "e"),
+    ("images", "Images", 70, "num", "e"),
 ]
 _DROP_TEXT = "↓   Drop an image, series, study or folder to view it"
 
@@ -97,46 +96,17 @@ class ViewerView(View):
         self.again_btn.pack(side="right")
 
         # -- studies -----------------------------------------------------
-        holder = ctk.CTkFrame(b)
-        holder.grid(row=2, column=0, sticky="nsew", padx=PAD, pady=PAD)
-        holder.grid_rowconfigure(0, weight=1)
-        holder.grid_columnconfigure(0, weight=1)
-        self._style()
-        self.tree = ttk.Treeview(holder, columns=[c[0] for c in _COLUMNS],
-                                 show="headings", style="Viewer.Treeview",
-                                 selectmode="browse")
-        for cid, head, width, anchor in _COLUMNS:
-            self.tree.heading(cid, text=head)
-            self.tree.column(cid, width=width, anchor=anchor,
-                             stretch=cid in ("patient", "desc"))
-        ys = ttk.Scrollbar(holder, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=ys.set)
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        ys.grid(row=0, column=1, sticky="ns")
-        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_buttons())
+        # The shared sortable table (patient details stay on screen only).
+        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+                                   selection_bar=False, selectmode="browse",
+                                   on_select=lambda _ids: self._sync_buttons())
+        self.table.grid(row=2, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        for col in ("patient", "desc"):
+            self.table.stretch_column(col)
+        self.tree = self.table.tree
         self.tree.bind("<Double-1>", lambda _e: self._open_selected())
         self.app.enable_drop(self.tree, self._open_paths, self._enter,
                              self._leave)
-
-    def _style(self) -> None:
-        dark = ctk.get_appearance_mode() == "Dark"
-        bg, fg = ("#2b2b2b", "#e6e6e6") if dark else ("#ffffff", "#1a1a1a")
-        head = "#3a3a3a" if dark else "#e4e4e4"
-        scale = ctk.ScalingTracker.get_widget_scaling(self) \
-            if hasattr(ctk, "ScalingTracker") else 1.0
-        st = ttk.Style(self)
-        try:
-            st.theme_use("clam")
-        except tk.TclError:
-            pass
-        size = max(9, int(10 * scale))
-        st.configure("Viewer.Treeview", background=bg, fieldbackground=bg,
-                     foreground=fg, rowheight=int(22 * scale),
-                     font=("Segoe UI", size), borderwidth=0)
-        st.configure("Viewer.Treeview.Heading", background=head,
-                     foreground=fg, font=("Segoe UI", size, "bold"))
-        st.map("Viewer.Treeview", background=[("selected", "#1f6aa5")],
-               foreground=[("selected", "#ffffff")])
 
     # -- input -----------------------------------------------------------
     def _enter(self) -> None:
@@ -194,22 +164,26 @@ class ViewerView(View):
         run_threaded(self, work, done, err)
 
     def _show(self, m) -> None:
-        self.tree.delete(*self.tree.get_children())
         n_series = 0
+        rows = []
         for st in m.studies:
             n_series += len(st["series"])
-            self.tree.insert("", "end", iid=st["StudyInstanceUID"], values=(
-                st.get("PatientName", ""), st.get("PatientID", ""),
-                _date(st.get("StudyDate")), st.get("StudyDescription", ""),
-                st.get("Modalities", ""), len(st["series"]),
-                st.get("NumInstances", 0)))
+            rows.append((st["StudyInstanceUID"], {
+                "patient": st.get("PatientName", ""),
+                "pid": st.get("PatientID", ""),
+                "date": _date(st.get("StudyDate")),
+                "desc": st.get("StudyDescription", ""),
+                "mod": st.get("Modalities", ""),
+                "series": len(st["series"]),
+                "images": st.get("NumInstances", 0)}, None))
+        self.table.set_rows(rows)
         text = (f"Opened {len(m.studies)} study(ies), {n_series} series, "
                 f"{m.instance_count:,} image object(s) in the viewer.")
         if m.skipped:
             text += f"  {m.skipped:,} file(s) skipped (no displayable image)."
         self.status.configure(text=text, text_color=("gray10", "gray90"))
         if len(m.studies) == 1:
-            self.tree.selection_set(m.studies[0]["StudyInstanceUID"])
+            self.table.select([m.studies[0]["StudyInstanceUID"]])
         self._sync_buttons()
 
     def _sync_buttons(self) -> None:
@@ -231,6 +205,6 @@ class ViewerView(View):
 
     def _clear(self) -> None:
         self._url = ""
-        self.tree.delete(*self.tree.get_children())
+        self.table.clear()
         self.status.configure(text="Nothing open.", text_color=MUTED)
         self._sync_buttons()

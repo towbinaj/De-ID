@@ -14,8 +14,14 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from .base import View
-from .theme import MUTED, mono
+from .table import SortableTable
+from .theme import MUTED
 from .widgets import PAD
+
+_COLUMNS = [("kind", "Kind", 150, "str"),
+            ("original", "Original (PHI)", 280, "str"),
+            ("pseudonym", "Pseudonym", 240, "str"),
+            ("created", "First seen", 110, "str")]
 
 _SHOWN_LIMIT = 500
 
@@ -47,38 +53,26 @@ class PseudonymsView(View):
                                       text_color=MUTED)
         self.count_lbl.grid(row=1, column=0, sticky="w", padx=PAD)
 
-        self.table = ctk.CTkScrollableFrame(self.body)
+        # The shared sortable table. Originals are PHI: on screen only.
+        self.table = SortableTable(self.body, _COLUMNS, filter_box=False,
+                                   selection_bar=False, selectmode="extended",
+                                   height=16)
         self.table.grid(row=2, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
-        for c, w in enumerate((160, 1, 1, 150)):
-            self.table.grid_columnconfigure(c, weight=w)
+        for col in ("original", "pseudonym"):
+            self.table.stretch_column(col)
 
     # -- rendering -------------------------------------------------------
     def _refresh(self) -> None:
-        for w in self.table.winfo_children():
-            w.destroy()
         project = self.app.active_project.name
         idx = self.app.pseudonyms
         query = self.search.get().strip()
         total = idx.count(project)
         rows = idx.entries(project, query=query, limit=_SHOWN_LIMIT)
 
-        hdr = ("Kind", "Original (PHI)", "Pseudonym", "First seen")
-        for c, text in enumerate(hdr):
-            ctk.CTkLabel(self.table, text=text, anchor="w",
-                         font=ctk.CTkFont(size=12, weight="bold")).grid(
-                row=0, column=c, sticky="w", padx=6, pady=(0, 4))
-        for r, (kind, original, pseudonym, created) in enumerate(rows, start=1):
-            ctk.CTkLabel(self.table, text=kind, anchor="w", font=mono(12)).grid(
-                row=r, column=0, sticky="w", padx=6, pady=1)
-            ctk.CTkLabel(self.table, text=original, anchor="w",
-                         font=mono(12)).grid(row=r, column=1, sticky="w",
-                                             padx=6, pady=1)
-            ctk.CTkLabel(self.table, text=pseudonym, anchor="w",
-                         font=mono(12)).grid(row=r, column=2, sticky="w",
-                                             padx=6, pady=1)
-            ctk.CTkLabel(self.table, text=(created or "")[:10], anchor="w",
-                         text_color=MUTED, font=mono(11)).grid(
-                row=r, column=3, sticky="w", padx=6, pady=1)
+        self.table.set_rows([
+            (k, {"kind": kind, "original": original, "pseudonym": pseudonym,
+                 "created": (created or "")[:10]}, None)
+            for k, (kind, original, pseudonym, created) in enumerate(rows)])
 
         if total == 0:
             self.count_lbl.configure(

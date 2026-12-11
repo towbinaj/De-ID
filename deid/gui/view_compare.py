@@ -7,8 +7,9 @@ which tags changed, were removed or were added.
 For series/study modes each side loads a folder (the same folder or different
 ones) and a per-side dropdown picks the series/study, so mixed exports can be
 compared group by group. In Images mode either side may be a Tag Lister CSV
-export (a saved header). Tag values may be PHI: the diff is shown on screen and
-written only to a CSV the user chooses - never to the log.
+export (a saved header). Results are the shared sortable table (click a column
+to sort; rows coloured by diff status). Tag values may be PHI: the diff is shown
+on screen and written only to a CSV the user chooses - never to the log.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ import customtkinter as ctk
 from ..engine import compare, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
-from .theme import MUTED, mono
+from .table import SortableTable
+from .theme import MUTED
 from .widgets import run_threaded, toggle_row, PAD
 
 # Shorter labels so the class filter row fits the window.
@@ -32,6 +34,18 @@ log = get_logger("compare")
 _MODES = {"Images (2 files)": "images", "Series": "series", "Studies": "studies"}
 _STATUS = {"different": "DIFF", "only_a": "A only", "only_b": "B only",
            "same": "same"}
+# Row colour by diff status (amber = changed, blues = present on one side).
+_DIFF_COLOR = {"different": "#d9a441", "only_a": "#7b8ce0",
+               "only_b": "#b483d9", "same": ""}
+_COLS = [
+    ("v", "V", 34, "str", "center"),
+    ("status", "Status", 80, "str"),
+    ("cls", "Class", 110, "str"),
+    ("tag", "Tag", 110, "str"),
+    ("keyword", "Keyword", 220, "str"),
+    ("a", "A", 240, "str"),
+    ("b", "B", 240, "str"),
+]
 
 
 class CompareView(View):
@@ -103,9 +117,15 @@ class CompareView(View):
              for k in validity.CATEGORIES], self._render)
         sb.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(2, 0))
 
-        self.out = ctk.CTkTextbox(b, wrap="none", font=mono(12))
-        self.out.grid(row=4, column=0, sticky="nsew", padx=PAD, pady=PAD)
-        self.out.configure(state="disabled")
+        self.table = SortableTable(b, _COLS, filter_box=False,
+                                   selection_bar=False, selectmode="extended",
+                                   height=16, hscroll=True)
+        for col in ("keyword", "a", "b"):
+            self.table.stretch_column(col)
+        self.table.grid(row=4, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        for key, col in _DIFF_COLOR.items():
+            if col:
+                self.table.tag_style(f"d_{key}", foreground=col)
         self.summary = ctk.CTkLabel(b, text="", anchor="w", text_color=MUTED)
         self.summary.grid(row=5, column=0, sticky="w", padx=PAD, pady=(0, PAD))
 
@@ -204,10 +224,10 @@ class CompareView(View):
             pa, sa = self._resolve("a")
             pb, sb = self._resolve("b")
         except Exception as exc:  # noqa: BLE001 - unreadable file / bad CSV
-            self._set_out(str(exc))
+            self._message(str(exc))
             return
         self.cmp_btn.configure(state="disabled")
-        self._set_out("Comparing…")
+        self._message("Comparing…")
 
         def tags(payload):
             return payload if isinstance(payload, dict) else \
@@ -227,7 +247,7 @@ class CompareView(View):
             self.cmp_btn.configure(state="normal")
 
         def err(exc, tb):
-            self._set_out(f"[ERROR] {exc}")
+            self._message(f"[ERROR] {exc}")
             self.cmp_btn.configure(state="normal")
 
         run_threaded(self, work, done, err)
@@ -240,15 +260,14 @@ class CompareView(View):
 
     def _render(self) -> None:
         if not self._diff:
+            self.table.clear()
             return
         only_diff = bool(self.only_diff.get())
         sel = {c for c, v in self.class_vars.items() if v.get()}
         sel_status = {k for k, v in self.status_vars.items() if v.get()}
         terms = [t for t in self.search.get().lower().split() if t]
-        hdr = (f"{'V':<2}{'Status':<7}{'Class':<13}{'Tag':<13}{'Keyword':<26}"
-               f"{'A':<34}{'B':<34}")
-        lines = [hdr, "-" * len(hdr)]
-        for r in self._diff:
+        rows = []
+        for idx, r in enumerate(self._diff):
             if only_diff and r.status == "same":
                 continue
             if r.cls not in sel or r.validity not in sel_status:
@@ -256,10 +275,11 @@ class CompareView(View):
             hay = f"{r.tag} {r.keyword} {r.a} {r.b} {r.cls}".lower()
             if not all(t in hay for t in terms):
                 continue
-            lines.append(f"{validity.ICONS[r.validity]:<2}"
-                         f"{_STATUS[r.status]:<7}{r.cls:<13}{r.tag:<13}"
-                         f"{r.keyword[:25]:<26}{r.a[:33]:<34}{r.b[:33]:<34}")
-        self._set_out("\n".join(lines))
+            vals = {"v": validity.ICONS[r.validity],
+                    "status": _STATUS[r.status], "cls": r.cls, "tag": r.tag,
+                    "keyword": r.keyword, "a": r.a, "b": r.b}
+            rows.append((idx, vals, f"d_{r.status}"))
+        self.table.set_rows(rows)
         c = self._counts()
         sa, sb = self._summ["a"], self._summ["b"]
         self.summary.configure(
@@ -267,11 +287,9 @@ class CompareView(View):
                  f"{c['different']} different, {c['only_a']} A-only, "
                  f"{c['only_b']} B-only, {c['same']} same")
 
-    def _set_out(self, text: str) -> None:
-        self.out.configure(state="normal")
-        self.out.delete("1.0", "end")
-        self.out.insert("1.0", text)
-        self.out.configure(state="disabled")
+    def _message(self, text: str) -> None:
+        self.table.clear()
+        self.summary.configure(text=text)
 
     def _export(self) -> None:
         if not self._diff:
