@@ -178,7 +178,8 @@ hooks or signing unless asked.
   (re-id crosswalk CSV), `ohif.py` (local OHIF server + dicomjson
   manifest), `pixelscan.py` (study-level burned-in-PHI scan +
   report), `updater.py` (GET-only GitHub self-update + rollback-safe folder
-  swap), `queue.py`, `net/` (scu/scp for inbox+export), `gui/` (`app.py` nav-rail
+  swap), `queue.py`, `net/` (scu/scp for inbox+export), `gui/` (`icon.py`
+  window/dialog icon from `assets/icon.ico|png`, drawn by `scripts/make_icon.py`; `app.py` nav-rail
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
