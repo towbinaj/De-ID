@@ -23,6 +23,7 @@ from .. import APP_NAME, __version__, config, paths
 from ..logging_setup import setup as setup_logging
 from ..project import ProjectStore
 from ..engine.pseudonyms import PseudonymIndex
+from . import icon as window_icon
 from .theme import MUTED, apply_scale, view_color
 from .view_quick import QuickView
 from .view_projects import ProjectsView
@@ -84,12 +85,7 @@ class App(*_APP_BASES):
             self.geometry("1060x740")
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
-        icon = paths.resource_dir() / "assets" / "icon.ico"
-        if icon.exists():
-            try:
-                self.iconbitmap(str(icon))
-            except Exception:  # noqa: BLE001
-                pass
+        window_icon.install(self)
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)

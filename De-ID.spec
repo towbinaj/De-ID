@@ -12,9 +12,12 @@ datas = []
 binaries = []
 hiddenimports = []
 
+# App icon (drawn by scripts/make_icon.py, committed): the .ico is the exe's
+# icon (taskbar / Explorer) and, with the .png, the window icon at runtime.
 _icon = os.path.join("assets", "icon.ico")
-if os.path.exists(_icon):
-    datas.append((_icon, "assets"))
+for _f in (_icon, os.path.join("assets", "icon.png")):
+    if os.path.exists(_f):
+        datas.append((_f, "assets"))
 
 # Bundled CTP-style known-region pixel library (MIRC CTP DicomPixelAnonymizer),
 # committed in the repo. Shipped as data so pixelregions.default_rules() can load
