@@ -68,8 +68,12 @@ def main() -> None:
     sizes = [16, 24, 32, 48, 64, 128, 256]
     frames = [(bold if s <= 32 else fine).resize((s, s), Image.LANCZOS)
               for s in sizes]
+    # Classic BMP (DIB) frames, not Pillow's default PNG-compressed ones: Tk's
+    # Windows .ico reader (wm iconbitmap) parses each frame as a DIB header,
+    # so PNG frames give it nonsense sizes and the taskbar's large icon can
+    # fall back to the old default. The shell reads BMP frames everywhere.
     frames[-1].save(out / "icon.ico", sizes=[(s, s) for s in sizes],
-                    append_images=frames[:-1])
+                    append_images=frames[:-1], bitmap_format="bmp")
     fine.resize((256, 256), Image.LANCZOS).save(out / "icon.png")
     print("wrote", out / "icon.ico", "and", out / "icon.png")
 

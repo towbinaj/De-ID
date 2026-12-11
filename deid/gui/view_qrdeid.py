@@ -251,6 +251,11 @@ class QrDeidView(View):
         self.sheet_menu = ctk.CTkOptionMenu(mrow, values=[""], width=150,
                                             dynamic_resizing=False,
                                             command=self._pick_sheet)
+        self.header_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(mrow, text="First row is column headers",
+                        variable=self.header_var,
+                        command=self._toggle_header).grid(
+            row=0, column=2, padx=(PAD, 0))
         r += 1
 
         # column mapping
@@ -268,6 +273,13 @@ class QrDeidView(View):
                                   command=lambda _v: self._preview())
             m.grid(row=0, column=2 * i + 1)
             self.col_menus[key] = m
+        self.header_note = ctk.CTkLabel(
+            crow, text_color=MUTED, anchor="w",
+            text="No header row: columns are named Column A, B, … De-ID "
+                 "adds one header row to the file when it first writes "
+                 "results.")
+        self.header_note.grid(row=1, column=0, columnspan=8, sticky="w")
+        self.header_note.grid_remove()
         r += 1
 
         # source archive
@@ -457,9 +469,20 @@ class QrDeidView(View):
         if path:
             self._load_master(Path(path))
 
-    def _load_master(self, path: Path, sheet: str = "") -> None:
+    def _load_master(self, path: Path, sheet: str = "",
+                     has_header: bool | None = None) -> None:
+        """(Re)read the master list. ``has_header`` None keeps the current
+        choice for the same file; for a new one it is the saved choice, else
+        a guess from the first row."""
+        first = self.master_path != path
+        saved = qrdeid.load_job_settings(path) if first else {}
+        if has_header is None:
+            if not first and self.mlist is not None:
+                has_header = self.mlist.has_header
+            else:
+                has_header = saved.get("has_header")       # None: guess
         try:
-            m = ml.load(path, sheet)
+            m = ml.load(path, sheet, has_header)
         except ml.MasterFileLocked:
             messagebox.showerror("Master list", "The file is locked by another "
                                  "program — close it and try again.",
@@ -470,8 +493,13 @@ class QrDeidView(View):
                                  f"Could not read the file:\n{exc}",
                                  parent=self)
             return
-        first = self.master_path != path
+        prev = {k: self._col(k) for k in self.col_menus} if not first else {}
         self.mlist, self.master_path = m, path
+        self.header_var.set(m.has_header)
+        if m.has_header:
+            self.header_note.grid_remove()
+        else:
+            self.header_note.grid()
         self.master_lbl.configure(text=str(path))
         if m.sheets and len(m.sheets) > 1:
             self.sheet_menu.configure(values=m.sheets)
@@ -483,7 +511,6 @@ class QrDeidView(View):
         values = [_NONE] + heads
         for menu in self.col_menus.values():
             menu.configure(values=values)
-        saved = qrdeid.load_job_settings(path) if first else {}
         guesses = {
             "acc": ml.guess_column(heads, "AccessionNumber", "Accession",
                                    "Acc"),
@@ -492,11 +519,19 @@ class QrDeidView(View):
             "study": ml.guess_column(heads, "StudyID", "Study ID"),
         }
         for key, menu in self.col_menus.items():
-            want = saved.get("columns", {}).get(key) or guesses.get(key) or ""
+            # Keep what the user picked on a reload; else saved, else a guess.
+            want = (prev.get(key) or saved.get("columns", {}).get(key)
+                    or guesses.get(key) or "")
             menu.set(want if want in heads else _NONE)
         if saved:
             self._apply_saved(saved)
         self._preview()
+
+    def _toggle_header(self) -> None:
+        if self.master_path:
+            self._load_master(self.master_path,
+                              self.mlist.sheet if self.mlist else "",
+                              bool(self.header_var.get()))
 
     def _pick_sheet(self, sheet: str) -> None:
         if self.master_path:
@@ -533,6 +568,7 @@ class QrDeidView(View):
         return qrdeid.QrDeidOptions(
             master_path=str(self.master_path or ""),
             sheet=self.mlist.sheet if self.mlist else "",
+            has_header=self.mlist.has_header if self.mlist else True,
             accession_col=self._col("acc"), mrn_col=self._col("mrn"),
             subject_col=self._col("subject"), study_col=self._col("study"),
             out_dir=self.out_dir, workers=num(self.workers_var, 2, 1, 8),
@@ -610,6 +646,7 @@ class QrDeidView(View):
         dest = self.dest.get_node() if self.send_var.get() else None
         qrdeid.save_job_settings(self.master_path, {
             "columns": {k: self._col(k) for k in self.col_menus},
+            "has_header": self.mlist.has_header,
             "project": p.name, "out_dir": self.out_dir, "source": src.name,
             "dest": dest.name if dest else self.dest.combo.get(),
             "send": bool(dest), "workers": opts.workers,

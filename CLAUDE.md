@@ -88,6 +88,10 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   C-STORE → results appended as new `DeID *` columns (write-once study key,
   never overwrites). Ambiguous accession (≥2 patients, no MRN) is never pulled.
   Pending results live in `qrdeid/<hash>/pending.json` while the master is locked.
+  A master list without a header row (`has_header=False`, guessed by
+  `masterlist.looks_like_data`, saved per list) names columns `Column A`…;
+  the first write inserts one header row (those names + `DeID *`), which
+  `load` then always treats as a header.
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine
@@ -184,8 +188,12 @@ hooks or signing unless asked.
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
   Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
-  Profile Builder | Settings); the rail scrolls on short windows; build panels lazily, keep heavy
+  Profile Builder | Config: Settings · Echo All); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
+- Settings (`view_settings.py`) mirrors the Toolkit's panel layout
+  (`_Form` label | control rows; destinations as in-place `_DestRow`s,
+  autosaved on focus-out, per-node TLS checks in `TlsDialog`). Echo All
+  (`view_echoall.py`, Config group) is the Toolkit's C-ECHO health table.
 - Every results list uses one shared widget, `gui/table.py` `SortableTable`
   (ported from the Toolkit: a themed `ttk.Treeview`, click-to-sort columns,
   optional filter box / external predicate, single/multi-select, per-row

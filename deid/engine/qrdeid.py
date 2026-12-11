@@ -67,6 +67,7 @@ _FIND_KEYS = ("PatientID", "StudyDate", "StudyInstanceUID",
 class QrDeidOptions:
     master_path: str = ""
     sheet: str = ""
+    has_header: bool = True        # master list's first row is column names
     accession_col: str = ""
     mrn_col: str = ""
     subject_col: str = ""
@@ -350,7 +351,8 @@ class QrDeidRun:
                 missing = ml.write_updates(
                     self.opts.master_path, batch,
                     accession_col=self.opts.accession_col,
-                    mrn_col=self.opts.mrn_col, sheet=self.opts.sheet)
+                    mrn_col=self.opts.mrn_col, sheet=self.opts.sheet,
+                    has_header=self.opts.has_header)
             except ml.MasterFileLocked:
                 self.ctl.pause()
                 self.on_status("The master file is open in another program. "
@@ -614,7 +616,7 @@ class QrDeidRun:
             return r
         try:
             ml.backup(o.master_path)
-            master = ml.load(o.master_path, o.sheet)
+            master = ml.load(o.master_path, o.sheet, o.has_header)
         except ml.MasterFileLocked:
             r.message = "The master file is locked — close it and try again."
             return r

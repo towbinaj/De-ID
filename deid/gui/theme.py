@@ -89,6 +89,7 @@ VIEW_COLORS: dict[str, str] = {
     "compare": "#6c8ebf",       # slate blue (header diff)
     "builder": "#c27ba0",       # mauve (profile building)
     "settings": "#8a8f94",      # gray
+    "echoall": "#3fb0a3",       # teal (destination health, as in the Toolkit)
 }
 
 DEFAULT_ACCENT = "#cf6f9b"
