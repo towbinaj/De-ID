@@ -168,7 +168,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   keeping only a zero-for-zero match (never `9912345` for `12345`; such rows
   are noted). Excel cells formatted to show zeros (e.g. `00000000`) are read
   as displayed. For each row it **queries** the archive (C-FIND by
-  accession, plus MRN when the row has one), **retrieves** the study (C-GET —
+  accession; the row's MRN, when it has one, is checked on the answers), **retrieves** the study (C-GET —
   the archive needs no route back to this machine), **de-identifies** it with
   the chosen profile (tags only, no pixel steps), writes it to the output
   folder and optionally **sends** it (C-STORE) to a research archive, keeping

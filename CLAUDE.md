@@ -80,7 +80,8 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   morph looks its key up in the ORIGINAL values.
 - **Q/R De-ID** (`engine/qrdeid.py`, `view_qrdeid.py`; master list I/O in
   `engine/masterlist.py`, naming in `engine/naming.py`, C-FIND/C-GET in
-  `net/scu.py`): per master-list row, C-FIND (accession + MRN) → naming-schema
+  `net/scu.py`): per master-list row, C-FIND by accession (MRN checked on the
+  answers; sent in the query only with `ignore_leading_zeros` off) → naming-schema
   IDs (assigned in row order, persisted in the pseudonym index as kinds
   "Subject ID" / "Study ID") → C-GET into LOCAL staging (`qrdeid/<hash>/staging`)
   → de-id (tags only, identifiers stamped; the schema owns PatientID /
@@ -181,16 +182,23 @@ hooks or signing unless asked.
   `masterlist.py` / `naming.py` (Q/R De-ID), `dates.py`
   (date modes: fixed DOB / day 0 / jitter / round; full DA+DT coverage incl.
   sequences; age > 89 cap; day-0 anchors persisted in the pseudonym index).
+  Also `fileproc.py` (the local batch de-id loop behind Run / the queue),
+  `fileops.py` (DICOM file discovery), `pixelregions.py` (known-region pixel
+  blanking, CTP DicomPixelAnonymizer style, before OCR), `sanitize.py`
+  (optional structural sanitize of smuggled-payload elements).
 - `deid/`: `paths.py` (data-folder location: stable per-user for the exe,
   portable for source, `DEID_DATA` override), `config.py` (local settings),
   `destio.py` (CSV/JSON import+export of destinations), `support.py` (scrub + bug
   report), `logging_setup.py`, `project.py` (the Project model), `crosswalk.py`
-  (re-id crosswalk CSV), `ohif.py` (local OHIF server + dicomjson
+  (re-id crosswalk CSV), `toolkit_import.py` (Settings → Import from DICOM
+  Toolkit…), `imagefile.py` (plain JPEG/PNG in the Pixel PHI Scan), `ohif.py` (local OHIF server + dicomjson
   manifest), `pixelscan.py` (study-level burned-in-PHI scan +
   report), `updater.py` (GET-only GitHub self-update + rollback-safe folder
   swap), `queue.py`, `net/` (scu/scp for inbox+export), `gui/` (`icon.py`
   window/dialog icon from `assets/icon.ico|png`, drawn by `scripts/make_icon.py`; `app.py` nav-rail
-  shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
+  shell + `view_*.py`; `widgets.py` threading helpers, `batch.py` batch
+  progress runner, `boxeditor.py` manual redaction boxes for the Pixel PHI Scan
+  review, `bugreport.py` the scrubbed Report a Bug dialog). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
   Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
