@@ -1,0 +1,39 @@
+name: Tests
+
+# The test suite on the same OS and Python the release is built with
+# (Windows, Python 3.14). Runs on every push and pull request, and is
+# called by release.yml, whose build waits for it: a failing test never
+# ships through self-update. Pushes to main are tested through release.yml
+# (on every push, release or not), so they are not listed here too.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run tests
+        run: python -m pytest -q
