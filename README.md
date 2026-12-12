@@ -243,12 +243,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   DICOMDIR builder are not included.)
 - **Sortable result tables.** Every results list uses one table, matching the
   DICOM Toolkit: the Tag Lister and Tag Compare listings, Profile Builder's
-  tags, Q/R De-ID's row results, the Viewer's studies and the Pseudonyms
-  crosswalk. Click a column header to sort (numbers numerically, the rest
+  tags, Q/R De-ID's row results, the Viewer's studies, Echo All's destinations and
+  the Pseudonyms crosswalk. Click a column header to sort (numbers numerically, the rest
   alphabetically; click again to reverse, a third time for the original
   order). Rows are colour-coded where it helps: VR status or PHI category
   (Tag Lister), diff status (Tag Compare), residual PHI / review (Profile
-  Builder) and result status (Q/R De-ID). The tables follow Light / Dark
+  Builder) and result status (Q/R De-ID), OK / FAIL (Echo All). The tables follow Light / Dark
   appearance and the text size.
 - **Profile Builder** (Tools) — build or check a De-ID profile's tag rules on a
   real data sample. Drop an image, a series, a study or any folder onto the
@@ -288,7 +288,9 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 - **Portable destinations** — export your export destinations to a CSV or JSON
   file and import them back (Settings → Export… / Import file…). The CSV matches
   the DICOM Toolkit's, so the two apps can share a destination list; handy for
-  carrying settings to a new version or another machine.
+  carrying settings to a new version or another machine. **Import from DICOM
+  Toolkit…** finds the Toolkit's data folder (or asks for it) and brings in its
+  destinations, settings and anonymization profiles in one step.
 - **CTP compatibility** — import/export RSNA/CTP anonymizer scripts.
 - **Structural sanitize** (optional, for untrusted sources) — a safety pass,
   separate from PHI de-id, that strips the non-clinical binary elements a DICOM
@@ -315,7 +317,7 @@ Diagnostics in a bug report are PHI-scrubbed before they leave the machine.
 
 **De-ID is a tool, not a guarantee.** The PS3.15 Basic Profile acts on standard
 confidentiality attributes only; burned-in pixel text and unusual private
-identifiers need the OCR / drop-rule / pixel-scan features, and even then OCR is
+identifiers need the OCR / object-type / pixel-scan features, and even then OCR is
 best-effort. Always verify output before sharing — the Pixel PHI Scan is there to
 help you check.
 
@@ -333,6 +335,11 @@ Build the double-click app (a `dist/De-ID/` folder containing `De-ID.exe`):
 ```bash
 .venv\Scripts\pyinstaller De-ID.spec --noconfirm --clean
 ```
+
+The Viewer (and the Pixel PHI Scan review window) needs the OHIF build: run
+`python scripts/fetch_ohif.py` once (it downloads the pinned `@ohif/app`
+package from npm and checks its SHA-512; no Node needed). CI does this for
+releases.
 
 To bundle the Tesseract OCR engine into the build, run
 `python scripts/fetch_tesseract.py` first (needs a local Tesseract install, e.g.
