@@ -27,7 +27,6 @@ from . import icon as window_icon
 from .theme import MUTED, apply_scale, view_color
 from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
-from .view_rules import RulesView
 from .view_ondisk import OnDiskView
 from .view_qrdeid import QrDeidView
 from .view_pixelscan import PixelScanView
@@ -38,17 +37,18 @@ from .view_echoall import EchoAllView
 from .view_viewer import ViewerView
 from .view_taglist import TagListView
 from .view_compare import CompareView
-from .view_builder import ProfileBuilderView
 
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
 # De-identify as the front door, then profiles and the other run paths.
-NAV_VIEWS = [PixelScanView, DeidentifyView, ProjectsView, RulesView,
-             OnDiskView, QrDeidView, PseudonymsView, QueueView]
+NAV_VIEWS = [PixelScanView, DeidentifyView, ProjectsView, OnDiskView,
+             QrDeidView, PseudonymsView, QueueView]
 # Keys of views merged into others (a remembered last view still opens).
 _VIEW_ALIASES = {"quick": "deid", "run": "deid"}
-# Tools: the OHIF viewer, header inspection (ported from the DICOM Toolkit)
-# and Profile Builder.
-TOOL_VIEWS = [ViewerView, TagListView, CompareView, ProfileBuilderView]
+# Views that live as tabs of the Profiles screen (view_projects.TABS).
+_PROFILE_TABS = ("rules", "builder")
+# Tools: the OHIF viewer and header inspection (ported from the DICOM
+# Toolkit). Rules and Profile Builder are tabs of the Profiles screen.
+TOOL_VIEWS = [ViewerView, TagListView, CompareView]
 CONFIG_VIEWS = [SettingsView, EchoAllView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
@@ -118,6 +118,8 @@ class App(*_APP_BASES):
         self._current = ""
         last = _VIEW_ALIASES.get(self.settings.last_view,
                                  self.settings.last_view)
+        if last in _PROFILE_TABS:
+            last = "projects"
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
@@ -329,6 +331,12 @@ class App(*_APP_BASES):
 
     def select(self, key: str) -> None:
         key = _VIEW_ALIASES.get(key, key)
+        if key in _PROFILE_TABS:
+            self.select("projects")
+            host = self.views.get("projects")
+            if host is not None:
+                host.show_tab(key)
+            return
         self._current = key
         view = self._ensure_view(key)
         if view is None:

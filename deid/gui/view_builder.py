@@ -101,8 +101,11 @@ class ProfileBuilderView(View):
         self.sample_lbl.grid(row=1, column=0, columnspan=2, sticky="w",
                              padx=12, pady=(0, 6))
         self._zone = zone
+        # Baseline picker: standalone only. Inside the Profiles screen the
+        # baseline is always the profile selected there (the active one).
         base = ctk.CTkFrame(top, fg_color="transparent")
-        base.grid(row=0, column=1, sticky="e", padx=(PAD, 0))
+        if not self.embedded:
+            base.grid(row=0, column=1, sticky="e", padx=(PAD, 0))
         ctk.CTkLabel(base, text="Baseline profile").pack(anchor="w")
         self.base_menu = ctk.CTkOptionMenu(base, values=["(none)"], width=200,
                                            dynamic_resizing=False,
@@ -240,9 +243,40 @@ class ProfileBuilderView(View):
         self._load_baseline(name)
 
     def on_show(self) -> None:
+        if self.embedded:
+            self._follow_active()
+            return
         self._refresh_projects()
 
+    def confirm_project_switch(self, new_name: str) -> bool:
+        """Embedded: the baseline follows the active profile, so unsaved tag
+        edits on the current one would be lost - ask first."""
+        if not (self.embedded and (self._edits or self._settings)):
+            return True
+        if not messagebox.askyesno(
+                "Test on a sample",
+                f"You have {len(self._edits) + len(self._settings)} unsaved "
+                f"tag edit(s) on “{self._baseline.name}” in Test on a sample. "
+                f"Discard them and switch to “{new_name}”?", parent=self):
+            return False
+        self._edits, self._settings = {}, {}
+        return True
+
+    def _follow_active(self) -> None:
+        """Embedded: evaluate the active profile (reloaded if it changed)."""
+        name = self.app.active_project.name
+        fresh = self.app.projects.load(name)
+        if self._baseline is None or self._baseline.name != name:
+            self._edits, self._settings = {}, {}
+            self._refresh_projects(select=name)
+        elif fresh is not None and fresh.to_dict() != self._baseline.to_dict():
+            self._baseline = fresh
+            self._schedule()
+
     def on_project_changed(self) -> None:
+        if self.embedded:
+            self._follow_active()
+            return
         # A project may have been edited/renamed elsewhere: reload it.
         if self._baseline is not None:
             fresh = self.app.projects.load(self._baseline.name)
@@ -627,6 +661,10 @@ class ProfileBuilderView(View):
             self.app.active_project = proj
         self._edits, self._settings = {}, {}
         self.app.refresh_project_menu()
+        if self.embedded and self.app.active_project.name != proj.name:
+            # A new profile: select it, so this tab keeps showing what was
+            # just saved (the baseline follows the selected profile).
+            self.app.set_active_project(proj.name)
         self.app.notify_project_changed()
         self._refresh_projects(select=proj.name)
         messagebox.showinfo("Profile Builder", f"Saved “{proj.name}”.",

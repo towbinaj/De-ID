@@ -50,10 +50,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   per-patient pseudonyms.
 - **Profiles** — define a de-id recipe once (tag rules, dates, object types, pixel/OCR,
   pseudonym policy, source, destination) and re-run it on new files with one click.
-  Edit a profile's recipe with **Edit rules** (or double-click it) in Profiles,
-  or pick it from **Editing profile** at the top of Rules; switching profiles
-  with unsaved edits asks whether to save them.
-- **Date shifting** (Rules → *Dates*) — choose how dates are hidden:
+  Everything about profiles is on one **Profiles** screen: pick a profile at
+  the top (New / Duplicate / Rename / Delete / Import / Export), then edit its
+  recipe on the **Rules** tab or check it on real files on the **Test on a
+  sample** tab (below). Switching profiles with unsaved edits asks whether to
+  save them. (Rules and Profile Builder used to be separate views.)
+- **Date shifting** (Profiles → Rules → *Dates*) — choose how dates are hidden:
   **fixed date of birth for all patients** (01/01/1900 by default, 01/01/2000,
   or a custom date; every other date moves with it, so age and intervals stay
   exact), **day 0 = each patient's first study** (01/01/2000 by default; later
@@ -128,7 +130,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   reports stay responsive. Overview + per-finding CSV reports
   (`PixelPHIScan_<time>_overview.csv` / `_findings.csv`) are written to a local,
   secure folder. The same known-region toggle
-  is available on a **Profile** recipe (Rules view) so batch de-id uses it too.
+  is available on a **Profile** recipe (Profiles → Rules) so batch de-id uses it too.
 - **De-ID on Disk (in place, resumable)** — de-identify the DICOM *tags* of an
   existing folder **in place**, built for folders of hundreds of thousands of
   images. Pick the folder and a De-ID profile; De-ID indexes the folder from
@@ -198,7 +200,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   status, date and note only. The output keeps every original identifier,
   so treat it as PHI (De-ID asks you to confirm before it starts). The
   profile appears only in Q/R De-ID — it can't be made the active profile or
-  used by De-identify, De-ID on Disk, the Queue or Profile Builder — and it is
+  used by De-identify, De-ID on Disk, the Queue or Test on a sample — and it is
   recreated at launch if deleted.
   **Naming schema** (per profile, *Naming schema…*): templates such as
   `{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}` for the MRN and
@@ -212,7 +214,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   flagged, not applied). The schema warns when a value would exceed DICOM's
   limits (16 characters for an accession). In *Day 0* date mode, day 0 is each
   patient's first study processed.
-- **Object types** (Rules) — keep, delete or quarantine whole objects by type:
+- **Object types** (Profiles → Rules) — keep, delete or quarantine whole objects by type:
   dose reports, face sheets, scanned documents, **photos & video**, objects
   with **burned-in annotation flagged**, key objects (KO), presentation states
   (PR), structured reports (SR) and secondary captures (SC). These routinely
@@ -255,7 +257,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   are never written to the log. (The Toolkit's IOD conformance check and
   DICOMDIR builder are not included.)
 - **Sortable result tables.** Every results list uses one table, matching the
-  DICOM Toolkit: the Tag Lister and Tag Compare listings, Profile Builder's
+  DICOM Toolkit: the Tag Lister and Tag Compare listings, Test on a sample's
   tags, Q/R De-ID's row results, the Viewer's studies and the Pseudonyms
   crosswalk. Click a column header to sort (numbers numerically, the rest
   alphabetically; click again to reverse, a third time for the original
@@ -263,19 +265,20 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   (Tag Lister), diff status (Tag Compare), residual PHI / review (Profile
   Builder) and result status (Q/R De-ID). The tables follow Light / Dark
   appearance and the text size.
-- **Profile Builder** (Tools) — build or check a De-ID profile's tag rules on a
-  real data sample. Drop an image, a series, a study or any folder onto the
+- **Test on a sample** (Profiles tab, formerly Profile Builder) — build or
+  check the selected profile's tag rules on a real data sample. Drop an image, a series, a study or any folder onto the
   drop zone, or use Folder… / Files… — no need to say which it is (up to 500
-  files are sampled, spread across its series)
-  and pick a baseline profile: the real engine runs on in-memory copies and
+  files are sampled, spread across its series): the real engine runs the
+  selected profile on in-memory copies and
   every tag shows its value **before and after** side by side, the action that
   applies, and **residual PHI** (⛔ an identifier that survives or free text
   carrying the patient's name/ID; ⚠ real dates, un-remapped UIDs, kept private
   tags or free text to review). Select tags and set **Keep / Remove / Blank /
   Replace / Pseudonymize / Morph** (morph = look up values in a crosswalk CSV by
   the key tag's original value); the preview updates. Save as a **new profile**
-  or back into the baseline (with a warning). Rules → **Open in Profile
-  Builder** evaluates the profile you are editing. Previews write nothing, use a
+  or back into the profile (with a warning); a new profile becomes the
+  selected one. **Test on a sample ▸** on the Rules tab saves (or discards)
+  unsaved rule edits first. Previews write nothing, use a
   throwaway pseudonym index (numbering is preview-only) and log no values.
   Per-tag rules apply wherever the tag occurs, including inside sequences;
   private tags can be kept individually, or **Strip ALL private tags** overrides
@@ -309,7 +312,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   **Icon Image Sequence**, **overlay** and **curve** planes, and **encapsulated
   document** streams (PDF/CDA/STL/…). It also flags a non-zero 128-byte
   **preamble** (the PE/DICOM polyglot, CVE-2019-11687); the preamble is zeroed on
-  every written object regardless. Enable it per **Profile** (Rules view) when
+  every written object regardless. Enable it per **Profile** (Profiles → Rules) when
   de-identifying externally-sourced data. It does **not** sanitize primary pixel
   data — a crafted JPEG/JPEG2000/RLE bitstream is only neutralized by transcoding,
   which this pass does not do — and it is a structural control, not a malware

@@ -70,6 +70,15 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
   series or studies (a snapshot CSV can be one side). Values render in the
   shared results table only; only counts are logged.
+- **Profiles screen** (`view_projects.py`, key `projects`): a profile bar
+  (picker = the active profile, New / Duplicate / Rename / Delete / Import /
+  Export, summary) over a `CTkTabview` with the **Rules** tab (`RulesView`)
+  and **Test on a sample** (`ProfileBuilderView`, built on first use), both
+  created with `View(..., embedded=True)` (no header; Rules drops its own
+  picker; the builder's baseline follows the active profile and guards its
+  unsaved edits in `confirm_project_switch`). They stay registered in
+  `app.views` as "rules" / "builder"; `app.select()` of those keys opens the
+  tab (`app._PROFILE_TABS`).
 - **Profile Builder** (`engine/profilebuilder.py`, `view_builder.py`): sample a
   folder (≤500 files, round-robin across folders), run a baseline project on
   in-memory header copies (`Processor(isolated_uids=True)`: private Basic-Profile
@@ -210,9 +219,9 @@ hooks or signing unless asked.
   Pause / Stop row, progress bars, status + detail lines, an `extra` slot for
   view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
   De-identify keeps `BatchRunner` for per-file progress (panel `bars=()`).
-- GUI: a left nav-rail switches focused views (Pixel PHI Scan · De-identify · Projects ·
-  Rules · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
-  Profile Builder | Config: Settings · Echo All); the rail scrolls on short windows; build panels lazily, keep heavy
+- GUI: a left nav-rail switches focused views (Pixel PHI Scan · De-identify · Profiles ·
+  De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare |
+  Config: Settings · Echo All; Rules + Profile Builder are Profiles tabs); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Settings (`view_settings.py`) mirrors the Toolkit's panel layout
   (`_Form` label | control rows; destinations as in-place `_DestRow`s,
