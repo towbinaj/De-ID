@@ -25,10 +25,9 @@ from ..project import ProjectStore
 from ..engine.pseudonyms import PseudonymIndex
 from . import icon as window_icon
 from .theme import MUTED, apply_scale, view_color
-from .view_quick import QuickView
+from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
 from .view_rules import RulesView
-from .view_run import RunView
 from .view_ondisk import OnDiskView
 from .view_qrdeid import QrDeidView
 from .view_pixelscan import PixelScanView
@@ -42,9 +41,11 @@ from .view_compare import CompareView
 from .view_builder import ProfileBuilderView
 
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
-# Quick as the guided front door, then the full control panel for power users.
-NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
+# De-identify as the front door, then profiles and the other run paths.
+NAV_VIEWS = [PixelScanView, DeidentifyView, ProjectsView, RulesView,
              OnDiskView, QrDeidView, PseudonymsView, QueueView]
+# Keys of views merged into others (a remembered last view still opens).
+_VIEW_ALIASES = {"quick": "deid", "run": "deid"}
 # Tools: the OHIF viewer, header inspection (ported from the DICOM Toolkit)
 # and Profile Builder.
 TOOL_VIEWS = [ViewerView, TagListView, CompareView, ProfileBuilderView]
@@ -115,7 +116,8 @@ class App(*_APP_BASES):
         self._build_statusbar()
 
         self._current = ""
-        last = self.settings.last_view
+        last = _VIEW_ALIASES.get(self.settings.last_view,
+                                 self.settings.last_view)
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
@@ -326,6 +328,7 @@ class App(*_APP_BASES):
         return view
 
     def select(self, key: str) -> None:
+        key = _VIEW_ALIASES.get(key, key)
         self._current = key
         view = self._ensure_view(key)
         if view is None:

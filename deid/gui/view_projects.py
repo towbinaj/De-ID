@@ -70,9 +70,9 @@ class ProjectsView(View):
         acts.grid(row=3, column=0, sticky="w", padx=PAD, pady=(12, PAD))
         ctk.CTkButton(acts, text="✎  Edit rules", width=130,
                       command=self._edit).pack(side="left")
-        ctk.CTkButton(acts, text="Run…", width=80, fg_color="gray40",
+        ctk.CTkButton(acts, text="De-identify…", width=110, fg_color="gray40",
                       hover_color="gray30",
-                      command=lambda: self.app.select("run")).pack(
+                      command=lambda: self.app.select("deid")).pack(
             side="left", padx=PAD)
 
         self._rows: dict = {}

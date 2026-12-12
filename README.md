@@ -39,8 +39,11 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 ## What it does
 
-- **Quick de-identify** — a guided front door: drop a folder, read a plain-English
-  preview, press one button. No need to visit the other tabs first.
+- **De-identify** — the front door for local files: drop files or a folder,
+  read a plain-English preview, press one button, using the active profile
+  (**Edit rules** jumps to its recipe). Progress, per-folder failures and
+  **Retry failed…** are on the same screen. (This one view replaces the
+  former *Quick de-identify* and *Run* views.)
 - **Keeps patients separate** — before a run, a header-only scan reports how many
   **distinct patients** a folder holds and warns (with a one-click fix) when a
   setting would collapse a mixed folder into one blank identity. On by default via
@@ -195,7 +198,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   status, date and note only. The output keeps every original identifier,
   so treat it as PHI (De-ID asks you to confirm before it starts). The
   profile appears only in Q/R De-ID — it can't be made the active profile or
-  used by Quick, Run, De-ID on Disk, the Queue or Profile Builder — and it is
+  used by De-identify, De-ID on Disk, the Queue or Profile Builder — and it is
   recreated at launch if deleted.
   **Naming schema** (per profile, *Naming schema…*): templates such as
   `{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}` for the MRN and
@@ -225,7 +228,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   follows the dose setting, and an ordinary CT series named "low dose" is
   untouched. Each object belongs to one type, checked in the order listed
   (e.g. a flagged SC counts as burned-in, a flagged dose screen as a dose
-  report). Applies to every run path (Quick, Run, De-ID on Disk, Queue,
+  report). Applies to every run path (De-identify, De-ID on Disk, Queue,
   Q/R De-ID). For anything the types don't cover, **custom object rules**
   delete or quarantine objects whose tag matches a condition (any tag; equals /
   contains / regex / in / exists), per object or for the **whole series**, with
@@ -314,7 +317,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 ## Privacy & security
 
-**Checks before every run.** Quick, Run, De-ID on Disk, Q/R De-ID and the
+**Checks before every run.** De-identify, De-ID on Disk, Q/R De-ID and the
 Queue all run the same pre-run checks and ask before going ahead when a
 profile would not de-identify (Basic Profile off and no tag rules), when
 several patients would be merged into one blank ID, or when the no-change

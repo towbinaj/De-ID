@@ -1,7 +1,7 @@
 """Pre-run checks: one place that decides whether a profile may run, and what
 the user should be warned about first.
 
-Every workflow (Quick, Run, De-ID on Disk, Q/R De-ID, Queue) calls
+Every workflow (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls
 :func:`check` before it starts, and the GUI shows the result the same way
 (``gui/runpanel.confirm_preflight``). A *refusal* stops the run; *warnings*
 need the user's go-ahead. No Tk here, so the rules are unit-tested.
@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-QUICK, RUN, ONDISK, QRDEID, QUEUE = "quick", "run", "ondisk", "qrdeid", "queue"
-WORKFLOWS = (QUICK, RUN, ONDISK, QRDEID, QUEUE)
+DEID, ONDISK, QRDEID, QUEUE = "deid", "ondisk", "qrdeid", "queue"
+WORKFLOWS = (DEID, ONDISK, QRDEID, QUEUE)
 
-_LABEL = {QUICK: "Quick de-identify", RUN: "Run", ONDISK: "De-ID on Disk",
-          QRDEID: "Q/R De-ID", QUEUE: "the Queue"}
+_LABEL = {DEID: "De-identify", ONDISK: "De-ID on Disk", QRDEID: "Q/R De-ID",
+          QUEUE: "the Queue"}
 
 # Issue keys (stable: views and tests match on them).
 NO_CHANGE = "no_change"            # refusal outside Q/R; warning inside
@@ -65,7 +65,7 @@ def check(project, workflow: str, *, scan=None) -> Preflight:
     """What stands between ``project`` and a ``workflow`` run.
 
     ``scan`` is an optional :class:`engine.scan.ScanResult` header preview
-    (Quick / Run) used for the patient-separation warning.
+    (De-identify) used for the patient-separation warning.
     """
     if workflow not in WORKFLOWS:
         raise ValueError(f"unknown workflow: {workflow}")
@@ -125,7 +125,7 @@ def check(project, workflow: str, *, scan=None) -> Preflight:
         level, msg = scanmod.patient_separation(project, scan)
         if level == "warn":
             hint = ("Use “Keep patients separate” to give each patient a "
-                    "stable ID instead." if workflow == QUICK else
+                    "stable ID instead." if workflow == DEID else
                     "Turn on pseudonyms in Rules to give each patient a "
                     "stable ID instead.")
             pf.warnings.append(Issue(PATIENTS_MERGED,
