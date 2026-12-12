@@ -41,15 +41,20 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 Full guides are in [`docs/`](docs/); the short version:
 
-- **Quick de-identify** — a guided front door: drop a folder, read a plain-English
-  preview, press one button. No need to visit the other tabs first.
+- **De-identify** — the front door for local files: drop files or a folder,
+  read a plain-English preview, press one button, using the active profile
+  (**Edit rules** jumps to its recipe). Progress, per-folder failures and
+  **Retry failed…** are on the same screen.
 - **Keeps patients separate** — before a run, a header-only scan reports how many
   **distinct patients** a folder holds and warns (with a one-click fix) when a
   setting would collapse a mixed folder into one blank identity. On by default via
   per-patient pseudonyms.
 - **Profiles** — define a de-id recipe once (tag rules, dates, object types,
   pixel / OCR, pseudonym policy, source, destination) and re-run it on new files
-  with one click.
+  with one click. One **Profiles** screen holds it all: pick a profile at the
+  top, edit it on the **Rules** tab, and check it on real files on the **Test
+  on a sample** tab (every tag before and after, plus any PHI that survives).
+  → [docs/rules.md](docs/rules.md)
 - **Date shifting** — a fixed date of birth for everyone, day 0 = each
   patient's first study, a random shift per patient, reduced precision, or a
   dummy date. Covers every date, including inside sequences; ages over 89 are
@@ -79,7 +84,9 @@ Full guides are in [`docs/`](docs/); the short version:
 - **Q/R De-ID** — work through a CSV / Excel master list: query, retrieve,
   de-identify and optionally send each study, with trial naming schemes, and
   write the new IDs back into the list. Handles lists without headers and
-  leading zeros Excel dropped. → [docs/qr-deid.md](docs/qr-deid.md)
+  leading zeros Excel dropped. The built-in **No change** profile does a plain
+  bulk retrieve with nothing altered (the output is PHI).
+  → [docs/qr-deid.md](docs/qr-deid.md)
 - **Receive → anonymize → export queue** — a C-STORE inbox / watch-folder that
   de-identifies incoming studies against the active profile and forwards them to a
   research PACS / VNA. The inbox listens on **loopback only** (`127.0.0.1`) by
@@ -88,9 +95,8 @@ Full guides are in [`docs/`](docs/); the short version:
   another host. Outgoing TLS **verifies the peer certificate** by default, with
   optional hostname checking and certificate **pinning** per destination.
 - **Tools** — a **Viewer** (the bundled OHIF viewer, served from `127.0.0.1`
-  only), **Tag Lister** and **Tag Compare** (header inspection and diffs, with
-  PHI flags), and **Profile Builder** (see a profile's effect on a real sample,
-  tag by tag, and edit it there). → [docs/tools.md](docs/tools.md)
+  only), and **Tag Lister** and **Tag Compare** (header inspection and diffs,
+  with PHI flags). → [docs/tools.md](docs/tools.md)
 - **Settings** (Config) — laid out like the DICOM Toolkit's: **My AE Title**
   (the calling AE for queries, retrieves, sends and echoes), appearance, text
   size, bug-report email, version / updates; the C-STORE receiver; and the
@@ -108,6 +114,14 @@ Full guides are in [`docs/`](docs/); the short version:
   → [docs/rules.md](docs/rules.md#structural-sanitize)
 
 ## Privacy & security
+
+**Checks before every run.** De-identify, De-ID on Disk, Q/R De-ID and the
+Queue all run the same pre-run checks and ask before going ahead when a
+profile would not de-identify (Basic Profile off and no tag rules), when
+several patients would be merged into one blank ID, or when the no-change
+profile would copy original data. A profile that can't be used there (the
+no-change profile outside Q/R De-ID, or Q/R De-ID without a usable naming
+schema) is refused with the reason.
 
 Everything identifying stays **local**. The pseudonym crosswalk, re-id crosswalk
 CSVs, pixel-scan reports, quarantined originals, Q/R De-ID staging,

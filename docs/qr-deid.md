@@ -64,6 +64,21 @@ at the end of the row**: `DeID Status`, `DeID New Name`, `DeID New MRN`,
 - A later run only takes rows that aren't done, so you can **add new subjects
   to the list** and run again.
 
+## Plain bulk Q/R: the No change profile
+
+Pick the built-in **No change (Q/R only)** profile to retrieve the listed
+studies **exactly as the archive sends them**: no de-identification, no naming
+schema, no object-type filters.
+
+- Each object is copied byte-for-byte into the output folder (organized
+  patient / study / series) and optionally sent on.
+- The master list gets status, date and note only.
+- The output keeps every original identifier, so **treat it as PHI**. De-ID
+  asks you to confirm before it starts.
+- The profile appears only in Q/R De-ID. It can't be made the active profile
+  or used by De-identify, De-ID on Disk, the Queue or Test on a sample, and it
+  is recreated at launch if deleted.
+
 ## Naming schema
 
 Set per profile with *Naming schema…*.

@@ -1,4 +1,4 @@
-# Tools: Viewer, Tag Lister, Tag Compare, Profile Builder
+# Tools: Viewer, Tag Lister, Tag Compare
 
 ## Viewer
 
@@ -34,42 +34,16 @@ Tag values stay on screen and in the CSVs you choose to save; they are never
 written to the log. (The Toolkit's IOD conformance check and DICOMDIR builder
 are not included.)
 
-## Profile Builder
-
-Build or check a De-ID profile's tag rules on a real data sample.
-
-1. Drop an image, a series, a study or any folder onto the drop zone, or use
-   **Folder…** / **Files…** (up to 500 files are sampled, spread across its
-   series).
-2. Pick a baseline profile. The real engine runs on in-memory copies, and every
-   tag shows:
-   - its value **before and after**, side by side;
-   - the action that applies;
-   - **residual PHI**: ⛔ an identifier that survives, or free text carrying
-     the patient's name / ID; ⚠ real dates, un-remapped UIDs, kept private
-     tags or free text to review.
-3. Select tags and set **Keep / Remove / Blank / Replace / Pseudonymize /
-   Morph** (morph = look up values in a crosswalk CSV by the key tag's original
-   value). The preview updates.
-4. Save as a **new profile**, or back into the baseline (with a warning).
-
-Rules → **Open in Profile Builder** evaluates the profile you are editing.
-
-Previews write nothing, use a throwaway pseudonym index (numbering is
-preview-only) and log no values. Per-tag rules apply wherever the tag occurs,
-including inside sequences. Private tags can be kept individually, or **Strip
-ALL private tags** overrides those Keeps.
-
 ## Result tables
 
 Every results list uses one sortable table, matching the DICOM Toolkit: Tag
-Lister and Tag Compare, Profile Builder's tags, Q/R De-ID's row results, the
+Lister and Tag Compare, Test on a sample's tags, Q/R De-ID's row results, the
 Viewer's studies, Echo All's destinations and the Pseudonyms crosswalk.
 
 - Click a column header to sort (numbers numerically, the rest
   alphabetically); click again to reverse, a third time for the original
   order.
 - Rows are colour-coded where it helps: VR status or PHI category (Tag
-  Lister), diff status (Tag Compare), residual PHI / review (Profile Builder),
+  Lister), diff status (Tag Compare), residual PHI / review (Test on a sample),
   result status (Q/R De-ID), OK / FAIL (Echo All).
 - The tables follow Light / Dark appearance and the text size.

@@ -84,7 +84,7 @@ hooks or signing unless asked.
 ## Architecture
 - `deid/engine/` (no GUI):
   - `processing.py` (vendored anonymize / morph / date / pixel engine,
-    `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind Run /
+    `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-identify /
     Queue), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
     day-0 anchors in the pseudonym index), `pseudonyms.py`, `objectrules.py`,
     `ctpscript.py`, `sanitize.py`, `scan.py` (header-only preview +
@@ -99,7 +99,7 @@ hooks or signing unless asked.
   - `compare.py` / `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister /
     Compare, vendored), `profilebuilder.py`.
 - `deid/`: `paths.py` (data-folder location), `config.py` (`Settings`),
-  `project.py`, `crosswalk.py`, `destio.py` (destination CSV / JSON),
+  `project.py`, `preflight.py` (pre-run checks, below), `crosswalk.py`, `destio.py` (destination CSV / JSON),
   `toolkit_import.py`, `support.py` (scrub + bug report), `logging_setup.py`,
   `pixelscan.py` + `imagefile.py` (Pixel PHI Scan, incl. plain JPEG / PNG),
   `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
@@ -107,10 +107,25 @@ hooks or signing unless asked.
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; nav order Pixel PHI Scan ·
-  Quick · Projects · Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms ·
-  Queue | Tools: Viewer · Tag Lister · Tag Compare · Profile Builder | Config:
-  Settings · Echo All. The rail scrolls on short windows; build panels lazily;
-  keep heavy work off the UI thread (`widgets.py` helpers, `batch.py` runner).
+  De-identify · Profiles · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue |
+  Tools: Viewer · Tag Lister · Tag Compare | Config: Settings · Echo All. The
+  rail scrolls on short windows; build panels lazily; keep heavy work off the
+  UI thread (`widgets.py` helpers, `batch.py` runner).
+  - **De-identify** (`view_deid.py`, key `deid`) replaced the Quick and Run
+    views; their old keys alias to it in `app._VIEW_ALIASES`. It keeps
+    `BatchRunner` for per-file progress and Retry failed (`requeue`).
+  - **Profiles** (`view_projects.py`, key `projects`): a profile bar (picker =
+    the active profile, New / Duplicate / Rename / Delete / Import / Export)
+    over a `CTkTabview` with **Rules** (`RulesView`) and **Test on a sample**
+    (`ProfileBuilderView`, built on first use), both created with
+    `View(..., embedded=True)` (no header; Rules drops its own picker; the
+    builder's baseline follows the active profile and guards unsaved edits in
+    `confirm_project_switch`). They stay registered in `app.views` as "rules" /
+    "builder"; `app.select()` of those keys opens the tab (`app._PROFILE_TABS`).
+  - Every workflow view uses the shared `runpanel.RunPanel` (Start / Pause /
+    Stop, progress bars, status + detail lines, an `extra` slot for
+    view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
+    De-identify passes `bars=()` because `BatchRunner` shows progress.
   Also `table.py`, `boxeditor.py` (manual redaction boxes), `bugreport.py`,
   `icon.py` (window / dialog icon from `assets/icon.ico|png`, drawn by
   `scripts/make_icon.py`; ICO frames must stay BMP for Tk), `theme.py`.
@@ -132,7 +147,14 @@ hooks or signing unless asked.
   DELETE, except burned-in = QUARANTINE. Rules saves every type explicitly.
   Custom object rules (`drop_rules`) run first; every run path must use
   `Project.effective_drop_rules()`.
-- **Profile Builder** runs `Processor(isolated_uids=True)` (private UID map)
+- **Pre-run checks live in one place**, `preflight.check(project, workflow,
+  scan=None)` → a refusal and/or warnings (no-change profile, Basic Profile
+  off with no rules, patients merging, Q/R naming schema). Every run path
+  (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it with
+  `runpanel.confirm_preflight`. Add new pre-run rules there, with tests, not
+  in a view.
+- **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
+  Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,
   `pseudonym_tags`, `morph_target_tags` via `apply_edits`. It relies on: custom
   rules apply inside sequences; private-tag KEEP survives at its exact tag
@@ -148,6 +170,13 @@ hooks or signing unless asked.
   (`has_header=False`, guessed by `masterlist.looks_like_data`) get `Column A…`
   names and one header row on first write; Excel zero-padded formats read via
   `masterlist.cell_text`.
+- **No-change profile** (`Project.no_change`, built-in `NO_CHANGE_NAME`,
+  `ProjectStore.ensure_no_change()` at launch): plain bulk Q/R with no naming,
+  no de-id and no object filters; files are copied byte-for-byte
+  (`qrdeid._copy_unchanged`). Q/R only: `ProjectStore.names()` hides it unless
+  `include_no_change=True`, it is never the active profile, preflight refuses
+  it elsewhere, and `to_receiver_config()` raises `NoChangeProfileError` as a
+  safety net.
 - **De-ID on Disk:** a failed study is held unchanged; a folder is locked to
   its profile; the index is deleted on completion, with 30-day stale cleanup
   at launch. Pixel steps are never applied.

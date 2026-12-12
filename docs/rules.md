@@ -1,13 +1,23 @@
-# Profile rules: dates, object types and custom object rules
+# Profiles: rules, dates, object types and testing on a sample
 
 A **profile** bundles tag rules, dates, object types, pixel / OCR settings,
-pseudonym policy, source and destination. Edit one with **Edit rules** (or
-double-click it) in Profiles, or pick it from **Editing profile** at the top of
-Rules. Switching profiles with unsaved edits asks whether to save them.
+pseudonym policy, source and destination.
+
+Everything about profiles is on one **Profiles** screen. Pick a profile at the
+top (it becomes the active profile; **New / Duplicate / Rename / Delete /
+Import / Export** are next to it), then:
+
+- edit its recipe on the **Rules** tab;
+- check it on real files on the **Test on a sample** tab (see
+  [below](#test-on-a-sample)).
+
+Switching profiles with unsaved edits asks whether to save them. On the
+De-identify screen, **Edit rules** jumps straight to the active profile's
+Rules tab.
 
 ## Dates
 
-Rules → *Dates* chooses how dates are hidden:
+Profiles → Rules → *Dates* chooses how dates are hidden:
 
 - **Fixed date of birth for all patients** — 01/01/1900 by default,
   01/01/2000, or a custom date. Every other date moves with it, so age and
@@ -64,7 +74,7 @@ Types are recognized by:
 
 Each object belongs to one type, checked in the order listed (e.g. a flagged SC
 counts as burned-in, a flagged dose screen as a dose report). This applies to
-every run path: Quick, Run, De-ID on Disk, Queue and Q/R De-ID.
+every run path: De-identify, De-ID on Disk, Queue and Q/R De-ID.
 
 ## Custom object rules
 
@@ -77,6 +87,35 @@ quarantine objects whose tag matches a condition:
   description contains….
 
 Custom rules are checked before the types.
+
+## Test on a sample
+
+The second tab of the Profiles screen (formerly Profile Builder): build or
+check the selected profile's tag rules on a real data sample.
+
+1. Drop an image, a series, a study or any folder onto the drop zone, or use
+   **Folder…** / **Files…** (up to 500 files are sampled, spread across its
+   series).
+2. The real engine runs the selected profile on in-memory copies, and every
+   tag shows:
+   - its value **before and after**, side by side;
+   - the action that applies;
+   - **residual PHI**: ⛔ an identifier that survives, or free text carrying
+     the patient's name / ID; ⚠ real dates, un-remapped UIDs, kept private
+     tags or free text to review.
+3. Select tags and set **Keep / Remove / Blank / Replace / Pseudonymize /
+   Morph** (morph = look up values in a crosswalk CSV by the key tag's original
+   value). The preview updates.
+4. Save as a **new profile** (it becomes the selected one), or back into the
+   profile (with a warning).
+
+**Test on a sample ▸** on the Rules tab saves (or discards) unsaved rule edits
+first.
+
+Previews write nothing, use a throwaway pseudonym index (numbering is
+preview-only) and log no values. Per-tag rules apply wherever the tag occurs,
+including inside sequences. Private tags can be kept individually, or **Strip
+ALL private tags** overrides those Keeps.
 
 ## Structural sanitize
 

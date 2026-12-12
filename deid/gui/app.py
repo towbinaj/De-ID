@@ -25,10 +25,8 @@ from ..project import ProjectStore
 from ..engine.pseudonyms import PseudonymIndex
 from . import icon as window_icon
 from .theme import MUTED, apply_scale, view_color
-from .view_quick import QuickView
+from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
-from .view_rules import RulesView
-from .view_run import RunView
 from .view_ondisk import OnDiskView
 from .view_qrdeid import QrDeidView
 from .view_pixelscan import PixelScanView
@@ -39,15 +37,18 @@ from .view_echoall import EchoAllView
 from .view_viewer import ViewerView
 from .view_taglist import TagListView
 from .view_compare import CompareView
-from .view_builder import ProfileBuilderView
 
 # Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
-# Quick as the guided front door, then the full control panel for power users.
-NAV_VIEWS = [PixelScanView, QuickView, ProjectsView, RulesView, RunView,
-             OnDiskView, QrDeidView, PseudonymsView, QueueView]
-# Tools: the OHIF viewer, header inspection (ported from the DICOM Toolkit)
-# and Profile Builder.
-TOOL_VIEWS = [ViewerView, TagListView, CompareView, ProfileBuilderView]
+# De-identify as the front door, then profiles and the other run paths.
+NAV_VIEWS = [PixelScanView, DeidentifyView, ProjectsView, OnDiskView,
+             QrDeidView, PseudonymsView, QueueView]
+# Keys of views merged into others (a remembered last view still opens).
+_VIEW_ALIASES = {"quick": "deid", "run": "deid"}
+# Views that live as tabs of the Profiles screen (view_projects.TABS).
+_PROFILE_TABS = ("rules", "builder")
+# Tools: the OHIF viewer and header inspection (ported from the DICOM
+# Toolkit). Rules and Profile Builder are tabs of the Profiles screen.
+TOOL_VIEWS = [ViewerView, TagListView, CompareView]
 CONFIG_VIEWS = [SettingsView, EchoAllView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
@@ -68,10 +69,18 @@ class App(*_APP_BASES):
         self.projects = ProjectStore()
         self.pseudonyms = PseudonymIndex()
         self.destinations = config.load_destinations()
+        # The built-in pass-through profile for plain Q/R (Q/R De-ID only).
+        try:
+            self.projects.ensure_no_change()
+        except OSError:
+            pass
 
-        # Resolve the active project (remembered, else first/default).
-        self.active_project = (self.projects.load(self.settings.active_project)
-                               or self.projects.ensure_default())
+        # Resolve the active project (remembered, else first/default). The
+        # no-change profile is never active: it cannot de-identify.
+        remembered = self.projects.load(self.settings.active_project)
+        self.active_project = (remembered if remembered is not None
+                               and not remembered.no_change
+                               else self.projects.ensure_default())
 
         ctk.set_appearance_mode(self.settings.appearance)
         ctk.set_default_color_theme("blue")
@@ -107,7 +116,10 @@ class App(*_APP_BASES):
         self._build_statusbar()
 
         self._current = ""
-        last = self.settings.last_view
+        last = _VIEW_ALIASES.get(self.settings.last_view,
+                                 self.settings.last_view)
+        if last in _PROFILE_TABS:
+            last = "projects"
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
@@ -318,6 +330,13 @@ class App(*_APP_BASES):
         return view
 
     def select(self, key: str) -> None:
+        key = _VIEW_ALIASES.get(key, key)
+        if key in _PROFILE_TABS:
+            self.select("projects")
+            host = self.views.get("projects")
+            if host is not None:
+                host.show_tab(key)
+            return
         self._current = key
         view = self._ensure_view(key)
         if view is None:
@@ -351,7 +370,8 @@ class App(*_APP_BASES):
                     self.refresh_project_menu()   # undo the menu's selection
                     return False
         proj = self.projects.load(name)
-        if proj is None:
+        if proj is None or proj.no_change:
+            self.refresh_project_menu()
             return False
         self.active_project = proj
         self.settings.active_project = name

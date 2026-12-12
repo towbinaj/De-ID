@@ -15,7 +15,7 @@ An optional first pass in the style of CTP's `DicomPixelAnonymizer`. It blanks
 fixed rectangles for known devices (CT dose reports, modality banners) using a
 **bundled MIRC CTP library**, or your own CTP pixel script, deterministically
 and without OCR. OCR then catches the rest. Results label what was **blanked by
-rule** vs **by OCR**. Turn it on per profile (Rules view) for batch de-id, or in
+rule** vs **by OCR**. Turn it on per profile (Profiles → Rules) for batch de-id, or in
 the Pixel PHI Scan.
 
 ## OCR redaction

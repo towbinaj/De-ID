@@ -1,10 +1,11 @@
-"""Quick de-identify: a guided, front-door workflow.
+"""De-identify: the one view for de-identifying local files and folders.
 
 Most de-id work is "take this folder of studies, clean it, give me the output".
 This view walks that path in three visible steps - drop a folder, read the
 plain-English preview (including how many distinct patients it holds), press the
-button - without visiting Projects / Rules / Settings first. The full control
-panel still lives in the Run and Rules views for power users.
+button - with the active profile. Its recipe is edited in Rules; progress,
+per-folder failures and "Retry failed" come from the shared BatchRunner.
+(It replaces the former separate Quick de-identify and Run views.)
 
 The preview is the guardrail: it scans headers before anything is written and
 states, in words, that each patient keeps a separate identity - or warns, with a
@@ -19,11 +20,12 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from .. import paths
+from .. import paths, preflight
 from ..engine import fileops, fileproc, scan
 from ..project import _slug
 from .base import View
 from .batch import BatchRunner
+from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD, build_drop_zone, run_threaded, section
 
@@ -31,11 +33,12 @@ _OK = "#5cb85c"
 _WARN = "#d9a441"
 
 
-class QuickView(View):
-    key = "quick"
-    title = "Quick de-identify"
-    description = ("Drop a folder, check the preview, press the button. "
-                   "Each patient keeps a separate identity.")
+class DeidentifyView(View):
+    key = "deid"
+    title = "De-identify"
+    description = ("Drop files or a folder, check the preview, press the "
+                   "button. Uses the active profile; each patient keeps a "
+                   "separate identity.")
 
     def build(self) -> None:
         self.files: list[Path] = []
@@ -47,7 +50,7 @@ class QuickView(View):
         self.body.grid_columnconfigure(0, weight=1)
 
         # -- Step 1: pick files ---------------------------------------------
-        section(self.body, "1.  Choose a folder of DICOM files").grid(
+        section(self.body, "1.  Choose files or a folder of DICOM").grid(
             row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
         zone, self.count_lbl = build_drop_zone(
             self.app, self.body, self._on_drop, "De-identify",
@@ -101,11 +104,23 @@ class QuickView(View):
                                         text_color=MUTED,
                                         font=ctk.CTkFont(size=11))
         self.example_lbl.grid(row=5, column=0, sticky="ew", padx=PAD)
+        prow = ctk.CTkFrame(card, fg_color="transparent")
+        prow.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(4, PAD))
+        prow.grid_columnconfigure(0, weight=1)
         self.proj_lbl = ctk.CTkLabel(
-            card, text="", anchor="w", justify="left", wraplength=760,
+            prow, text="", anchor="w", justify="left", wraplength=640,
             text_color=MUTED, font=ctk.CTkFont(size=11))
-        self.proj_lbl.grid(row=6, column=0, sticky="ew", padx=PAD,
+        self.proj_lbl.grid(row=0, column=0, sticky="ew")
+        ctk.CTkButton(prow, text="✎ Edit rules", width=110, height=24,
+                      fg_color="gray40", hover_color="gray30",
+                      command=lambda: self.app.select("rules")).grid(
+            row=0, column=1, sticky="e", padx=(PAD, 0))
+        # Safety warning: this profile would not de-identify anything.
+        self.warn_lbl = ctk.CTkLabel(card, text="", anchor="w", justify="left",
+                                     wraplength=760, text_color=_WARN)
+        self.warn_lbl.grid(row=7, column=0, sticky="ew", padx=PAD,
                            pady=(0, PAD))
+        self.warn_lbl.grid_remove()
 
         # -- Step 3: output + run -------------------------------------------
         section(self.body, "3.  De-identify").grid(
@@ -124,23 +139,20 @@ class QuickView(View):
                       fg_color="gray40", command=self._pick_out).grid(
             row=0, column=1, padx=(PAD, 0))
 
-        btnbar = ctk.CTkFrame(runbar, fg_color="transparent")
-        btnbar.grid(row=1, column=0, sticky="w", pady=(PAD, 2))
-        self.btn = ctk.CTkButton(btnbar, text="De-identify", height=40,
-                                 font=ctk.CTkFont(size=15, weight="bold"),
-                                 command=self._run)
-        self.btn.pack(side="left")
-        self.cancel_btn = ctk.CTkButton(
-            btnbar, text="Cancel", command=self._cancel, width=80,
-            state="disabled", fg_color="#a33", hover_color="#c44")
-        self.cancel_btn.pack(side="left", padx=PAD)
+        # Progress lives in the BatchRunner below: buttons only here.
+        self.panel = RunPanel(runbar, on_start=self._run, on_stop=self._cancel,
+                              start_text="De-identify", stop_text="Cancel",
+                              bars=(), status=False, big=True,
+                              start_width=200)
+        self.panel.grid(row=1, column=0, sticky="ew", pady=(PAD, 2))
         self.save_cw_btn = ctk.CTkButton(
-            btnbar, text="Save re-id key…", width=140, fg_color="gray40",
+            self.panel.extra, text="Save re-id key…", width=140,
+            fg_color="gray40",
             command=self._save_crosswalk_copy)
         self.save_cw_btn.pack(side="left")
         self.save_cw_btn.pack_forget()
 
-        self.log = LogBox(runbar, logger_name="quick", height=70)
+        self.log = LogBox(runbar, logger_name="deid", height=70)
         self.log.grid(row=2, column=0, sticky="ew", pady=(2, 2))
 
         self.runner = BatchRunner(self, verb="written")
@@ -154,8 +166,15 @@ class QuickView(View):
     def _refresh(self) -> None:
         p = self.app.active_project
         self.proj_lbl.configure(
-            text=f"Using profile “{p.name}” — {p.summary() or '(no actions)'}. "
-                 f"Fine-tune it in the Rules tab.")
+            text=f"Using profile “{p.name}” — {p.summary() or '(no actions)'}.")
+        if preflight.check(p, preflight.DEID).has(preflight.DEID_OFF):
+            self.warn_lbl.configure(
+                text="⚠ This profile has the DICOM Basic Profile OFF and no "
+                     "tag rules — output would NOT be de-identified. Edit it "
+                     "in Rules.")
+            self.warn_lbl.grid()
+        else:
+            self.warn_lbl.grid_remove()
         if not self.out_dir:
             self.out_dir = (Path(p.output_dir) if p.output_dir
                             else paths.data_dir() / "output")
@@ -235,6 +254,7 @@ class QuickView(View):
     # -- source management ----------------------------------------------
     def _add_files(self) -> None:
         chosen = filedialog.askopenfilenames(
+            parent=self,
             filetypes=[("DICOM", "*.dcm *.dic *.ima"), ("All files", "*.*")])
         if chosen:
             self.files.extend(Path(p) for p in chosen)
@@ -287,11 +307,17 @@ class QuickView(View):
         self._rescan()
         self._update_button()
 
+    def requeue(self, requeue_paths: list) -> None:
+        """BatchRunner's "Retry failed…": replace the list with these files."""
+        self.files = list(dict.fromkeys(Path(p) for p in requeue_paths))
+        self._scan = None
+        self._after_change()
+
     def _update_button(self) -> None:
         n = len(self.files)
-        self.btn.configure(
-            text=f"De-identify {n:,} file(s)" if n else "De-identify",
-            state="normal" if n else "disabled")
+        self.panel.set_start_text(f"De-identify {n:,} file(s)" if n
+                                  else "De-identify")
+        self.panel.set_start_enabled(bool(n))
 
     # -- preview ---------------------------------------------------------
     def _rescan(self) -> None:
@@ -364,23 +390,9 @@ class QuickView(View):
         if not self.files:
             return
         p = self.app.active_project
-        if not p.basic_profile and not p.rules and not p.morph_enabled:
-            if not messagebox.askyesno(
-                    "De-identification is OFF",
-                    "This profile would NOT de-identify (DICOM Basic Profile off, no "
-                    "tag rules). Write the files through unchanged anyway?",
-                    parent=self):
-                return
-        # Warn once if patients would be merged into one blank identity.
-        if self._scan is not None:
-            level, msg = scan.patient_separation(p, self._scan)
-            if level == "warn":
-                if not messagebox.askyesno(
-                        "Patients would be merged",
-                        msg + "\n\nRun anyway? (Use “Keep patients separate” "
-                        "to give each patient a stable ID instead.)",
-                        parent=self):
-                    return
+        if not confirm_preflight(self, preflight.check(
+                p, preflight.DEID, scan=self._scan)):
+            return
         if not self.out_dir:
             self._pick_out()
             if not self.out_dir:
@@ -397,8 +409,7 @@ class QuickView(View):
         total = len(files)
         self.log.write(f"--- De-identifying {total:,} file(s) → {out} "
                        f"[{p.name}] ---")
-        self.btn.configure(state="disabled")
-        self.cancel_btn.configure(state="normal")
+        self.panel.set_running(True)
 
         def worker():
             res = fileproc.deidentify_files(
@@ -412,7 +423,7 @@ class QuickView(View):
         self.runner.run(total, "deid", worker, on_done=self._done)
 
     def _done(self) -> None:
-        self.cancel_btn.configure(state="disabled")
+        self.panel.set_running(False)
         self._update_button()
         res = getattr(self, "_last_result", None)
         if res:

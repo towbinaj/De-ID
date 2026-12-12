@@ -21,11 +21,13 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from .. import preflight
 from ..engine import masterlist as ml
 from ..engine import naming as nm
 from ..engine import qrdeid
 from ..engine.ondisk import RunControl
 from .base import View
+from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .table import SortableTable
 from .widgets import PAD, DestinationPicker, LogBox
@@ -299,12 +301,12 @@ class QrDeidView(View):
         self.proj_var = ctk.StringVar(value=self.app.active_project.name)
         self.proj_menu = ctk.CTkOptionMenu(
             prow, variable=self.proj_var, width=210, dynamic_resizing=False,
-            values=self.app.projects.names() or [self.app.active_project.name],
+            values=self._project_names(),
             command=lambda _v: self._refresh_project())
         self.proj_menu.grid(row=0, column=0, sticky="w")
-        ctk.CTkButton(prow, text="Naming schema…", width=130,
-                      command=self._edit_naming).grid(row=0, column=1,
-                                                      padx=PAD)
+        self.naming_btn = ctk.CTkButton(prow, text="Naming schema…", width=130,
+                                        command=self._edit_naming)
+        self.naming_btn.grid(row=0, column=1, padx=PAD)
         self.naming_lbl = ctk.CTkLabel(prow, text="", anchor="w",
                                        text_color=MUTED)
         self.naming_lbl.grid(row=0, column=2, sticky="ew")
@@ -352,35 +354,14 @@ class QrDeidView(View):
                         variable=self.zeros_var).pack(side="left", padx=(16, 0))
 
         # -- controls + progress -------------------------------------------
-        bar = ctk.CTkFrame(b, fg_color="transparent")
-        bar.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
-        bar.grid_columnconfigure(3, weight=1)
-        self.start_btn = ctk.CTkButton(bar, text="Start", width=100,
-                                       command=self._start)
-        self.start_btn.grid(row=0, column=0)
-        self.pause_btn = ctk.CTkButton(bar, text="Pause", width=90,
-                                       command=self._toggle_pause,
-                                       state="disabled")
-        self.pause_btn.grid(row=0, column=1, padx=PAD)
-        self.stop_btn = ctk.CTkButton(bar, text="Stop", width=80,
-                                      command=self._stop, state="disabled",
-                                      fg_color="#a33", hover_color="#c44")
-        self.stop_btn.grid(row=0, column=2)
-        self.preview_lbl = ctk.CTkLabel(bar, text="", anchor="w",
+        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+                              on_pause=self._paused, pausable=True,
+                              start_width=100)
+        self.panel.grid(row=1, column=0, rowspan=2, sticky="ew", padx=PAD,
+                        pady=(PAD, 0))
+        self.preview_lbl = ctk.CTkLabel(self.panel.extra, text="", anchor="w",
                                         text_color=MUTED)
-        self.preview_lbl.grid(row=0, column=3, sticky="ew", padx=PAD)
-        prog = ctk.CTkFrame(b, fg_color="transparent")
-        prog.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(6, 0))
-        prog.grid_columnconfigure(0, weight=1)
-        self.bar = ctk.CTkProgressBar(prog)
-        self.bar.set(0)
-        self.bar.grid(row=0, column=0, sticky="ew")
-        self.count_lbl = ctk.CTkLabel(prog, text="", anchor="w",
-                                      justify="left")
-        self.count_lbl.grid(row=1, column=0, sticky="ew")
-        self.active_lbl = ctk.CTkLabel(prog, text="", anchor="w",
-                                       justify="left", text_color=MUTED)
-        self.active_lbl.grid(row=2, column=0, sticky="ew")
+        self.preview_lbl.pack(side="left", fill="x", expand=True)
 
         # -- results table -----------------------------------------------------
         # The shared sortable table; new results stream in at the top.
@@ -422,8 +403,13 @@ class QrDeidView(View):
         self.source.refresh()
         self.dest.refresh()
 
+    def _project_names(self) -> list:
+        # Includes the no-change profile: plain Q/R without de-identification.
+        return (self.app.projects.names(include_no_change=True)
+                or [self.app.active_project.name])
+
     def _refresh_projects(self) -> None:
-        names = self.app.projects.names() or [self.app.active_project.name]
+        names = self._project_names()
         self.proj_menu.configure(values=names)
         if self.proj_var.get() not in names:
             self.proj_var.set(self.app.active_project.name)
@@ -435,6 +421,14 @@ class QrDeidView(View):
 
     def _refresh_project(self) -> None:
         p = self._project()
+        if p.no_change:
+            self.naming_btn.configure(state="disabled")
+            self.naming_lbl.configure(
+                text="No change: studies are copied exactly as retrieved — "
+                     "no de-identification, no naming schema.",
+                text_color="#d9a441")
+            return
+        self.naming_btn.configure(state="normal")
         s = nm.NamingSchema.from_dict(p.naming)
         if not p.naming:
             self.naming_lbl.configure(text="No naming schema yet — set one up.",
@@ -543,7 +537,7 @@ class QrDeidView(View):
             self._load_master(self.master_path, sheet)
 
     def _apply_saved(self, s: dict) -> None:
-        if s.get("project") in (self.app.projects.names() or []):
+        if s.get("project") in self._project_names():
             self.proj_var.set(s["project"])
             self._refresh_project()
         if s.get("out_dir"):
@@ -614,9 +608,11 @@ class QrDeidView(View):
             return "Pick the accession column."
         p = self._project()
         s = nm.NamingSchema.from_dict(p.naming)
-        if s.subject_source == nm.SRC_COLUMN and not self._col("subject"):
+        if p.no_change:
+            pass                             # no naming schema to satisfy
+        elif s.subject_source == nm.SRC_COLUMN and not self._col("subject"):
             return "The naming schema takes Subject IDs from a column: pick it."
-        if s.study_source == nm.SRC_COLUMN and not self._col("study"):
+        elif s.study_source == nm.SRC_COLUMN and not self._col("study"):
             return "The naming schema takes Study IDs from a column: pick it."
         if self.source.get_node() is None:
             return "Choose the source archive (add it in Settings)."
@@ -640,13 +636,10 @@ class QrDeidView(View):
             messagebox.showinfo(self.title, err, parent=self)
             return
         p = self._project()
-        schema = nm.NamingSchema.from_dict(p.naming)
-        if not p.naming or schema.problems():
-            msg = ("Set up the naming schema first." if not p.naming else
-                   "Fix the naming schema first:\n\n"
-                   + "\n".join(schema.problems()))
-            messagebox.showinfo(self.title, msg, parent=self)
-            self._edit_naming()
+        pf = preflight.check(p, preflight.QRDEID)
+        if not confirm_preflight(self, pf):
+            if pf.refusal is not None and pf.refusal.fix == preflight.NAMING:
+                self._edit_naming()
             return
         opts = self._run_options()
         src = self.source.get_node()
@@ -660,10 +653,11 @@ class QrDeidView(View):
             "retry": opts.retry_failed, "zeros": opts.ignore_leading_zeros,
             "streak": opts.fail_streak_limit})
         self.control = RunControl()
+        self.panel.set_control(self.control)
         self.table.clear()
         self._snap = {}
         self._t0 = time.monotonic()
-        self.bar.set(0)
+        self.panel.reset()
         # Names only: no original identifiers go to the log.
         self.log.write(f"--- Q/R De-ID started [{p.name}] "
                        f"source {src.name}"
@@ -689,27 +683,14 @@ class QrDeidView(View):
         self.after(200, self._poll)
 
     def _set_running(self, on: bool) -> None:
-        self.start_btn.configure(state="disabled" if on else "normal")
-        self.pause_btn.configure(state="normal" if on else "disabled",
-                                 text="Pause")
-        self.stop_btn.configure(state="normal" if on else "disabled")
+        self.panel.set_running(on)
+        if on:
+            self.panel.set_control(self.control)
         self.proj_menu.configure(state="disabled" if on else "normal")
 
-    def _toggle_pause(self) -> None:
-        if not self.control:
-            return
-        if self.control.paused:
-            self.control.resume()
-            self.log.write("Resumed.")
-        else:
-            self.control.pause()
-            self.log.write("Pausing after the studies in progress…")
-        self._sync_pause()
-
-    def _sync_pause(self) -> None:
-        if self.control:
-            self.pause_btn.configure(
-                text="Resume" if self.control.paused else "Pause")
+    def _paused(self, paused: bool) -> None:
+        self.log.write("Pausing after the studies in progress…" if paused
+                       else "Resumed.")
 
     def _stop(self) -> None:
         if self.control:
@@ -733,7 +714,7 @@ class QrDeidView(View):
         except queue.Empty:
             pass
         self._render()
-        self._sync_pause()
+        self.panel.sync_pause()
         if done is not None:
             self._finish(done)
         elif self.running or not self._events.empty():
@@ -754,19 +735,19 @@ class QrDeidView(View):
         total = s.get("eligible", 0)
         finished = sum(s.get(k, 0) for k in ("done", "review", "failed",
                                              "not_found", "ambiguous"))
-        self.bar.set(finished / total if total else 0)
+        self.panel.set_progress(finished / total if total else 0)
         mins = (time.monotonic() - self._t0) / 60
-        self.count_lbl.configure(text=(
+        self.panel.set_status((
             f"{finished:,} of {total:,} rows  ·  done {s.get('done', 0):,}  ·  "
             f"review {s.get('review', 0):,}  ·  failed {s.get('failed', 0):,}"
             f"  ·  not found {s.get('not_found', 0):,}  ·  ambiguous "
             f"{s.get('ambiguous', 0):,}  ·  {s.get('objects', 0):,} objects"
             f"  ·  {mins:.0f} min" + ("  ·  PAUSED" if s.get("paused") else "")))
-        self.active_lbl.configure(text="\n".join(s.get("active", [])[:4]))
+        self.panel.set_detail("\n".join(s.get("active", [])[:4]))
 
     def _finish(self, res: qrdeid.QrDeidResult) -> None:
         self._set_running(False)
-        self.active_lbl.configure(text="")
+        self.panel.set_detail("")
         self.log.write(
             f"{res.message} Done {res.done:,}, review {res.review:,}, failed "
             f"{res.failed:,}, not found {res.not_found:,}, ambiguous "

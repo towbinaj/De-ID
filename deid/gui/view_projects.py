@@ -1,6 +1,17 @@
-"""Projects view: create / duplicate / rename / delete de-id projects and pick
-the active one. A project is a saved recipe; "Edit rules" (or a double-click)
-opens it in the Rules view, which also has its own project picker."""
+"""Profiles: the one screen for de-id recipes.
+
+The top bar picks the profile (the app's active profile), shows what it does,
+and creates / duplicates / renames / deletes / imports / exports profiles.
+Below, two tabs work on the selected profile:
+
+* **Rules** - the recipe editor (:class:`RulesView`, embedded);
+* **Test on a sample** - before/after per tag on real files, with per-tag
+  edits (:class:`ProfileBuilderView`, embedded; built on first use).
+
+The embedded views stay registered in ``app.views`` under "rules" /
+"builder", so project-change notifications and unsaved-edit guards reach
+them, and ``app.select("rules" | "builder")`` opens the matching tab.
+"""
 
 from __future__ import annotations
 
@@ -11,121 +22,126 @@ import customtkinter as ctk
 
 from ..project import Project
 from .base import View
-from .theme import MUTED, view_color
+from .theme import MUTED
 from .widgets import PAD
+
+TAB_RULES = "Rules"
+TAB_SAMPLE = "Test on a sample"
+# app.select() keys of the embedded views -> their tab.
+TABS = {"rules": TAB_RULES, "builder": TAB_SAMPLE}
 
 
 class ProjectsView(View):
     key = "projects"
     title = "Profiles"
-    description = ("Saved de-id recipes. Select one, then Edit rules (or "
-                   "double-click it) to change what it does.")
+    description = ("A profile is a saved de-id recipe. Pick one, edit its "
+                   "rules, and test it on a sample before you use it.")
 
     def build(self) -> None:
         self.body.grid_rowconfigure(1, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
-        self.body.grid_columnconfigure(1, weight=1)
 
+        # -- profile bar: picker, actions, what the profile does ---------------
         bar = ctk.CTkFrame(self.body, fg_color="transparent")
-        bar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=PAD, pady=PAD)
-        ctk.CTkButton(bar, text="New", width=70, command=self._new).pack(
-            side="left")
-        ctk.CTkButton(bar, text="Duplicate", width=90,
-                      command=self._duplicate).pack(side="left", padx=6)
-        ctk.CTkButton(bar, text="Rename", width=80, command=self._rename).pack(
-            side="left")
-        ctk.CTkButton(bar, text="Delete", width=70, fg_color="#a33",
-                      hover_color="#c44", command=self._delete).pack(
-            side="left", padx=6)
-        ctk.CTkButton(bar, text="Import…", width=80, fg_color="gray40",
-                      command=self._import).pack(side="right")
-        ctk.CTkButton(bar, text="Export…", width=80, fg_color="gray40",
-                      command=self._export).pack(side="right", padx=6)
+        bar.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        bar.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(bar, text="Profile",
+                     font=ctk.CTkFont(size=14, weight="bold")).grid(
+            row=0, column=0, sticky="w")
+        self.menu = ctk.CTkOptionMenu(bar, width=260, dynamic_resizing=False,
+                                      command=self._select)
+        self.menu.grid(row=0, column=1, sticky="w", padx=PAD)
+        ctk.CTkButton(bar, text="De-identify with it…", width=150,
+                      fg_color="gray40", hover_color="gray30",
+                      command=lambda: self.app.select("deid")).grid(
+            row=0, column=2, sticky="e")
+        acts = ctk.CTkFrame(bar, fg_color="transparent")
+        acts.grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        small = dict(height=26)
+        for text, cmd, w in (("New", self._new, 56),
+                             ("Duplicate", self._duplicate, 80),
+                             ("Rename", self._rename, 70)):
+            ctk.CTkButton(acts, text=text, width=w, command=cmd,
+                          **small).pack(side="left", padx=(0, 4))
+        ctk.CTkButton(acts, text="Delete", width=62, fg_color="#a33",
+                      hover_color="#c44", command=self._delete,
+                      **small).pack(side="left", padx=(0, 12))
+        for text, cmd in (("Export…", self._export),
+                          ("Import…", self._import)):
+            ctk.CTkButton(acts, text=text, width=70, fg_color="gray40",
+                          hover_color="gray30", command=cmd,
+                          **small).pack(side="left", padx=(0, 4))
+        self.detail_summary = ctk.CTkLabel(bar, text="", anchor="w",
+                                           justify="left", wraplength=600,
+                                           text_color=MUTED)
+        self.detail_summary.grid(row=2, column=0, columnspan=3, sticky="ew",
+                                 pady=(4, 0))
 
-        self.listframe = ctk.CTkScrollableFrame(self.body,
-                                                label_text="Profiles")
-        self.listframe.grid(row=1, column=0, sticky="nsew", padx=PAD,
-                            pady=(0, PAD))
-        self.listframe.grid_columnconfigure(0, weight=1)
+        # -- tabs: the recipe editor and the sample test ---------------------
+        self.tabs = ctk.CTkTabview(self.body, command=self._on_tab)
+        self.tabs.grid(row=1, column=0, sticky="nsew", padx=4,
+                       pady=(0, 4))
+        self.tabs._segmented_button.configure(   # readable tab labels
+            font=ctk.CTkFont(size=14, weight="bold"), height=32)
+        self.sub: dict = {}
+        for name in (TAB_RULES, TAB_SAMPLE):
+            tab = self.tabs.add(name)
+            tab.grid_rowconfigure(0, weight=1)
+            tab.grid_columnconfigure(0, weight=1)
+        self._embed("rules")              # the builder is built on first use
+        self._render()
 
-        self.details = ctk.CTkFrame(self.body)
-        self.details.grid(row=1, column=1, sticky="nsew", padx=PAD,
-                          pady=(0, PAD))
-        self.details.grid_columnconfigure(0, weight=1)
-        self.detail_name = ctk.CTkLabel(
-            self.details, text="", anchor="w",
-            font=ctk.CTkFont(size=18, weight="bold"))
-        self.detail_name.grid(row=0, column=0, sticky="ew", padx=PAD,
-                              pady=(PAD, 2))
-        self.detail_summary = ctk.CTkLabel(
-            self.details, text="", anchor="w", justify="left",
-            wraplength=360, text_color=MUTED)
-        self.detail_summary.grid(row=1, column=0, sticky="ew", padx=PAD)
-        self.detail_out = ctk.CTkLabel(
-            self.details, text="", anchor="w", justify="left",
-            wraplength=360, text_color=MUTED, font=ctk.CTkFont(size=11))
-        self.detail_out.grid(row=2, column=0, sticky="ew", padx=PAD,
-                             pady=(8, 0))
-        acts = ctk.CTkFrame(self.details, fg_color="transparent")
-        acts.grid(row=3, column=0, sticky="w", padx=PAD, pady=(12, PAD))
-        ctk.CTkButton(acts, text="✎  Edit rules", width=130,
-                      command=self._edit).pack(side="left")
-        ctk.CTkButton(acts, text="Run…", width=80, fg_color="gray40",
-                      hover_color="gray30",
-                      command=lambda: self.app.select("run")).pack(
-            side="left", padx=PAD)
+    # -- embedded views ------------------------------------------------------
+    def _embed(self, key: str):
+        view = self.sub.get(key)
+        if view is not None:
+            return view
+        from .view_builder import ProfileBuilderView
+        from .view_rules import RulesView
+        cls = {"rules": RulesView, "builder": ProfileBuilderView}[key]
+        view = cls(self.tabs.tab(TABS[key]), self.app, embedded=True)
+        view.grid(row=0, column=0, sticky="nsew")
+        self.sub[key] = view
+        self.app.views[key] = view        # notifications + switch guards
+        return view
 
-        self._rows: dict = {}
-        self._render_list()
-        self._render_details()
+    def show_tab(self, key: str):
+        """Open the tab of an embedded view ("rules" / "builder")."""
+        view = self._embed(key)
+        self.tabs.set(TABS[key])
+        view.on_show()
+        return view
+
+    def _on_tab(self) -> None:
+        key = next(k for k, t in TABS.items() if t == self.tabs.get())
+        self._embed(key).on_show()
 
     # -- rendering -------------------------------------------------------
-    def _render_list(self) -> None:
-        for w in self.listframe.winfo_children():
-            w.destroy()
-        self._rows = {}
-        active = self.app.active_project.name
-        for name in self.app.projects.names():
-            is_active = name == active
-            row = ctk.CTkButton(
-                self.listframe, text=name, anchor="w", height=34,
-                fg_color=(view_color(self.key) if is_active else "transparent"),
-                text_color=("white" if is_active else ("gray10", "gray90")),
-                hover_color=("gray75", "gray25"),
-                command=lambda n=name: self._select(n))
-            row.grid(sticky="ew", padx=4, pady=2)
-            row.bind("<Double-Button-1>",
-                     lambda _e, n=name: self._edit(n))
-            self._rows[name] = row
-
-    def _render_details(self) -> None:
+    def _render(self) -> None:
         p = self.app.active_project
-        self.detail_name.configure(text=p.name)
-        self.detail_summary.configure(text=p.summary() or "(no actions)")
-        self.detail_out.configure(
-            text=f"Output: {p.output_dir or '(ask at run time)'}")
+        names = self.app.projects.names() or [p.name]
+        self.menu.configure(values=names)
+        self.menu.set(p.name)
+        out = p.output_dir or "the local data folder's output folder"
+        self.detail_summary.configure(
+            text=f"{p.summary() or '(no actions)'}\nOutput: {out}")
 
     def on_project_changed(self) -> None:
-        self._render_list()
-        self._render_details()
+        self._render()
 
     def on_show(self) -> None:
-        self._render_list()
-        self._render_details()
+        self._render()
+        key = next(k for k, t in TABS.items() if t == self.tabs.get())
+        if key in self.sub:
+            self.sub[key].on_show()
 
     # -- actions ---------------------------------------------------------
     def _select(self, name: str) -> None:
-        self.app.set_active_project(name)
-
-    def _edit(self, name: str | None = None) -> None:
-        """Open a project's recipe in the Rules view."""
-        if name and name != self.app.active_project.name:
-            if not self.app.set_active_project(name):
-                return
-        self.app.select("rules")
+        if not self.app.set_active_project(name):
+            self._render()                 # cancelled: undo the menu choice
 
     def _unique_name(self, base: str) -> str:
-        names = set(self.app.projects.names())
+        names = set(self.app.projects.names(include_no_change=True))
         if base not in names:
             return base
         i = 2
@@ -152,7 +168,7 @@ class ProjectsView(View):
         if not new or new.strip() == cur.name:
             return
         new = new.strip()
-        if new in self.app.projects.names():
+        if new in self.app.projects.names(include_no_change=True):
             messagebox.showerror("Rename", "A profile with that name exists.",
                                  parent=self)
             return

@@ -327,3 +327,39 @@ def test_fixing_the_zeros_later_keeps_the_same_ids(tmp_path, index):
     second = _read(m2)[0]
     assert (second[ml.COL_MRN], second[ml.COL_ACC]) == \
         (first[ml.COL_MRN], first[ml.COL_ACC])
+
+
+def test_no_change_profile_copies_studies_unchanged(tmp_path, index):
+    """The no-change profile is a plain bulk Q/R: no naming schema, no tag
+    changes, no object-type filters; the output is the archive's data."""
+    sc = "1.2.840.10008.5.1.4.1.1.7"
+    archive = _study("P1", "A1", n=2, extra={"InstitutionName": "TEST HOSP"})
+    archive.append(make_ct(PatientID="P1", AccessionNumber="A1",
+                           PatientName="TEST^P1",
+                           StudyInstanceUID=archive[0].StudyInstanceUID,
+                           SOPClassUID=sc, Modality="OT"))   # SC: kept
+    master = _master(tmp_path / "m.csv", [["A1", "P1", "x"]])
+    proj = Project(name="No change", no_change=True)        # no naming
+    with qr_scp(archive) as src, storage_scp() as (dest, received):
+        res, events = _run(_opts(tmp_path, master), proj, src, index,
+                           dest=dest)
+    assert (res.done, res.failed, res.objects) == (1, 0, 3)
+    row = _read(master)[0]
+    assert row[ml.COL_STATUS] == ml.DONE and row["Site"] == "x"
+    assert row[ml.COL_MRN] == row[ml.COL_ACC] == ""          # nothing new
+    assert events[0].new_mrn == ""
+    want = {str(d.SOPInstanceUID): d for d in archive}
+    out = list((tmp_path / "out").rglob("*.dcm"))
+    assert len(out) == 3 and len(received) == 3
+    for f in out:
+        ds = dcmread(str(f))
+        orig = want[str(ds.SOPInstanceUID)]
+        for kw in ("PatientID", "PatientName", "PatientBirthDate",
+                   "AccessionNumber", "StudyDate", "StudyInstanceUID",
+                   "SeriesInstanceUID"):
+            assert str(ds.get(kw)) == str(orig.get(kw)), kw
+        assert ds.get("InstitutionName") == orig.get("InstitutionName")
+    assert {str(d.PatientID) for d in received} == {"P1"}
+    # No crosswalk, no naming IDs in the index, no staging left behind.
+    assert not res.crosswalk_path
+    assert not list((tmp_path / "data" / ml.DATA_SUBDIR).rglob("*.dcm"))

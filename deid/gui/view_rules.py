@@ -200,22 +200,22 @@ class RulesView(View):
         self.body.grid_rowconfigure(1, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
-        top = ctk.CTkFrame(self.body, fg_color="transparent")
-        top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
-        ctk.CTkLabel(top, text="Editing profile:",
-                     font=ctk.CTkFont(size=14, weight="bold")).pack(
-            side="left")
-        self.proj_menu = ctk.CTkOptionMenu(
-            top, values=self.app.projects.names()
-            or [self.app.active_project.name],
-            command=self._pick_project, width=210, dynamic_resizing=False)
-        self.proj_menu.pack(side="left", padx=PAD)
-        ctk.CTkButton(top, text="Manage profiles…", width=130,
-                      fg_color="gray40", hover_color="gray30",
-                      command=lambda: self.app.select("projects")).pack(
-            side="left")
-        ctk.CTkButton(top, text="Open in Profile Builder", width=180,
-                      command=self._open_builder).pack(side="left", padx=PAD)
+        # Inside the Profiles screen the host picks / manages the profile;
+        # standalone (not used by the app today) the view has its own picker.
+        self.proj_menu = None
+        if not self.embedded:
+            top = ctk.CTkFrame(self.body, fg_color="transparent")
+            top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
+            ctk.CTkLabel(top, text="Editing profile:",
+                         font=ctk.CTkFont(size=14, weight="bold")).pack(
+                side="left")
+            self.proj_menu = ctk.CTkOptionMenu(
+                top, values=self.app.projects.names()
+                or [self.app.active_project.name],
+                command=self._pick_project, width=210, dynamic_resizing=False)
+            self.proj_menu.pack(side="left", padx=PAD)
+            ctk.CTkButton(top, text="Test on a sample", width=150,
+                          command=self._open_builder).pack(side="left")
 
         self.form = ctk.CTkScrollableFrame(self.body)
         self.form.grid(row=1, column=0, sticky="nsew", padx=PAD, pady=PAD)
@@ -227,6 +227,9 @@ class RulesView(View):
             side="left")
         self.saved_lbl = ctk.CTkLabel(bottom, text="", text_color=MUTED)
         self.saved_lbl.pack(side="left", padx=PAD)
+        ctk.CTkButton(bottom, text="Test on a sample ▸", width=160,
+                      fg_color="gray40", hover_color="gray30",
+                      command=self._open_builder).pack(side="right")
 
         self._rows: list[_RuleRow] = []
         self._baseline: dict | None = None
@@ -822,6 +825,8 @@ class RulesView(View):
         return snap is None or snap != self._baseline
 
     def _sync_proj_menu(self) -> None:
+        if self.proj_menu is None:
+            return
         names = self.app.projects.names() or [self.app.active_project.name]
         self.proj_menu.configure(values=names)
         self.proj_menu.set(self.app.active_project.name)
@@ -831,14 +836,14 @@ class RulesView(View):
             self._sync_proj_menu()
 
     def _open_builder(self) -> None:
-        """Evaluate this project on a sample in the Profile Builder. Unsaved
+        """Evaluate this project on a sample ("Test on a sample" tab). Unsaved
         edits are saved first (or discarded) so the builder sees them."""
         cur = self.app.active_project
         if cur.name in self.app.projects.names() and self.is_dirty():
             answer = messagebox.askyesnocancel(
                 "Unsaved changes",
-                f"Save your changes to “{cur.name}” before opening it in the "
-                "Profile Builder?\n\nYes = save · No = use the saved version "
+                f"Save your changes to “{cur.name}” before testing it on a "
+                "sample?\n\nYes = save · No = use the saved version "
                 "· Cancel = stay", parent=self)
             if answer is None:
                 return
@@ -875,7 +880,7 @@ class RulesView(View):
             return
         self._collect_into(self.app.active_project)
         self.app.save_active_project()
-        # Refresh other views (e.g. the Run view's action summary). This also
+        # Refresh other views (e.g. the De-identify view's profile summary). This also
         # reloads our own form, so set the confirmation label afterwards.
         self.app.notify_project_changed()
         self.saved_lbl.configure(text="Saved.")

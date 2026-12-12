@@ -1,6 +1,6 @@
 """Batch de-identification of local files to an output folder.
 
-The core de-id loop shared by the Run view (local files) and, later, the
+The core de-id loop shared by the De-identify view (local files) and, later, the
 receive/export queue. One :class:`Processor` is reused across the whole batch so
 UID remapping stays consistent within a study. Object/series drop rules run
 first: matching objects are dropped (omitted from the output) or quarantined
