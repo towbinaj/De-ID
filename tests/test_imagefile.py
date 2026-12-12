@@ -40,6 +40,57 @@ def test_redact_image_blanks_box(tmp_path):
     assert imagefile.redact(src, [], tmp_path / "x.png") == 0
 
 
+# One synthetic picture per image mode a scanner export can use. Each case:
+# (file name, mode, fill colour, expected output mode).
+_MODES = [
+    ("l.png", "L", 180, "L"),
+    ("rgb.png", "RGB", (180, 90, 40), "RGB"),
+    ("rgba.png", "RGBA", (180, 90, 40, 255), "RGBA"),
+    ("la.png", "LA", (180, 255), "LA"),          # grey + alpha: 2 channels
+    ("i16.png", "I;16", 40000, "I;16"),          # 16-bit grey
+    ("rgb.jpg", "RGB", (180, 90, 40), "RGB"),
+    ("l.jpg", "L", 180, "L"),
+    ("rgb.tif", "RGB", (180, 90, 40), "RGB"),
+    ("cmyk.tif", "CMYK", (10, 60, 120, 0), "CMYK"),
+]
+
+
+@pytest.mark.parametrize("name,mode,fill,want", _MODES,
+                         ids=[m[0] for m in _MODES])
+def test_redact_every_image_mode(tmp_path, name, mode, fill, want):
+    src = tmp_path / name
+    Image.new(mode, (40, 30), fill).save(src)
+    dest = tmp_path / "out" / name
+    assert imagefile.redact(src, [(5, 14, 8, 25)], dest) == 1
+    with Image.open(dest) as out:
+        assert out.mode == want and out.size == (40, 30)
+        rgba = np.asarray(out.convert("RGBA")) if mode != "I;16" else None
+        raw = np.asarray(out)
+    lossy = name.endswith(".jpg")
+    if rgba is not None:
+        box, rest = rgba[5:15, 8:26], rgba[22:, 30:]
+        if lossy:                    # JPEG smears the edges: check the inside
+            assert box[3:-3, 3:-3, :3].mean() < 15
+        else:
+            assert (box[..., :3] == 0).all()                  # blanked
+        assert (box[..., 3] == 255).all()                     # and opaque
+        assert rest[..., :3].max() > 30                       # rest untouched
+    else:
+        assert (raw[5:15, 8:26] == 0).all() and (raw[22:, 30:] == 40000).all()
+
+
+def test_redact_palette_image_keeps_colours(tmp_path):
+    src = tmp_path / "p.png"
+    Image.new("RGB", (40, 30), (200, 30, 30)).convert(
+        "P", palette=Image.Palette.ADAPTIVE).save(src)
+    dest = tmp_path / "out.png"
+    assert imagefile.redact(src, [(0, 9, 0, 9)], dest) == 1
+    with Image.open(dest) as out:
+        rgb = np.asarray(out.convert("RGB"))
+    assert (rgb[:10, :10] == 0).all()
+    assert tuple(rgb[20, 30]) == (200, 30, 30)    # colour, not palette index
+
+
 @pytest.mark.skipif(not ocr.available(), reason="no tesseract engine")
 def test_scan_image_flags_suspects_then_clean(tmp_path):
     src = _text_png(tmp_path / "face.png", "John 1234567")
