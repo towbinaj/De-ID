@@ -31,6 +31,16 @@ def _slug(name: str) -> str:
     return s or "project"
 
 
+# The built-in pass-through profile: Q/R De-ID retrieves studies and copies
+# them byte-for-byte (no tag, pixel, naming or object-type changes). Every
+# other run path refuses it; it is hidden from their profile lists.
+NO_CHANGE_NAME = "No change (Q/R only)"
+
+
+class NoChangeProfileError(ValueError):
+    """A de-identifying run path was handed the no-change profile."""
+
+
 def _us_date(yyyymmdd: str) -> str:
     s = str(yyyymmdd or "")
     return f"{s[4:6]}/{s[6:8]}/{s[:4]}" if len(s) == 8 and s.isdigit() else s
@@ -44,6 +54,9 @@ def _split_csvish(text: str) -> list[str]:
 @dataclass
 class Project:
     name: str = "New profile"
+    # Pass-through: Q/R De-ID copies retrieved studies unchanged (see
+    # NO_CHANGE_NAME). Never de-identifies; other workflows refuse it.
+    no_change: bool = False
 
     # -- Anonymization (standards-based) --------------------------------
     basic_profile: bool = True
@@ -164,6 +177,10 @@ class Project:
 
     def to_receiver_config(self) -> ReceiverConfig:
         """Map this Project onto the engine config (stages it supports today)."""
+        if self.no_change:
+            raise NoChangeProfileError(
+                f"“{self.name}” is a no-change profile: it only copies studies "
+                "in Q/R De-ID and cannot be used to de-identify.")
         mode = self.effective_date_mode()
         cfg = ReceiverConfig(
             basic_profile=self.basic_profile,
@@ -243,6 +260,9 @@ class Project:
 
     def summary(self) -> str:
         """One-line plain-English description of what this project will do."""
+        if self.no_change:
+            return ("No change — Q/R De-ID copies studies exactly as "
+                    "retrieved (original identifiers kept)")
         parts = []
         parts.append("PS3.15 Basic Profile" if self.basic_profile
                      else "NO Basic Profile")
@@ -305,8 +325,11 @@ class ProjectStore:
                 continue
         return out
 
-    def names(self) -> list[str]:
-        return [p.name for p in self.list()]
+    def names(self, include_no_change: bool = False) -> list[str]:
+        """Profile names. The no-change profile is left out unless asked
+        for: only Q/R De-ID can use it."""
+        return [p.name for p in self.list()
+                if include_no_change or not p.no_change]
 
     def load(self, name: str) -> Project | None:
         for p in self.list():
@@ -330,11 +353,24 @@ class ProjectStore:
         pseudonyms on PatientID / AccessionNumber, so a folder of mixed patients
         never collapses into one blank identity.
         """
-        existing = self.list()
+        existing = [p for p in self.list() if not p.no_change]
         if existing:
             return existing[0]
         proj = Project(name="Default (PS3.15 Basic)",
                        pseudonymize=True,
                        pseudonym_tags=["PatientID", "AccessionNumber"])
+        self.save(proj)
+        return proj
+
+    def ensure_no_change(self) -> Project:
+        """Return the no-change profile, creating it if there is none."""
+        for p in self.list():
+            if p.no_change:
+                return p
+        proj = Project(name=NO_CHANGE_NAME, no_change=True,
+                       basic_profile=False, remove_private=False,
+                       date_mode="keep", age_cap=False)
+        if self.path_for(proj.name).exists():   # never clobber a user profile
+            proj.name += " (built-in)"
         self.save(proj)
         return proj

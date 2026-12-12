@@ -608,7 +608,7 @@ class ProfileBuilderView(View):
         name = (dlg.get_input() or "").strip()
         if not name:
             return
-        if name in self.app.projects.names():
+        if name in self.app.projects.names(include_no_change=True):
             messagebox.showerror("Profile Builder", f"A profile named "
                                  f"“{name}” already exists.", parent=self)
             return

@@ -137,3 +137,27 @@ def test_existing_project_files_take_the_new_date_options(tmp_path, monkeypatch)
         "first_study", "20100101", True)
     cfg = q.to_receiver_config()
     assert cfg.date_mode == "first_study" and cfg.date_first_study == "20100101"
+
+
+def test_no_change_profile_is_qr_only(tmp_path, monkeypatch):
+    import pytest
+    from deid.project import (NO_CHANGE_NAME, NoChangeProfileError, Project,
+                              ProjectStore)
+    monkeypatch.setenv("DEID_DATA", str(tmp_path / "data"))
+    store = ProjectStore()
+    nc = store.ensure_no_change()
+    assert nc.no_change and nc.name == NO_CHANGE_NAME
+    assert store.ensure_no_change().name == nc.name        # idempotent
+    assert len([p for p in store.list() if p.no_change]) == 1
+    # Hidden from every profile list except Q/R De-ID's.
+    assert NO_CHANGE_NAME not in store.names()
+    assert NO_CHANGE_NAME in store.names(include_no_change=True)
+    # Never picked as the default, and it can never de-identify.
+    default = store.ensure_default()
+    assert not default.no_change
+    with pytest.raises(NoChangeProfileError):
+        nc.to_receiver_config()
+    assert "No change" in nc.summary()
+    # Survives a save / load round trip.
+    assert store.load(NO_CHANGE_NAME).no_change
+    assert not Project.from_dict({"name": "old"}).no_change

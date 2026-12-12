@@ -19,6 +19,13 @@ For each eligible row of a CSV/XLSX master list:
 6. **Write back** status + new name / MRN / accession into new columns of the
    master list row (existing data is never overwritten).
 
+With the **no-change** profile (``Project.no_change``) steps 2 and 4 are
+skipped: no naming schema, no de-identification and no object-type filters;
+each retrieved object is copied byte-for-byte into the output folder (as
+``<PatientID>/<StudyUID>/<SeriesUID>/<SOPUID>.dcm``) and optionally sent. The
+write-back records status / date / note only. Such output holds the original
+identifiers - it is a plain bulk retrieve, not a de-identified copy.
+
 Rows already ``done`` are skipped, so a later run only processes new rows
 (and, with *retry*, failed / not-found / ambiguous ones). Pause / resume /
 stop and a fail-streak auto-pause work through :class:`RunControl`. If the
@@ -276,6 +283,7 @@ class QrDeidRun:
                  scu_module=None):
         from ..net import scu as _scu
         self.opts = opts
+        self.passthrough = bool(getattr(project, "no_change", False))
         self.project = workflow_project(project)
         self.schema = nm.NamingSchema.from_dict(project.naming)
         self.source, self.dest = source, dest
@@ -297,8 +305,10 @@ class QrDeidRun:
         self._local = threading.local()
         self._seq = 0
         self.assigner = nm.NamingAssigner(index, project.name, self.schema)
-        self.pseudonymizer = self._pseudonymizer()
-        self.drop_rules = self.project.effective_drop_rules()
+        self.pseudonymizer = (None if self.passthrough
+                              else self._pseudonymizer())
+        self.drop_rules = ([] if self.passthrough
+                           else self.project.effective_drop_rules())
         self.qroot = paths.quarantine_dir() / _slug(project.name)
         self.staging = job_dir(opts.master_path) / "staging"
         self.partial = Path(opts.out_dir) / ".deid-partial"
@@ -507,6 +517,8 @@ class QrDeidRun:
         if len(plan.studies) > 1:
             plan.review.append(f"{len(plan.studies)} studies matched; "
                                "all retrieved")
+        if self.passthrough:
+            return plan, "", ""            # no naming: copied unchanged
         subj = row.get(o.subject_col).strip() if o.subject_col else ""
         stud = row.get(o.study_col).strip() if o.study_col else ""
         for i, st in enumerate(plan.studies):
@@ -592,6 +604,19 @@ class QrDeidRun:
                 note = (f"archive listed {st.expected} objects, "
                         f"{got.saved} received")
 
+            if self.passthrough:
+                # 4'. no-change profile: copy as retrieved, then publish
+                self._phase(token, f"{label}: copying {got.saved} object(s)")
+                copied, bad = _copy_unchanged(sorted(stage.glob("*.dcm")),
+                                              partial)
+                if self.ctl.stopped:
+                    raise Stopped()
+                if bad:
+                    raise _RowFailed(f"{bad} object(s) could not be copied")
+                written = _publish(partial, Path(self.opts.out_dir), copied)
+                self._send(token, label, written)
+                return len(written), note
+
             # 4. de-identify (tags only) into a partial folder, then publish
             self._phase(token, f"{label}: de-identifying {got.saved} object(s)")
             proc = self._processor()
@@ -623,25 +648,28 @@ class QrDeidRun:
                     note, "nothing left to write after filters") if x)
 
             # 5. send
-            if self.dest is not None and written:
-                self._phase(token, f"{label}: sending {len(written)} "
-                                   "object(s)")
-                sent = self.scu.c_store(self.my_ae, self.dest, written,
-                                        timeout=self.opts.timeout,
-                                        tls_args=self._tls(self.dest))
-                if sent.failed:
-                    raise _RowFailed(
-                        f"send failed ({sent.failed} of {sent.total}); the "
-                        "de-identified copy is in the output folder")
+            self._send(token, label, written)
             return len(written), note
         finally:
             shutil.rmtree(stage, ignore_errors=True)    # staged originals
             shutil.rmtree(partial, ignore_errors=True)
 
+    def _send(self, token: str, label: str, written: list) -> None:
+        if self.dest is None or not written:
+            return
+        self._phase(token, f"{label}: sending {len(written)} object(s)")
+        sent = self.scu.c_store(self.my_ae, self.dest, written,
+                                timeout=self.opts.timeout,
+                                tls_args=self._tls(self.dest))
+        if sent.failed:
+            what = "copy" if self.passthrough else "de-identified copy"
+            raise _RowFailed(f"send failed ({sent.failed} of {sent.total}); "
+                             f"the {what} is in the output folder")
+
     # -- main loop -----------------------------------------------------------
     def run(self) -> QrDeidResult:
         o, r = self.opts, self.result
-        problems = self.schema.problems()
+        problems = [] if self.passthrough else self.schema.problems()
         if problems:
             r.message = "Naming schema: " + " ".join(problems)
             return r
@@ -722,6 +750,26 @@ class QrDeidRun:
 
 class _RowFailed(Exception):
     pass
+
+
+def _copy_unchanged(files, partial: Path) -> tuple[list, int]:
+    """Copy retrieved objects byte-for-byte into ``partial``, laid out like
+    de-identified output (patient / study / series / SOP). ``(written, failed)``.
+    """
+    import pydicom
+    from .fileproc import _out_relpath
+    written, failed = [], 0
+    for src in files:
+        try:
+            ds = pydicom.dcmread(str(src), stop_before_pixels=True,
+                                 force=True)
+            dest = partial / _out_relpath(ds, Path(src))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            written.append(str(dest))
+        except Exception:  # noqa: BLE001 - counted; no values logged
+            failed += 1
+    return written, failed
 
 
 def _publish(partial: Path, out: Path, written: list) -> list:

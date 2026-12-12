@@ -68,10 +68,18 @@ class App(*_APP_BASES):
         self.projects = ProjectStore()
         self.pseudonyms = PseudonymIndex()
         self.destinations = config.load_destinations()
+        # The built-in pass-through profile for plain Q/R (Q/R De-ID only).
+        try:
+            self.projects.ensure_no_change()
+        except OSError:
+            pass
 
-        # Resolve the active project (remembered, else first/default).
-        self.active_project = (self.projects.load(self.settings.active_project)
-                               or self.projects.ensure_default())
+        # Resolve the active project (remembered, else first/default). The
+        # no-change profile is never active: it cannot de-identify.
+        remembered = self.projects.load(self.settings.active_project)
+        self.active_project = (remembered if remembered is not None
+                               and not remembered.no_change
+                               else self.projects.ensure_default())
 
         ctk.set_appearance_mode(self.settings.appearance)
         ctk.set_default_color_theme("blue")
@@ -351,7 +359,8 @@ class App(*_APP_BASES):
                     self.refresh_project_menu()   # undo the menu's selection
                     return False
         proj = self.projects.load(name)
-        if proj is None:
+        if proj is None or proj.no_change:
+            self.refresh_project_menu()
             return False
         self.active_project = proj
         self.settings.active_project = name
