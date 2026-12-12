@@ -16,8 +16,10 @@ The app is separate from (and does not import) the DICOM Toolkit. The engine was
 copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
 
 ## What it adds over the Toolkit's de-id tab
-- **Quick de-identify**: a guided front-door view (drop folder → header-scan
-  preview → one click). The preview counts **distinct patients** and warns, with a
+- **De-identify** (`view_deid.py`, key `deid`; replaced the former Quick
+  and Run views, whose old keys alias to it in `app._VIEW_ALIASES`): the
+  front-door view (drop files / folder → header-scan preview → one click,
+  BatchRunner progress + Retry failed via `requeue`). The preview counts **distinct patients** and warns, with a
   one-click fix, when a run would collapse a mixed folder into one blank identity
   (`engine/scan.py`); the default project keeps patients separate out of the box.
 - **Profiles** (`Project` in code): a named JSON config bundling tag rules + dates + object types +
@@ -201,15 +203,15 @@ hooks or signing unless asked.
 - Pre-run checks live in one place, `deid/preflight.py` (`check(project,
   workflow, scan=None)` → a refusal and/or warnings: no-change profile, Basic
   Profile off with no rules, patients merging, Q/R naming schema). Every run
-  path (Quick, Run, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it
+  path (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it
   with `gui/runpanel.confirm_preflight`; add new pre-run rules there (with
   tests), not in a view.
 - Every workflow view uses the shared `gui/runpanel.RunPanel` (Start /
   Pause / Stop row, progress bars, status + detail lines, an `extra` slot for
   view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
-  Quick / Run keep `BatchRunner` for per-file progress (panel with `bars=()`).
-- GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
-  Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
+  De-identify keeps `BatchRunner` for per-file progress (panel `bars=()`).
+- GUI: a left nav-rail switches focused views (Pixel PHI Scan · De-identify · Projects ·
+  Rules · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
   Profile Builder | Config: Settings · Echo All); the rail scrolls on short windows; build panels lazily, keep heavy
   work off the UI thread.
 - Settings (`view_settings.py`) mirrors the Toolkit's panel layout

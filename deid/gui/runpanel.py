@@ -1,5 +1,5 @@
 """The shared run panel: the Start / Pause / Stop row, progress bar(s) and
-status lines every workflow view uses (Quick, Run, De-ID on Disk, Q/R De-ID,
+status lines every workflow view uses (De-identify, De-ID on Disk, Q/R De-ID,
 Queue), plus :func:`confirm_preflight`, which shows a :mod:`deid.preflight`
 result the same way everywhere.
 

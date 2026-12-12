@@ -55,7 +55,7 @@ def test_qr_needs_a_usable_naming_schema():
     res = pf.check(Project(name="X", naming=bad), pf.QRDEID)
     assert res.refusal.key == pf.NAMING and "Fix" in res.refusal.message
     # Other workflows don't care about the naming schema.
-    assert pf.check(Project(name="X"), pf.RUN).ok
+    assert pf.check(Project(name="X"), pf.DEID).ok
 
 
 @pytest.mark.parametrize("wf", ALL)
@@ -76,21 +76,21 @@ def test_deid_off_message_fits_the_workflow():
 
 def test_patients_merged_warning_needs_a_scan():
     p = Project(name="plain", basic_profile=True, pseudonymize=False)
-    assert pf.check(p, pf.RUN).ok                    # no scan, no warning
-    assert pf.check(p, pf.RUN, scan=_scan(1)).ok     # one patient: fine
-    res = pf.check(p, pf.QUICK, scan=_scan(3))
+    assert pf.check(p, pf.DEID).ok                    # no scan, no warning
+    assert pf.check(p, pf.DEID, scan=_scan(1)).ok     # one patient: fine
+    res = pf.check(p, pf.DEID, scan=_scan(3))
     (w,) = res.warnings
     assert w.key == pf.PATIENTS_MERGED and w.fix == "separate"
-    assert "Keep patients separate" in w.message     # Quick has the button
-    assert "Rules" in pf.check(p, pf.RUN, scan=_scan(3)).warnings[0].message
+    assert "Keep patients separate" in w.message     # De-identify has the button
+    assert "Rules" in pf.check(p, pf.QUEUE, scan=_scan(3)).warnings[0].message
     # Per-patient pseudonyms keep them apart.
     p.pseudonymize, p.pseudonym_tags = True, ["PatientID"]
-    assert pf.check(p, pf.QUICK, scan=_scan(3)).ok
+    assert pf.check(p, pf.DEID, scan=_scan(3)).ok
 
 
 def test_deid_off_does_not_also_warn_about_merging():
     p = Project(name="off", basic_profile=False)
-    res = pf.check(p, pf.RUN, scan=_scan(3))
+    res = pf.check(p, pf.DEID, scan=_scan(3))
     assert res.has(pf.DEID_OFF)
     # Basic Profile off keeps original IDs: no merge warning on top.
     assert not res.has(pf.PATIENTS_MERGED)
