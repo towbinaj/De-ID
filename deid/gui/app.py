@@ -38,18 +38,20 @@ from .view_viewer import ViewerView
 from .view_taglist import TagListView
 from .view_compare import CompareView
 
-# Order of the nav-rail. Pixel PHI Scan leads (verify burned-in PHI first), then
-# De-identify as the front door, then profiles and the other run paths.
-NAV_VIEWS = [PixelScanView, DeidentifyView, ProjectsView, OnDiskView,
-             QrDeidView, PseudonymsView, QueueView]
+# The nav-rail, in task-shaped groups: set a profile up, run it, check the
+# results, look after the local data, configure the app. Each group can be
+# collapsed from its header (remembered in ``Settings.nav_collapsed``).
+NAV_GROUPS = [
+    ("PREPARE", [ProjectsView]),
+    ("RUN", [DeidentifyView, OnDiskView, QrDeidView, QueueView]),
+    ("CHECK", [PixelScanView, ViewerView, TagListView, CompareView]),
+    ("DATA", [PseudonymsView]),
+    ("CONFIG", [SettingsView, EchoAllView]),
+]
 # Keys of views merged into others (a remembered last view still opens).
 _VIEW_ALIASES = {"quick": "deid", "run": "deid"}
 # Views that live as tabs of the Profiles screen (view_projects.TABS).
 _PROFILE_TABS = ("rules", "builder")
-# Tools: the OHIF viewer and header inspection (ported from the DICOM
-# Toolkit). Rules and Profile Builder are tabs of the Profiles screen.
-TOOL_VIEWS = [ViewerView, TagListView, CompareView]
-CONFIG_VIEWS = [SettingsView, EchoAllView]
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
 
@@ -111,6 +113,7 @@ class App(*_APP_BASES):
         self.views: dict[str, ctk.CTkFrame] = {}
         self._view_classes: dict[str, type] = {}
         self._buttons: dict[str, ctk.CTkButton] = {}
+        self._view_group: dict[str, str] = {}
         self._register_views()
 
         self._build_statusbar()
@@ -288,32 +291,69 @@ class App(*_APP_BASES):
         self._update_proj_status()
 
     def _register_views(self) -> None:
-        def add_group(label, classes):
-            ctk.CTkLabel(self._nav_host, text=label,
-                         font=ctk.CTkFont(size=11, weight="bold"),
-                         text_color=MUTED).pack(anchor="w", padx=8,
-                                                pady=(8, 1))
+        saved = self.settings.nav_collapsed
+        collapsed = set(saved) if isinstance(saved, list) else set()
+        self._nav_groups: dict[str, dict] = {}
+        for label, classes in NAV_GROUPS:
+            header = ctk.CTkButton(
+                self._nav_host, text="", anchor="w", height=22,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                fg_color="transparent", text_color=MUTED,
+                hover_color=("gray80", "gray25"),
+                command=lambda g=label: self.toggle_nav_group(g))
+            header.pack(fill="x", padx=2, pady=(6, 0))
+            items = ctk.CTkFrame(self._nav_host, fg_color="transparent")
+            keys = []
             for cls in classes:
                 key = cls.key
+                keys.append(key)
                 self._view_classes[key] = cls
-                item = ctk.CTkFrame(self._nav_host, fg_color="transparent")
-                item.pack(fill="x", padx=0, pady=1)
-                ctk.CTkFrame(item, width=5, height=30, corner_radius=3,
+                self._view_group[key] = label
+                item = ctk.CTkFrame(items, fg_color="transparent")
+                item.pack(fill="x", padx=0, pady=0)
+                ctk.CTkFrame(item, width=5, height=24, corner_radius=3,
                              fg_color=view_color(key)).pack(side="left",
                                                             padx=(0, 6))
                 btn = ctk.CTkButton(
                     item, text=getattr(cls, "nav_title", "") or cls.title,
-                    anchor="w", height=32,
+                    anchor="w", height=28,
                     font=ctk.CTkFont(size=14), fg_color="transparent",
                     text_color=("gray10", "gray90"),
                     hover_color=("gray75", "gray25"),
                     command=lambda k=key: self.select(k))
                 btn.pack(side="left", fill="x", expand=True)
                 self._buttons[key] = btn
+            self._nav_groups[label] = {"header": header, "items": items,
+                                       "keys": keys, "open": True}
+            self._set_group_open(label, label not in collapsed)
 
-        add_group("WORKFLOW", NAV_VIEWS)
-        add_group("TOOLS", TOOL_VIEWS)
-        add_group("CONFIG", CONFIG_VIEWS)
+    def _set_group_open(self, label: str, is_open: bool) -> None:
+        g = self._nav_groups[label]
+        g["open"] = is_open
+        g["header"].configure(text=("▾  " if is_open else "▸  ") + label)
+        if is_open:
+            g["items"].pack(fill="x", padx=0, pady=0, after=g["header"])
+        else:
+            g["items"].pack_forget()
+
+    def toggle_nav_group(self, label: str) -> None:
+        """Collapse / expand one nav group and remember it."""
+        g = self._nav_groups.get(label)
+        if g is None:
+            return
+        # The group holding the open view stays open: its highlight is
+        # the only "you are here" marker in the rail.
+        if g["open"] and getattr(self, "_current", None) in g["keys"]:
+            return
+        self._set_group_open(label, not g["open"])
+        self._save_nav_groups()
+
+    def _save_nav_groups(self) -> None:
+        closed = [name for name, grp in self._nav_groups.items()
+                  if not grp["open"]]
+        if closed != self.settings.nav_collapsed:
+            self.settings.nav_collapsed = closed
+            self.settings.save()
 
     # -- view switching --------------------------------------------------
     def _ensure_view(self, key: str):
@@ -341,6 +381,10 @@ class App(*_APP_BASES):
         view = self._ensure_view(key)
         if view is None:
             return
+        group = self._view_group.get(key)
+        if group and not self._nav_groups[group]["open"]:
+            self._set_group_open(group, True)   # show where we are
+            self._save_nav_groups()
         view.tkraise()
         if hasattr(view, "on_show"):
             view.on_show()

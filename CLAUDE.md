@@ -106,10 +106,12 @@ hooks or signing unless asked.
   or a list), `updater.py`, `queue.py`, `net/` (`scu.py` echo / find / get /
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe.
-- `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; nav order Pixel PHI Scan ·
-  De-identify · Profiles · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue |
-  Tools: Viewer · Tag Lister · Tag Compare | Config: Settings · Echo All. The
-  rail scrolls on short windows; build panels lazily; keep heavy work off the
+- `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
+  `app.NAV_GROUPS` (Prepare: Profiles | Run: De-identify · De-ID on Disk ·
+  Q/R De-ID · Queue | Check: Pixel PHI Scan · Viewer · Tag Lister · Tag
+  Compare | Data: Pseudonyms | Config: Settings · Echo All). Group headers
+  collapse / expand (`Settings.nav_collapsed`); the group holding the open
+  view always stays expanded. The rail scrolls on short windows; build panels lazily; keep heavy work off the
   UI thread (`widgets.py` helpers, `batch.py` runner).
   - **De-identify** (`view_deid.py`, key `deid`) replaced the Quick and Run
     views; their old keys alias to it in `app._VIEW_ALIASES`. It keeps

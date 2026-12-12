@@ -41,6 +41,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 Full guides are in [`docs/`](docs/); the short version:
 
+The left rail groups the screens by task: **Prepare** (Profiles), **Run**
+(De-identify, De-ID on Disk, Q/R De-ID, Queue), **Check** (Pixel PHI Scan,
+Viewer, Tag Lister, Tag Compare), **Data** (Pseudonyms) and **Config**
+(Settings, Echo All). Click a group's header to collapse it; De-ID remembers
+which groups you collapsed.
+
 - **De-identify** — the front door for local files: drop files or a folder,
   read a plain-English preview, press one button, using the active profile
   (**Edit rules** jumps to its recipe). Progress, per-folder failures and
@@ -94,7 +100,7 @@ Full guides are in [`docs/`](docs/); the short version:
   set an **allowed calling-AE list** in Settings when you intend to receive from
   another host. Outgoing TLS **verifies the peer certificate** by default, with
   optional hostname checking and certificate **pinning** per destination.
-- **Tools** — a **Viewer** (the bundled OHIF viewer, served from `127.0.0.1`
+- **Check tools** — a **Viewer** (the bundled OHIF viewer, served from `127.0.0.1`
   only), and **Tag Lister** and **Tag Compare** (header inspection and diffs,
   with PHI flags). → [docs/tools.md](docs/tools.md)
 - **Settings** (Config) — laid out like the DICOM Toolkit's: **My AE Title**

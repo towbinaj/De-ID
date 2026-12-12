@@ -31,6 +31,8 @@ class Settings:
     ui_scale: float = 1.15
     window_geometry: str = ""
     last_view: str = "projects"
+    # Nav-rail groups the user collapsed (by group label, e.g. "CONFIG").
+    nav_collapsed: list = field(default_factory=list)
     # Viewer: what a drop does when it holds several studies - "pick" lists
     # them to choose from, "open" opens them all at once. One study always
     # opens straight away.
