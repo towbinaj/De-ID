@@ -75,6 +75,10 @@ class QrDeidOptions:
     out_dir: str = ""
     workers: int = 2
     retry_failed: bool = False
+    # Excel drops leading zeros (0012345 -> 12345): match all-digit MRNs and
+    # accessions ignoring them, and retry a not-found accession as "ends
+    # with" (filtered back to a zero-insensitive exact match).
+    ignore_leading_zeros: bool = True
     fail_streak_limit: int = 5     # auto-pause after N failed rows in a row
     timeout: int = 60              # C-FIND / association timeout (s)
     get_timeout: int = 300         # C-GET DIMSE timeout (s)
@@ -110,10 +114,18 @@ class QrDeidResult:
     pending: int = 0               # results still waiting for the master file
 
 
+def zero_key(value: str) -> str:
+    """``value`` with leading zeros ignored when it is all digits
+    (``0012345`` and ``12345`` compare equal); other values unchanged."""
+    v = (value or "").strip()
+    return (v.lstrip("0") or "0") if v.isdigit() else v
+
+
 @dataclass
 class _Study:
     uid: str
     patient_id: str
+    accession: str = ""         # the archive's own accession
     date: str = ""
     expected: int = 0
     assignment: nm.Assignment | None = None
@@ -126,6 +138,7 @@ class _Plan:
     mrn: str
     studies: list = field(default_factory=list)
     review: list = field(default_factory=list)     # notes that flag review
+    notes: list = field(default_factory=list)      # informational notes
     token: str = ""
 
 
@@ -436,28 +449,52 @@ class QrDeidRun:
         acc = row.get(o.accession_col).strip()
         mrn = row.get(o.mrn_col).strip() if o.mrn_col else ""
         plan = _Plan(row, acc, mrn)
-        ident = self.scu.build_query(
-            "STUDY", AccessionNumber=acc, PatientID=mrn,
-            **{k: "" for k in _FIND_KEYS if k != "PatientID"})
-        res = self.scu.c_find(self.my_ae, self.source, ident,
-                              timeout=o.timeout, tls_args=self._tls(self.source))
-        if not res.ok:
-            return plan, ml.FAILED, f"query failed: {res.message}"
-        studies: dict = {}
-        for ds in res.datasets:
-            uid = str(getattr(ds, "StudyInstanceUID", "") or "").strip()
-            pid = str(getattr(ds, "PatientID", "") or "").strip()
-            got_acc = str(getattr(ds, "AccessionNumber", "") or "").strip()
-            if not uid or (got_acc and got_acc != acc):
-                continue                   # archive matched loosely: ignore
-            if mrn and pid and pid != mrn:
-                continue
-            try:
-                n = int(getattr(ds, "NumberOfStudyRelatedInstances", 0) or 0)
-            except (TypeError, ValueError):
-                n = 0
-            studies.setdefault(uid, _Study(
-                uid, pid or mrn, str(getattr(ds, "StudyDate", "") or ""), n))
+        zeros = o.ignore_leading_zeros
+        same = zero_key if zeros else (lambda v: (v or "").strip())
+
+        def find(acc_query: str):
+            # With zeros ignored the MRN is checked here, not in the query:
+            # the archive may hold it with zeros the file lost (any width).
+            ident = self.scu.build_query(
+                "STUDY", AccessionNumber=acc_query,
+                PatientID="" if zeros else mrn,
+                **{k: "" for k in _FIND_KEYS if k != "PatientID"})
+            res = self.scu.c_find(self.my_ae, self.source, ident,
+                                  timeout=o.timeout,
+                                  tls_args=self._tls(self.source))
+            if not res.ok:
+                return None, res.message
+            found: dict = {}
+            for ds in res.datasets:
+                uid = str(getattr(ds, "StudyInstanceUID", "") or "").strip()
+                pid = str(getattr(ds, "PatientID", "") or "").strip()
+                got_acc = str(getattr(ds, "AccessionNumber", "") or "").strip()
+                if not uid or (got_acc and same(got_acc) != same(acc)):
+                    continue               # archive matched loosely: ignore
+                if mrn and pid and same(pid) != same(mrn):
+                    continue
+                try:
+                    n = int(getattr(ds, "NumberOfStudyRelatedInstances", 0)
+                            or 0)
+                except (TypeError, ValueError):
+                    n = 0
+                found.setdefault(uid, _Study(
+                    uid, pid or mrn, got_acc or acc,
+                    str(getattr(ds, "StudyDate", "") or ""), n))
+            return found, ""
+
+        studies, err = find(acc)
+        if studies is None:
+            return plan, ml.FAILED, f"query failed: {err}"
+        if not studies and zeros and acc.isdigit():
+            # Excel may have dropped the accession's leading zeros: ask for
+            # accessions ending in these digits; find() keeps only those
+            # equal once leading zeros are ignored (never 9912345 for 12345).
+            studies, err = find("*" + zero_key(acc))
+            if studies is None:
+                return plan, ml.FAILED, f"query failed: {err}"
+            if studies:
+                plan.notes.append("accession matched ignoring leading zeros")
         if not studies:
             return plan, ml.NOT_FOUND, "no study with this accession" + (
                 " and MRN" if mrn else "") + " on the archive"
@@ -473,7 +510,10 @@ class QrDeidRun:
         subj = row.get(o.subject_col).strip() if o.subject_col else ""
         stud = row.get(o.study_col).strip() if o.study_col else ""
         for i, st in enumerate(plan.studies):
-            key = acc if len(plan.studies) == 1 else f"{acc}|{st.uid}"
+            # Keyed on the archive's accession, so fixing the zeros in the
+            # file later doesn't make this a new study.
+            st_acc = st.accession or acc
+            key = st_acc if len(plan.studies) == 1 else f"{st_acc}|{st.uid}"
             a = self.assigner.assign(st.patient_id, key, subject=subj,
                                      study=stud if i == 0 else "")
             if not a.ok:
@@ -511,7 +551,8 @@ class QrDeidRun:
         self._phase(token, None)
         status = ml.DONE_REVIEW if notes else ml.DONE
         summary = f"{objects} object(s)"
-        self._record(plan, status, "; ".join([summary] + notes), objects)
+        self._record(plan, status, "; ".join([summary] + plan.notes + notes),
+                     objects)
 
     def _one_study(self, plan: _Plan, st: _Study, n: int) -> tuple[int, str]:
         from . import fileproc

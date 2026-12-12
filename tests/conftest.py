@@ -106,8 +106,8 @@ def qr_scp(datasets, find_log=None):
     """A throwaway local Query/Retrieve SCP (C-FIND + C-GET, both roots).
 
     ``datasets`` is the synthetic "archive" (a list, may be changed while the
-    server runs). C-FIND matches exact values or a trailing ``*`` on the
-    identifier's non-empty keys at STUDY level and returns one response per
+    server runs). C-FIND matches exact values or wildcards on the
+    identifier's non-empty keys (``*`` / ``?`` wildcards anywhere) at STUDY level and returns one response per
     study; C-GET sends every object of the matching studies. Each C-FIND
     identifier is appended to ``find_log`` when given.
     """
@@ -126,8 +126,9 @@ def qr_scp(datasets, find_log=None):
             if kw in ("QueryRetrieveLevel", "") or elem.value in ("", None):
                 continue
             want, have = str(elem.value), str(getattr(ds, kw, ""))
-            if want.endswith("*"):
-                if not have.startswith(want[:-1]):
+            if "*" in want or "?" in want:         # DICOM wildcards
+                import fnmatch
+                if not fnmatch.fnmatchcase(have, want):
                     return False
             elif have != want:
                 return False

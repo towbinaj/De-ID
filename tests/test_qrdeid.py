@@ -270,3 +270,60 @@ def test_workflow_project_strips_stamped_tags():
     assert w.pseudonym_tags == ["StudyID"]
     assert not w.morph_enabled and not w.ocr_enabled
     assert p.pseudonym_tags == ["PatientID", "StudyID"]   # original intact
+
+
+def test_zero_key():
+    assert qrdeid.zero_key("0012345") == qrdeid.zero_key("12345") == "12345"
+    assert qrdeid.zero_key("000") == "0"
+    assert qrdeid.zero_key("ACC001") == "ACC001"        # not all digits
+
+
+def test_leading_zeros_lost_by_excel_still_match(tmp_path, index):
+    # Archive holds 8-digit, 6-digit and outside (10-digit) values with
+    # leading zeros; the master list has some zeros stripped, some not.
+    archive = (_study("00123456", "0000777") + _study("012345", "0888")
+               + _study("0000099999", "55501") + _study("00123456", "9777"))
+    master = _master(tmp_path / "m.csv", [
+        ["777", "123456", ""],           # both stripped (8-digit MRN)
+        ["0888", "12345", ""],           # accession intact, 6-digit MRN cut
+        ["55501", "99999", ""],          # outside MRN cut
+        ["777", "999", ""],              # MRN that doesn't match: not pulled
+    ])
+    find_log = []
+    with qr_scp(archive, find_log=find_log) as src:
+        res, events = _run(_opts(tmp_path, master), _project(), src, index)
+    rows = _read(master)
+    assert [r[ml.COL_STATUS] for r in rows] == [ml.DONE, ml.DONE, ml.DONE,
+                                                ml.NOT_FOUND]
+    assert "ignoring leading zeros" in rows[0][ml.COL_NOTE]
+    assert "ignoring leading zeros" not in rows[1][ml.COL_NOTE]
+    # 9777 ends in 777 but is never taken for 777.
+    assert len(list((tmp_path / "out").rglob("*.dcm"))) == 6
+    # The fallback is an "ends with" query on the accession only.
+    assert any(str(getattr(i, "AccessionNumber", "")) == "*777"
+               for i in find_log)
+    assert all("123456" not in e.note for e in events)
+
+
+def test_leading_zero_matching_can_be_turned_off(tmp_path, index):
+    archive = _study("00123456", "0000777")
+    master = _master(tmp_path / "m.csv", [["777", "123456", ""]])
+    with qr_scp(archive) as src:
+        res, _ = _run(_opts(tmp_path, master, ignore_leading_zeros=False),
+                      _project(), src, index)
+    assert res.not_found == 1
+
+
+def test_fixing_the_zeros_later_keeps_the_same_ids(tmp_path, index):
+    archive = _study("00123456", "0000777")
+    master = _master(tmp_path / "m.csv", [["777", "123456", ""]])
+    with qr_scp(archive) as src:
+        _run(_opts(tmp_path, master), _project(), src, index)
+        first = _read(master)[0]
+        # The user corrects the cell; a fresh list re-runs that study.
+        m2 = _master(tmp_path / "m2.csv", [["0000777", "00123456", ""]])
+        _run(_opts(tmp_path, m2, out_dir=str(tmp_path / "out2")), _project(),
+             src, index)
+    second = _read(m2)[0]
+    assert (second[ml.COL_MRN], second[ml.COL_ACC]) == \
+        (first[ml.COL_MRN], first[ml.COL_ACC])
