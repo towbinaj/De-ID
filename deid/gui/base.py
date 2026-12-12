@@ -15,11 +15,21 @@ class View(ctk.CTkFrame):
     title = "View"
     description = ""
 
-    def __init__(self, master, app, **kw):
+    def __init__(self, master, app, *, embedded: bool = False, **kw):
         super().__init__(master, fg_color="transparent", **kw)
         self.app = app
+        # Embedded: a tab inside another view (e.g. Rules inside Profiles) -
+        # no title header, and the body fills the host.
+        self.embedded = embedded
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
+
+        if embedded:
+            self.body = ctk.CTkFrame(self, fg_color="transparent")
+            self.body.grid(row=1, column=0, sticky="nsew")
+            self.body.grid_columnconfigure(0, weight=1)
+            self.build()
+            return
 
         accent = view_color(self.key)
         header = ctk.CTkFrame(self, fg_color="transparent")
