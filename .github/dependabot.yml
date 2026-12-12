@@ -1,0 +1,20 @@
+# Dependabot version updates: GitHub Actions only.
+#
+# Python packages are deliberately left out: their pins in requirements.txt
+# are changed by hand (a bump can break the PyInstaller build), and known
+# vulnerabilities in them still arrive as Dependabot security alerts / PRs,
+# which are switched on in the repository settings, not here.
+#
+# Merging one of these PRs never cuts a release: CI only releases when the
+# commit subject line carries a [release] marker.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "CI"
