@@ -125,7 +125,7 @@ class ProjectsView(View):
         self.app.select("rules")
 
     def _unique_name(self, base: str) -> str:
-        names = set(self.app.projects.names())
+        names = set(self.app.projects.names(include_no_change=True))
         if base not in names:
             return base
         i = 2
@@ -152,7 +152,7 @@ class ProjectsView(View):
         if not new or new.strip() == cur.name:
             return
         new = new.strip()
-        if new in self.app.projects.names():
+        if new in self.app.projects.names(include_no_change=True):
             messagebox.showerror("Rename", "A profile with that name exists.",
                                  parent=self)
             return

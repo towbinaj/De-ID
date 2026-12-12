@@ -299,12 +299,12 @@ class QrDeidView(View):
         self.proj_var = ctk.StringVar(value=self.app.active_project.name)
         self.proj_menu = ctk.CTkOptionMenu(
             prow, variable=self.proj_var, width=210, dynamic_resizing=False,
-            values=self.app.projects.names() or [self.app.active_project.name],
+            values=self._project_names(),
             command=lambda _v: self._refresh_project())
         self.proj_menu.grid(row=0, column=0, sticky="w")
-        ctk.CTkButton(prow, text="Naming schema…", width=130,
-                      command=self._edit_naming).grid(row=0, column=1,
-                                                      padx=PAD)
+        self.naming_btn = ctk.CTkButton(prow, text="Naming schema…", width=130,
+                                        command=self._edit_naming)
+        self.naming_btn.grid(row=0, column=1, padx=PAD)
         self.naming_lbl = ctk.CTkLabel(prow, text="", anchor="w",
                                        text_color=MUTED)
         self.naming_lbl.grid(row=0, column=2, sticky="ew")
@@ -422,8 +422,13 @@ class QrDeidView(View):
         self.source.refresh()
         self.dest.refresh()
 
+    def _project_names(self) -> list:
+        # Includes the no-change profile: plain Q/R without de-identification.
+        return (self.app.projects.names(include_no_change=True)
+                or [self.app.active_project.name])
+
     def _refresh_projects(self) -> None:
-        names = self.app.projects.names() or [self.app.active_project.name]
+        names = self._project_names()
         self.proj_menu.configure(values=names)
         if self.proj_var.get() not in names:
             self.proj_var.set(self.app.active_project.name)
@@ -435,6 +440,14 @@ class QrDeidView(View):
 
     def _refresh_project(self) -> None:
         p = self._project()
+        if p.no_change:
+            self.naming_btn.configure(state="disabled")
+            self.naming_lbl.configure(
+                text="No change: studies are copied exactly as retrieved — "
+                     "no de-identification, no naming schema.",
+                text_color="#d9a441")
+            return
+        self.naming_btn.configure(state="normal")
         s = nm.NamingSchema.from_dict(p.naming)
         if not p.naming:
             self.naming_lbl.configure(text="No naming schema yet — set one up.",
@@ -543,7 +556,7 @@ class QrDeidView(View):
             self._load_master(self.master_path, sheet)
 
     def _apply_saved(self, s: dict) -> None:
-        if s.get("project") in (self.app.projects.names() or []):
+        if s.get("project") in self._project_names():
             self.proj_var.set(s["project"])
             self._refresh_project()
         if s.get("out_dir"):
@@ -614,9 +627,11 @@ class QrDeidView(View):
             return "Pick the accession column."
         p = self._project()
         s = nm.NamingSchema.from_dict(p.naming)
-        if s.subject_source == nm.SRC_COLUMN and not self._col("subject"):
+        if p.no_change:
+            pass                             # no naming schema to satisfy
+        elif s.subject_source == nm.SRC_COLUMN and not self._col("subject"):
             return "The naming schema takes Subject IDs from a column: pick it."
-        if s.study_source == nm.SRC_COLUMN and not self._col("study"):
+        elif s.study_source == nm.SRC_COLUMN and not self._col("study"):
             return "The naming schema takes Study IDs from a column: pick it."
         if self.source.get_node() is None:
             return "Choose the source archive (add it in Settings)."
@@ -641,7 +656,17 @@ class QrDeidView(View):
             return
         p = self._project()
         schema = nm.NamingSchema.from_dict(p.naming)
-        if not p.naming or schema.problems():
+        if p.no_change:
+            if not messagebox.askyesno(
+                    "No change — original data",
+                    f"“{p.name}” retrieves each study and copies it to the "
+                    "output folder EXACTLY as the archive sends it: nothing "
+                    "is de-identified, so the files keep every original "
+                    "identifier (name, MRN, accession, dates, burned-in "
+                    "text).\n\nTreat the output as PHI. Continue?",
+                    icon="warning", parent=self):
+                return
+        elif not p.naming or schema.problems():
             msg = ("Set up the naming schema first." if not p.naming else
                    "Fix the naming schema first:\n\n"
                    + "\n".join(schema.problems()))

@@ -187,6 +187,16 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   subjects to the list** and run again. If the list is open in Excel when
   results are due, they are kept locally and written when you close it and
   Resume. Staged originals are deleted once a study is de-identified.
+  **Plain bulk Q/R (no changes):** pick the built-in **No change (Q/R only)**
+  profile to retrieve the listed studies **exactly as the archive sends
+  them** — no de-identification, no naming schema, no object-type filters.
+  Each object is copied byte-for-byte into the output folder (organized
+  patient / study / series) and optionally sent on; the master list gets
+  status, date and note only. The output keeps every original identifier,
+  so treat it as PHI (De-ID asks you to confirm before it starts). The
+  profile appears only in Q/R De-ID — it can't be made the active profile or
+  used by Quick, Run, De-ID on Disk, the Queue or Profile Builder — and it is
+  recreated at launch if deleted.
   **Naming schema** (per profile, *Naming schema…*): templates such as
   `{TRIAL_NAME}_{TRIAL_NUMBER}_{SUBJECT_ID}` for the MRN and
   `{TRIAL_NAME}_{SUBJECT_ID}_{STUDY_ID}` for the accession; the patient name is

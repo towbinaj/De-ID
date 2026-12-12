@@ -99,6 +99,12 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   zeros in the file later keeps the same IDs. Zero-padded Excel number
   formats read as displayed (`masterlist.cell_text`).
   UI events carry row numbers + new IDs only; the log gets counts.
+  **No-change profile** (`Project.no_change`, built-in `NO_CHANGE_NAME`,
+  `ProjectStore.ensure_no_change()` at launch): plain bulk Q/R — no naming,
+  no de-id, no object filters; retrieved files are copied byte-for-byte
+  (`qrdeid._copy_unchanged`). Q/R-only: `ProjectStore.names()` hides it
+  unless `include_no_change=True`, it is never the active profile, and
+  `to_receiver_config()` raises `NoChangeProfileError` as a safety net.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine
   dose, face sheets, scanned docs, photos & video (VL photographic/video SOPs,
