@@ -39,6 +39,12 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 ## What it does
 
+The left rail groups the screens by task: **Prepare** (Profiles), **Run**
+(De-identify, De-ID on Disk, Q/R De-ID, Queue), **Check** (Pixel PHI Scan,
+Viewer, Tag Lister, Tag Compare), **Data** (Pseudonyms) and **Config**
+(Settings, Echo All). Click a group's header to collapse it; De-ID remembers
+which groups you collapsed.
+
 - **De-identify** — the front door for local files: drop files or a folder,
   read a plain-English preview, press one button, using the active profile
   (**Edit rules** jumps to its recipe). Progress, per-folder failures and
@@ -236,7 +242,7 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   contains / regex / in / exists), per object or for the **whole series**, with
   common rules ready to add (localizer / scout series, Modality OT, series
   description contains…). Custom rules are checked before the types.
-- **Viewer** (Tools) — drop an image, a series, a study or any folder (or use
+- **Viewer** (Check) — drop an image, a series, a study or any folder (or use
   Open folder… / Open files…) to view it in the bundled
   [OHIF](https://ohif.org/) viewer: window/level, measurements, MPR,
   multi-series layouts. A single study opens straight away. When a drop holds

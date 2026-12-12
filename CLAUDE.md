@@ -57,7 +57,7 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   header index (paths = possible PHI) lives only in the LOCAL data folder
   (`ondisk/<run id>/`), linked by a run ID in the log; deleted on completion,
   30-day stale cleanup at launch. A folder is locked to its project.
-- **Viewer** (Tools group; `view_viewer.py`, server in `deid/ohif.py`): drop
+- **Viewer** (Check group; `view_viewer.py`, server in `deid/ohif.py`): drop
   or pick files / folders → `ohif.collect` → `ohif.prepare` (dicomjson
   manifest, per-file random tokens, 127.0.0.1-only server) → one study opens
   in the default browser; several are listed to pick from, or all opened, per
@@ -65,7 +65,7 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   multi-selection via `ohif.study_url` (one UID or a list). Patient details show in the list only; the log gets
   counts. Same bundled build as the Pixel PHI Scan review window
   (`scripts/fetch_ohif.py`, `assets/ohif-viewer/`, git-ignored).
-- **Tag Lister / Tag Compare** (Tools group; `engine/compare.py`, views
+- **Tag Lister / Tag Compare** (Check group; `engine/compare.py`, views
   `view_taglist.py` / `view_compare.py`): header inspection with class / VR /
   PHI-flag filters and a CSV snapshot export, and a tag diff of two images,
   series or studies (a snapshot CSV can be one side). Values render in the
@@ -219,10 +219,13 @@ hooks or signing unless asked.
   Pause / Stop row, progress bars, status + detail lines, an `extra` slot for
   view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
   De-identify keeps `BatchRunner` for per-file progress (panel `bars=()`).
-- GUI: a left nav-rail switches focused views (Pixel PHI Scan · De-identify · Profiles ·
-  De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare |
-  Config: Settings · Echo All; Rules + Profile Builder are Profiles tabs); the rail scrolls on short windows; build panels lazily, keep heavy
-  work off the UI thread.
+- GUI: a left nav-rail switches focused views, grouped in `app.NAV_GROUPS`
+  (Prepare: Profiles | Run: De-identify · De-ID on Disk · Q/R De-ID · Queue |
+  Check: Pixel PHI Scan · Viewer · Tag Lister · Tag Compare | Data: Pseudonyms |
+  Config: Settings · Echo All; Rules + Profile Builder are Profiles tabs).
+  Group headers collapse / expand (`Settings.nav_collapsed`); the group
+  holding the open view is always expanded. The rail scrolls on short
+  windows; build panels lazily, keep heavy work off the UI thread.
 - Settings (`view_settings.py`) mirrors the Toolkit's panel layout
   (`_Form` label | control rows; destinations as in-place `_DestRow`s,
   autosaved on focus-out, per-node TLS checks in `TlsDialog`). Echo All
