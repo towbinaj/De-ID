@@ -7,7 +7,7 @@ numpy==2.5.2
 openpyxl==3.1.5
 packaging==26.3
 pefile==2024.8.26
-pillow==12.3.0
+pillow==13.0.0
 pydicom==3.0.2
 pyinstaller==6.22.0
 pyinstaller-hooks-contrib==2026.6
@@ -17,5 +17,5 @@ pylibjpeg-openjpeg==2.6.0
 pynetdicom==3.0.4
 pywin32==312
 pywin32-ctypes==0.2.3
-setuptools==84.0.0
+setuptools==84.1.0
 tkinterdnd2==0.6.2
