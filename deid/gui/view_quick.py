@@ -19,11 +19,12 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from .. import paths
+from .. import paths, preflight
 from ..engine import fileops, fileproc, scan
 from ..project import _slug
 from .base import View
 from .batch import BatchRunner
+from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD, build_drop_zone, run_threaded, section
 
@@ -124,18 +125,15 @@ class QuickView(View):
                       fg_color="gray40", command=self._pick_out).grid(
             row=0, column=1, padx=(PAD, 0))
 
-        btnbar = ctk.CTkFrame(runbar, fg_color="transparent")
-        btnbar.grid(row=1, column=0, sticky="w", pady=(PAD, 2))
-        self.btn = ctk.CTkButton(btnbar, text="De-identify", height=40,
-                                 font=ctk.CTkFont(size=15, weight="bold"),
-                                 command=self._run)
-        self.btn.pack(side="left")
-        self.cancel_btn = ctk.CTkButton(
-            btnbar, text="Cancel", command=self._cancel, width=80,
-            state="disabled", fg_color="#a33", hover_color="#c44")
-        self.cancel_btn.pack(side="left", padx=PAD)
+        # Progress lives in the BatchRunner below: buttons only here.
+        self.panel = RunPanel(runbar, on_start=self._run, on_stop=self._cancel,
+                              start_text="De-identify", stop_text="Cancel",
+                              bars=(), status=False, big=True,
+                              start_width=200)
+        self.panel.grid(row=1, column=0, sticky="ew", pady=(PAD, 2))
         self.save_cw_btn = ctk.CTkButton(
-            btnbar, text="Save re-id key…", width=140, fg_color="gray40",
+            self.panel.extra, text="Save re-id key…", width=140,
+            fg_color="gray40",
             command=self._save_crosswalk_copy)
         self.save_cw_btn.pack(side="left")
         self.save_cw_btn.pack_forget()
@@ -289,9 +287,9 @@ class QuickView(View):
 
     def _update_button(self) -> None:
         n = len(self.files)
-        self.btn.configure(
-            text=f"De-identify {n:,} file(s)" if n else "De-identify",
-            state="normal" if n else "disabled")
+        self.panel.set_start_text(f"De-identify {n:,} file(s)" if n
+                                  else "De-identify")
+        self.panel.set_start_enabled(bool(n))
 
     # -- preview ---------------------------------------------------------
     def _rescan(self) -> None:
@@ -364,23 +362,9 @@ class QuickView(View):
         if not self.files:
             return
         p = self.app.active_project
-        if not p.basic_profile and not p.rules and not p.morph_enabled:
-            if not messagebox.askyesno(
-                    "De-identification is OFF",
-                    "This profile would NOT de-identify (DICOM Basic Profile off, no "
-                    "tag rules). Write the files through unchanged anyway?",
-                    parent=self):
-                return
-        # Warn once if patients would be merged into one blank identity.
-        if self._scan is not None:
-            level, msg = scan.patient_separation(p, self._scan)
-            if level == "warn":
-                if not messagebox.askyesno(
-                        "Patients would be merged",
-                        msg + "\n\nRun anyway? (Use “Keep patients separate” "
-                        "to give each patient a stable ID instead.)",
-                        parent=self):
-                    return
+        if not confirm_preflight(self, preflight.check(
+                p, preflight.QUICK, scan=self._scan)):
+            return
         if not self.out_dir:
             self._pick_out()
             if not self.out_dir:
@@ -397,8 +381,7 @@ class QuickView(View):
         total = len(files)
         self.log.write(f"--- De-identifying {total:,} file(s) → {out} "
                        f"[{p.name}] ---")
-        self.btn.configure(state="disabled")
-        self.cancel_btn.configure(state="normal")
+        self.panel.set_running(True)
 
         def worker():
             res = fileproc.deidentify_files(
@@ -412,7 +395,7 @@ class QuickView(View):
         self.runner.run(total, "deid", worker, on_done=self._done)
 
     def _done(self) -> None:
-        self.cancel_btn.configure(state="disabled")
+        self.panel.set_running(False)
         self._update_button()
         res = getattr(self, "_last_result", None)
         if res:

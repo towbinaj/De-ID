@@ -13,9 +13,10 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from .. import paths
+from .. import paths, preflight
 from ..queue import QueueController
 from .base import View
+from .runpanel import OK, RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import DestinationPicker, LogBox, PAD
 
@@ -80,20 +81,15 @@ class QueueView(View):
         self.picker.pack(side="left", fill="x", expand=True, padx=PAD)
         r += 1
 
-        btnrow = ctk.CTkFrame(self.body, fg_color="transparent")
-        btnrow.grid(row=1, column=0, sticky="w", padx=PAD, pady=(0, 2))
-        self.start_btn = ctk.CTkButton(btnrow, text="Start queue",
-                                       command=self._start)
-        self.start_btn.pack(side="left")
-        self.stop_btn = ctk.CTkButton(btnrow, text="Stop", width=80,
-                                      state="disabled", fg_color="#a33",
-                                      hover_color="#c44", command=self._stop)
-        self.stop_btn.pack(side="left", padx=PAD)
-
-        self.status_lbl = ctk.CTkLabel(
-            self.body, text="Idle.", anchor="w",
+        # A service, not a batch: no progress bar, a live status line.
+        self.panel = RunPanel(self.body, on_start=self._start,
+                              on_stop=self._stop, start_text="Start queue",
+                              bars=())
+        self.panel.grid(row=1, column=0, rowspan=2, sticky="ew", padx=PAD,
+                        pady=(0, 2))
+        self.panel.status_lbl.configure(
             font=ctk.CTkFont(size=14, weight="bold"))
-        self.status_lbl.grid(row=2, column=0, sticky="w", padx=PAD, pady=(4, 0))
+        self.panel.set_status("Idle.")
 
         self.feed = LogBox(self.body, logger_name="")   # no PHI to the log file
         self.feed.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=PAD)
@@ -137,6 +133,9 @@ class QueueView(View):
     def _start(self) -> None:
         if self.controller and self.controller.running:
             return
+        if not confirm_preflight(self, preflight.check(
+                self.app.active_project, preflight.QUEUE)):
+            return
         s = self.app.settings
         self.controller = QueueController(
             settings=s, pseudonyms=self.app.pseudonyms,
@@ -158,17 +157,15 @@ class QueueView(View):
             self.feed.write(f"[ERROR] could not start: {exc}")
             self.controller = None
             return
-        self.start_btn.configure(state="disabled")
-        self.stop_btn.configure(state="normal")
+        self.panel.set_running(True)
         self.feed.write("--- Queue started ---")
         self._poll_status()
 
     def _stop(self) -> None:
         if self.controller:
             self.controller.stop()
-        self.start_btn.configure(state="normal")
-        self.stop_btn.configure(state="disabled")
-        self.status_lbl.configure(text="Stopped.")
+        self.panel.set_running(False)
+        self.panel.set_status("Stopped.")
 
     def _dest(self):
         if not self.export_enabled.get():
@@ -185,10 +182,10 @@ class QueueView(View):
         c = self.controller.snapshot()
         listen = (f"listening :{self.app.settings.receiver_port}"
                   if c.get("listening") else "watch-only")
-        self.status_lbl.configure(
-            text=f"● Running ({listen})   received {c['received']}   "
+        self.panel.set_status(
+            f"● Running ({listen})   received {c['received']}   "
             f"processed {c['processed']}   exported {c['exported']}   "
             f"dropped {c['dropped']}   quarantined {c['quarantined']}   "
             f"failed {c['failed'] + c['export_failed']}",
-            text_color=("#2e8b57", "#43c59e"))
+            OK)
         self.after(1000, self._poll_status)

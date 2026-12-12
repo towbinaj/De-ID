@@ -314,6 +314,14 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
 
 ## Privacy & security
 
+**Checks before every run.** Quick, Run, De-ID on Disk, Q/R De-ID and the
+Queue all run the same pre-run checks and ask before going ahead when a
+profile would not de-identify (Basic Profile off and no tag rules), when
+several patients would be merged into one blank ID, or when the no-change
+profile would copy original data; a profile that can't be used there (the
+no-change profile outside Q/R De-ID, or Q/R De-ID without a usable naming
+schema) is refused with the reason.
+
 Everything identifying stays **local**. The pseudonym crosswalk, re-id crosswalk
 CSVs, pixel-scan reports, quarantined originals, Q/R De-ID staging,
 pending results and master-list backups, destinations, and settings live in
