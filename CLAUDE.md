@@ -198,6 +198,16 @@ hooks or signing unless asked.
   window/dialog icon from `assets/icon.ico|png`, drawn by `scripts/make_icon.py`; `app.py` nav-rail
   shell + `view_*.py`). The `apply-update` CLI verb (`main.py`) runs the swap
   helper on the freshly-extracted exe.
+- Pre-run checks live in one place, `deid/preflight.py` (`check(project,
+  workflow, scan=None)` → a refusal and/or warnings: no-change profile, Basic
+  Profile off with no rules, patients merging, Q/R naming schema). Every run
+  path (Quick, Run, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it
+  with `gui/runpanel.confirm_preflight`; add new pre-run rules there (with
+  tests), not in a view.
+- Every workflow view uses the shared `gui/runpanel.RunPanel` (Start /
+  Pause / Stop row, progress bars, status + detail lines, an `extra` slot for
+  view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
+  Quick / Run keep `BatchRunner` for per-file progress (panel with `bars=()`).
 - GUI: a left nav-rail switches focused views (Pixel PHI Scan · Quick · Projects ·
   Rules · Run · De-ID on Disk · Q/R De-ID · Pseudonyms · Queue | Tools: Viewer · Tag Lister · Tag Compare ·
   Profile Builder | Config: Settings · Echo All); the rail scrolls on short windows; build panels lazily, keep heavy

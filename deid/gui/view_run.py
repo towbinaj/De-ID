@@ -12,11 +12,12 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from .. import paths
+from .. import paths, preflight
 from ..engine import fileops, fileproc, scan
 from ..project import _slug
 from .base import View
 from .batch import BatchRunner
+from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD, build_drop_zone, run_threaded
 
@@ -66,14 +67,11 @@ class RunView(View):
                                      text_color=_WARN, wraplength=720)
         self.warn_lbl.grid(row=4, column=0, sticky="ew", pady=(2, 0))
 
-        btnbar = ctk.CTkFrame(self.body, fg_color="transparent")
-        btnbar.grid(row=2, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
-        self.btn = ctk.CTkButton(btnbar, text="De-identify", command=self._run)
-        self.btn.pack(side="left")
-        self.cancel_btn = ctk.CTkButton(
-            btnbar, text="Cancel", command=self._cancel, width=80,
-            state="disabled", fg_color="#a33", hover_color="#c44")
-        self.cancel_btn.pack(side="left", padx=PAD)
+        # Progress lives in the BatchRunner below: buttons only here.
+        self.panel = RunPanel(self.body, on_start=self._run,
+                              on_stop=self._cancel, start_text="De-identify",
+                              stop_text="Cancel", bars=(), status=False)
+        self.panel.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
 
         self.log = LogBox(self.body, logger_name="run", height=90)
         self.log.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(2, 2))
@@ -93,7 +91,7 @@ class RunView(View):
         self.out_lbl.configure(
             text=f"Output: {self.out_dir or '(choose a folder)'}")
         # Safety warning: nothing would actually be de-identified.
-        if not p.basic_profile and not p.rules and not p.morph_enabled:
+        if preflight.check(p, preflight.RUN).has(preflight.DEID_OFF):
             self.warn_lbl.configure(
                 text="⚠ This profile has the DICOM Basic Profile OFF and no tag rules "
                 "— output would NOT be de-identified. Edit it in Rules.")
@@ -205,20 +203,9 @@ class RunView(View):
             if not self.out_dir:
                 return
         p = self.app.active_project
-        if not p.basic_profile and not p.rules and not p.morph_enabled:
-            if not messagebox.askyesno(
-                    "De-identification is OFF",
-                    "This profile would NOT de-identify (DICOM Basic Profile off, no "
-                    "tag rules). Write the files through unchanged anyway?",
-                    parent=self):
-                return
-        if self._scan is not None:
-            level, msg = scan.patient_separation(p, self._scan)
-            if level == "warn" and not messagebox.askyesno(
-                    "Patients would be merged",
-                    msg + "\n\nRun anyway? (Turn on pseudonyms in Rules to give "
-                    "each patient a stable ID instead.)", parent=self):
-                return
+        if not confirm_preflight(self, preflight.check(
+                p, preflight.RUN, scan=self._scan)):
+            return
         cfg = p.to_receiver_config()
         pseudonymizer = p.build_pseudonymizer(self.app.pseudonyms)
         self._run_project = p
@@ -230,8 +217,7 @@ class RunView(View):
         total = len(files)
         self.log.write(f"--- De-identifying {total:,} file(s) → {out} "
                        f"[{p.name}] ---")
-        self.btn.configure(state="disabled")
-        self.cancel_btn.configure(state="normal")
+        self.panel.set_running(True)
 
         def worker():
             res = fileproc.deidentify_files(
@@ -245,8 +231,7 @@ class RunView(View):
         self.runner.run(total, "deid", worker, on_done=self._done)
 
     def _done(self) -> None:
-        self.btn.configure(state="normal")
-        self.cancel_btn.configure(state="disabled")
+        self.panel.set_running(False)
         res = getattr(self, "_last_result", None)
         if res:
             self.log.write(

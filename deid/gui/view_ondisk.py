@@ -20,8 +20,10 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from .. import preflight
 from ..engine import ondisk
 from .base import View
+from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD
 
@@ -111,43 +113,15 @@ class OnDiskView(View):
         ctk.CTkLabel(srow, text="studies in a row fail (0 = never)").pack(
             side="left")
 
-        # -- buttons ------------------------------------------------------
-        bar = ctk.CTkFrame(b, fg_color="transparent")
-        bar.grid(row=4, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
-        self.start_btn = ctk.CTkButton(bar, text="Start", width=110,
-                                       command=self._start)
-        self.start_btn.pack(side="left")
-        self.fresh_btn = ctk.CTkButton(bar, text="Start fresh…", width=110,
-                                       command=self._start_fresh,
+        # -- buttons + progress (the shared run panel) ---------------------
+        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+                              on_pause=self._paused, pausable=True,
+                              bars=("Studies", "Files"))
+        self.panel.grid(row=4, column=0, rowspan=2, sticky="ew", padx=PAD,
+                        pady=(PAD, 2))
+        self.fresh_btn = ctk.CTkButton(self.panel.extra, text="Start fresh…",
+                                       width=110, command=self._start_fresh,
                                        fg_color="gray40", hover_color="gray30")
-        self.pause_btn = ctk.CTkButton(bar, text="Pause", width=90,
-                                       command=self._toggle_pause,
-                                       state="disabled")
-        self.pause_btn.pack(side="left", padx=(PAD, 0))
-        self.stop_btn = ctk.CTkButton(bar, text="Stop", width=80,
-                                      command=self._stop, state="disabled",
-                                      fg_color="#a33", hover_color="#c44")
-        self.stop_btn.pack(side="left", padx=PAD)
-        self._bar = bar
-
-        # -- progress -----------------------------------------------------
-        prog = ctk.CTkFrame(b, fg_color="transparent")
-        prog.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
-        prog.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(prog, text="Studies", width=70,
-                     anchor="w").grid(row=0, column=0, sticky="w")
-        self.study_bar = ctk.CTkProgressBar(prog)
-        self.study_bar.grid(row=0, column=1, sticky="ew")
-        self.study_bar.set(0)
-        ctk.CTkLabel(prog, text="Files", width=70,
-                     anchor="w").grid(row=1, column=0, sticky="w", pady=(4, 0))
-        self.file_bar = ctk.CTkProgressBar(prog)
-        self.file_bar.grid(row=1, column=1, sticky="ew", pady=(4, 0))
-        self.file_bar.set(0)
-        self.prog_lbl = ctk.CTkLabel(prog, text="", anchor="w",
-                                     justify="left")
-        self.prog_lbl.grid(row=2, column=0, columnspan=2, sticky="ew",
-                           pady=(4, 0))
 
         # Messages here never contain tag values or file paths (no PHI).
         self.log = LogBox(b, logger_name="ondisk", height=140)
@@ -173,7 +147,7 @@ class OnDiskView(View):
         if pix:
             txt += ("\nPixel steps in this profile (OCR / region blanking) are "
                     "skipped in De-ID on Disk — tags only.")
-        if not p.basic_profile and not p.rules and not p.morph_enabled:
+        if preflight.check(p, preflight.ONDISK).has(preflight.DEID_OFF):
             txt += ("\n⚠ Basic Profile is OFF and there are no tag rules — "
                     "nothing would be de-identified.")
         self.summary_lbl.configure(text=txt)
@@ -204,7 +178,7 @@ class OnDiskView(View):
         self.fresh_btn.pack_forget()
         if self.folder is None:
             self.state_lbl.configure(text="")
-            self.start_btn.configure(text="Start")
+            self.panel.set_start_text("Start")
             return
         st = ondisk.read_log(self.folder)
         self._last_state = st
@@ -212,7 +186,7 @@ class OnDiskView(View):
         if not st.exists:
             self.state_lbl.configure(
                 text="No previous De-ID on Disk in this folder.", text_color=MUTED)
-            self.start_btn.configure(text="Start")
+            self.panel.set_start_text("Start")
             return
         held = (f", {len(st.held_keys):,} held for review"
                 if st.held_keys else "")
@@ -238,8 +212,8 @@ class OnDiskView(View):
                     f"de-identify it on disk with “{self.app.active_project.name}”.")
         self.state_lbl.configure(text=msg, text_color=_WARN
                                  if "⚠" in msg else ("gray10", "gray90"))
-        self.start_btn.configure(text="Start" if st.finished else "Resume")
-        self.fresh_btn.pack(side="left", padx=(PAD, 0), after=self.start_btn)
+        self.panel.set_start_text("Start" if st.finished else "Resume")
+        self.fresh_btn.pack(side="left")
 
     # -- options ------------------------------------------------------------
     def _toggle_keep(self) -> None:
@@ -290,6 +264,8 @@ class OnDiskView(View):
                                  parent=self)
             return
         p = self.app.active_project
+        if not confirm_preflight(self, preflight.check(p, preflight.ONDISK)):
+            return
         try:
             ondisk.check_project(self.folder, p.name)
         except ondisk.ProjectMismatch as exc:
@@ -333,17 +309,13 @@ class OnDiskView(View):
                     "De-ID on Disk", "The originals folder must be outside the "
                     "folder being de-identified.", parent=self)
                 return
-        nothing = not p.basic_profile and not p.rules and not p.morph_enabled
-        warn = ("\n\n⚠ This profile has the DICOM Basic Profile OFF and it has no tag "
-                "rules — files would be rewritten but NOT de-identified."
-                if nothing else "")
         keep = (f"Originals will be copied to:\n{backup}" if backup else
                 "Originals will NOT be kept — this cannot be undone.")
         if not messagebox.askyesno(
                 "De-ID on Disk in place",
                 f"De-identify the DICOM tags of every study in:\n{self.folder}"
                 f"\n\nusing profile “{p.name}”. Files are overwritten in "
-                f"place, one study at a time.\n\n{keep}{warn}\n\nContinue?",
+                f"place, one study at a time.\n\n{keep}\n\nContinue?",
                 icon="warning", parent=self):
             return
 
@@ -353,6 +325,7 @@ class OnDiskView(View):
                                       retry_held=self.retry_var.get(),
                                       fail_streak_limit=streak)
         self.control = ondisk.RunControl()
+        self.panel.set_control(self.control)
         self._st = {"phase": "Indexing folder (headers only)…", "indexed": 0,
                     "todo": 0, "study": 0, "file": 0, "files_in_study": 0,
                     "done": 0, "held": 0, "files_done": 0, "files_total": 0}
@@ -379,29 +352,22 @@ class OnDiskView(View):
 
     def _set_running(self, on: bool) -> None:
         state = "disabled" if on else "normal"
-        for w in (self.start_btn, self.fresh_btn, self.folder_btn,
-                  self.proj_menu, self.backup_btn):
+        for w in (self.fresh_btn, self.folder_btn, self.proj_menu,
+                  self.backup_btn):
             w.configure(state=state)
         if not on and not self.keep_var.get():
             self.backup_btn.configure(state="disabled")
-        self.pause_btn.configure(state="normal" if on else "disabled",
-                                 text="Pause")
-        self.stop_btn.configure(state="normal" if on else "disabled")
+        self.panel.set_running(on)
+        if on:
+            self.panel.set_control(self.control)
 
-    def _toggle_pause(self) -> None:
-        c = self.control
-        if c is None:
-            return
-        if c.paused:
-            c.resume()
-            self.pause_btn.configure(text="Pause")
-            self.log.write("Resumed.")
-        else:
-            c.pause()
-            self.pause_btn.configure(text="Resume")
+    def _paused(self, paused: bool) -> None:
+        if paused:
             self.log.write("Paused (after the current file). Originals of "
                            "the current study are untouched until it "
                            "commits.")
+        else:
+            self.log.write("Resumed.")
 
     def _stop(self) -> None:
         if self.control is None:
@@ -469,7 +435,7 @@ class OnDiskView(View):
                            f"({info['failed']} file(s) failed) — left "
                            f"unchanged.")
         elif kind == "streak":
-            self.pause_btn.configure(text="Resume")
+            self.panel.sync_pause()
             keep = messagebox.askyesno(
                 "Several studies failed",
                 f"{info['count']} studies in a row failed and were held for "
@@ -478,7 +444,7 @@ class OnDiskView(View):
                 f"unreachable.\n\nKeep going?", icon="warning", parent=self)
             if keep and self.control is not None:
                 self.control.resume()
-                self.pause_btn.configure(text="Pause")
+                self.panel.sync_pause()
                 self.log.write("Continuing after a failure streak.")
             elif self.control is not None:
                 self.control.stop()
@@ -498,13 +464,13 @@ class OnDiskView(View):
         if not st:
             return
         if st["phase"].startswith("Indexing"):
-            self.prog_lbl.configure(
-                text=f"{st['phase']}  {st['indexed']:,} files read")
+            self.panel.set_status(
+                f"{st['phase']}  {st['indexed']:,} files read")
             return
         todo = max(st["todo"], 1)
-        self.study_bar.set(min(1.0, (st["done"] + st["held"]) / todo))
+        self.panel.set_progress((st["done"] + st["held"]) / todo, 0)
         fis = max(st["files_in_study"], 1)
-        self.file_bar.set(min(1.0, st["file"] / fis))
+        self.panel.set_progress(st["file"] / fis, 1)
         elapsed = time.monotonic() - self._t0
         eta = ""
         if st["files_done"] and st["files_total"]:
@@ -513,8 +479,8 @@ class OnDiskView(View):
             eta = f"   ·   ~{_fmt(left)} left ({rate:,.0f} files/s)"
         paused = ("   ·   PAUSED" if self.control is not None
                   and self.control.paused and self.running else "")
-        self.prog_lbl.configure(
-            text=f"Study {st['study']:,} of {st['todo']:,}   ·   file "
+        self.panel.set_status(
+            f"Study {st['study']:,} of {st['todo']:,}   ·   file "
                  f"{st['file']:,} of {st['files_in_study']:,}   ·   "
                  f"{st['done']:,} complete, {st['held']:,} held{eta}{paused}")
 
@@ -549,7 +515,8 @@ class OnDiskView(View):
             self.log.write("Re-ID crosswalk saved — PHI, keep secure, do NOT "
                            "share with the data:")
             self.log.write(f"  {res.crosswalk_path}")
-        self.study_bar.set(1.0 if not res.stopped else self.study_bar.get())
+        if not res.stopped:
+            self.panel.set_progress(1.0, 0)
         self._refresh_state()
         pv = self.app.views.get("pseudonyms")
         if pv is not None:
