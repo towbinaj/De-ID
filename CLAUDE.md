@@ -92,6 +92,12 @@ copied in deliberately (see `deid/engine/__init__.py`) and evolves here.
   `masterlist.looks_like_data`, saved per list) names columns `Column A`…;
   the first write inserts one header row (those names + `DeID *`), which
   `load` then always treats as a header.
+  `ignore_leading_zeros` (default on): all-digit MRN / accession compare via
+  `qrdeid.zero_key` (Excel strips zeros; site widths vary); the MRN is
+  filtered client-side, not queried; a not-found all-digit accession is
+  retried as `*<digits>`. Study keys use the archive's accession, so fixing
+  zeros in the file later keeps the same IDs. Zero-padded Excel number
+  formats read as displayed (`masterlist.cell_text`).
   UI events carry row numbers + new IDs only; the log gets counts.
 - **Object types** (`objectrules.classify` / `category_rules`,
   `Project.object_filters` / `object_keywords`): keep / drop / quarantine

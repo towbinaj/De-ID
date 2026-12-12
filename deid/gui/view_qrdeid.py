@@ -345,6 +345,11 @@ class QrDeidView(View):
         ctk.CTkEntry(opt, textvariable=self.streak_var,
                      width=44).pack(side="left")
         ctk.CTkLabel(opt, text="failures in a row").pack(side="left", padx=4)
+        # Excel drops leading zeros (0012345 -> 12345): match MRNs and
+        # accessions ignoring them (see QrDeidOptions.ignore_leading_zeros).
+        self.zeros_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(opt, text="Ignore missing leading zeros",
+                        variable=self.zeros_var).pack(side="left", padx=(16, 0))
 
         # -- controls + progress -------------------------------------------
         bar = ctk.CTkFrame(b, fg_color="transparent")
@@ -553,6 +558,7 @@ class QrDeidView(View):
         self._toggle_send()
         self.workers_var.set(str(s.get("workers", 2)))
         self.retry_var.set(bool(s.get("retry")))
+        self.zeros_var.set(bool(s.get("zeros", True)))
         self.streak_var.set(str(s.get("streak", 5)))
 
     def _col(self, key: str) -> str:
@@ -573,6 +579,7 @@ class QrDeidView(View):
             subject_col=self._col("subject"), study_col=self._col("study"),
             out_dir=self.out_dir, workers=num(self.workers_var, 2, 1, 8),
             retry_failed=bool(self.retry_var.get()),
+            ignore_leading_zeros=bool(self.zeros_var.get()),
             fail_streak_limit=num(self.streak_var, 5, 0, 1000))
 
     def _preview(self) -> None:
@@ -650,7 +657,8 @@ class QrDeidView(View):
             "project": p.name, "out_dir": self.out_dir, "source": src.name,
             "dest": dest.name if dest else self.dest.combo.get(),
             "send": bool(dest), "workers": opts.workers,
-            "retry": opts.retry_failed, "streak": opts.fail_streak_limit})
+            "retry": opts.retry_failed, "zeros": opts.ignore_leading_zeros,
+            "streak": opts.fail_streak_limit})
         self.control = RunControl()
         self.table.clear()
         self._snap = {}

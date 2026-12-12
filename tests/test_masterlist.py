@@ -196,3 +196,25 @@ def test_xlsx_without_header_gets_one_header_row(tmp_path):
     assert ws.cell(2, 1).value == 100001 and ws.cell(2, 3).value == ml.DONE
     assert ws.cell(3, 1).value == 100002 and ws.cell(3, 3).value is None
     assert wb["Notes"].cell(1, 1).value == "keep me"
+
+
+def test_xlsx_zero_padded_number_format_reads_as_shown(tmp_path):
+    from openpyxl import Workbook
+    p = tmp_path / "m.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Accession", "MRN"])
+    ws.append([777, 123456])
+    ws.append(["0888", 12345])
+    ws["A2"].number_format = "0000000"
+    ws["B2"].number_format = "00000000"
+    wb.save(p)
+    m = ml.load(p)
+    assert m.rows[0].get("Accession") == "0000777"
+    assert m.rows[0].get("MRN") == "00123456"
+    assert m.rows[1].get("Accession") == "0888"        # text kept as typed
+    assert m.rows[1].get("MRN") == "12345"             # General: as stored
+    # Results are written back to the right row (matched as displayed).
+    assert ml.write_updates(p, [ml.RowUpdate(1, "0000777", "00123456",
+                                             ml.DONE)],
+                            accession_col="Accession", mrn_col="MRN") == []

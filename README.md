@@ -159,8 +159,15 @@ De-ID keeps the same engine and rebuilds the experience around focused views.
   header names). If the sheet has **no header row**, untick *First row is
   column headers* (it is unticked for you when row 1 looks like data): the
   columns are offered as *Column A, B, …*, every row is processed, and De-ID
-  adds one header row at the top when it first writes results. For each row
-  it **queries** the archive (C-FIND by
+  adds one header row at the top when it first writes results. **Leading
+  zeros Excel dropped** (`0012345` → `12345`) are handled: with *Ignore
+  missing leading zeros* (on by default) all-digit MRNs and accessions match
+  whatever their width (6-digit, 8-digit or longer outside numbers), the MRN
+  is checked on the archive's answers rather than sent in the query, and an
+  accession that isn't found exactly is retried as "ends with these digits",
+  keeping only a zero-for-zero match (never `9912345` for `12345`; such rows
+  are noted). Excel cells formatted to show zeros (e.g. `00000000`) are read
+  as displayed. For each row it **queries** the archive (C-FIND by
   accession, plus MRN when the row has one), **retrieves** the study (C-GET —
   the archive needs no route back to this machine), **de-identifies** it with
   the chosen profile (tags only, no pixel steps), writes it to the output

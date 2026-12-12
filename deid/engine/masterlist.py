@@ -29,6 +29,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -102,15 +103,25 @@ class RowUpdate:
 # --------------------------------------------------------------------------
 # cell text
 # --------------------------------------------------------------------------
-def cell_text(v) -> str:
+_ZERO_FMT = re.compile(r"^0{2,}$")
+
+
+def cell_text(v, number_format: str = "") -> str:
     """A spreadsheet cell as text. Whole numbers lose Excel's '.0' (an
-    accession 12345 stored as a number must read '12345')."""
+    accession 12345 stored as a number must read '12345'). A number shown
+    with a zero-padded format (``00000000``) reads as Excel displays it,
+    so ``12345`` formatted that way reads ``00012345``."""
     if v is None:
         return ""
     if isinstance(v, bool):
         return str(v)
     if isinstance(v, float) and v.is_integer():
-        return str(int(v))
+        v = int(v)
+    if isinstance(v, int):
+        fmt = (number_format or "").strip().strip('"')
+        if v >= 0 and _ZERO_FMT.match(fmt):
+            return str(v).zfill(len(fmt))
+        return str(v)
     if isinstance(v, datetime):
         return v.strftime("%Y-%m-%d %H:%M:%S") if (v.hour or v.minute
                                                     or v.second) \
@@ -215,8 +226,8 @@ def load(path, sheet: str = "", has_header: bool | None = True) -> MasterList:
             ml.sheets = list(wb.sheetnames)
             ws = wb[sheet] if sheet in wb.sheetnames else wb.worksheets[0]
             ml.sheet = ws.title
-            grid = [[cell_text(v) for v in values]
-                    for values in ws.iter_rows(values_only=True)]
+            grid = [[cell_text(c.value, getattr(c, "number_format", ""))
+                     for c in cells] for cells in ws.iter_rows()]
         finally:
             wb.close()
     else:
@@ -418,7 +429,8 @@ def _write_xlsx(path, updates, accession_col, mrn_col, sheet,
         mrn_idx = uniq.index(mrn_col) if mrn_col in uniq else None
         body = []
         for r in range(2, ws.max_row + 1):
-            body.append([cell_text(ws.cell(r, c).value)
+            body.append([cell_text(ws.cell(r, c).value,
+                                   ws.cell(r, c).number_format)
                          for c in range(1, len(headers) + 1)])
         missing = []
         for u in updates:
