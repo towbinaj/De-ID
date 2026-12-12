@@ -118,3 +118,10 @@ coll = COLLECT(
     upx_exclude=[],
     name="De-ID",
 )
+
+# Ship the licenses at the top of the app folder, next to De-ID.exe, so the
+# released zip carries them (MIT for De-ID; third-party terms incl. GPL parts).
+import shutil
+for _f in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+    if os.path.exists(_f):
+        shutil.copy2(_f, os.path.join(DISTPATH, "De-ID", _f))
