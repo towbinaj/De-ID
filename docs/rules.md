@@ -134,3 +134,9 @@ It does **not** sanitize primary pixel data: a crafted JPEG / JPEG 2000 / RLE
 bitstream is only neutralized by transcoding, which this pass does not do. It
 is a structural control, not a malware scanner: it removes identifiable
 carriers, it does not certify an object safe.
+
+## CTP anonymizer scripts
+
+For RSNA / CTP interoperability, the **Per-tag rules** header on the Rules tab
+has **Import CTP…** and **Export CTP…**, which read and write a CTP
+anonymizer script.

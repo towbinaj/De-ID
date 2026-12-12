@@ -12,8 +12,9 @@ deliberately and evolving here; the app never imports the Toolkit) and rebuilds
 the UX around saved, re-runnable profiles. pydicom / pynetdicom / CustomTkinter,
 packaged with PyInstaller. Runs fully offline.
 
-What each feature does for the user is in `README.md` and `docs/` (rules,
-pixel-phi-scan, deid-on-disk, qr-deid, tools). This file holds what the code
+What each feature does for the user is in `README.md` (a one-screen overview
+with a table per nav group) and `docs/` (install, de-identify, rules,
+pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop). This file holds what the code
 alone won't tell you.
 
 ## Terminology

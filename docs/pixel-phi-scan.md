@@ -22,7 +22,7 @@ the Pixel PHI Scan.
 
 OCR uses the **Tesseract** engine, run as a subprocess. It is optional and
 skipped cleanly if no engine is found (a build can bundle a copy; see
-[Develop / run from source](../README.md#develop--run-from-source-windows)).
+[Develop and build](develop.md)).
 Two modes:
 
 - **All text** — redact every piece of detected text.
