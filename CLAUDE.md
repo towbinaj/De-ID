@@ -69,7 +69,9 @@ Optional: `scripts/fetch_tesseract.py` stages a bundled OCR engine (git-ignored)
 ## Releases (commit-message driven)
 CI (`.github/workflows/release.yml`) cuts a release only when the **commit subject
 line** contains a marker: `[release]` → patch, `[release minor]` → minor,
-`[release major]` → major. The build is zipped as `De-ID-vX.Y.Z.zip` (onedir,
+`[release major]` → major. Every push to `main` first runs the test suite
+(`tests.yml`, Windows + Python 3.14, also on every other branch push and PR);
+the build only starts if it passes, so keep tests green on Windows. The build is zipped as `De-ID-vX.Y.Z.zip` (onedir,
 with `LICENSE` + `THIRD-PARTY-NOTICES.md` next to the exe) plus a `.sha256`;
 the version + bug-report email are stamped in at CI time (a local build is
 not). A release can't update to itself, so new `updater.py` download/swap

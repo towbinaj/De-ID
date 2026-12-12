@@ -25,4 +25,6 @@ To bundle the Tesseract OCR engine into the build, run
 for example `winget install UB-Mannheim.TesseractOCR`.
 
 Releases are cut by CI from a `[release]` marker in a commit subject on
-`main` (see `CLAUDE.md`).
+`main` (see `CLAUDE.md`). The test suite runs first, on Windows with the
+same Python as the build, and a release is only built if it passes. It also
+runs on every push to any other branch and on pull requests.

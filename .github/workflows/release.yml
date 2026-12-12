@@ -6,7 +6,8 @@ name: Release
 #     add OCR redaction [release minor]          -> minor  (vX.Y+1.0)
 #     breaking: new project format [release major]-> major (vX+1.0.0)
 # Commits without a [release] marker build nothing. A manually pushed vX.Y.Z tag
-# also still triggers a build (fallback).
+# also still triggers a build (fallback). Every release waits for the test
+# suite (tests.yml) to pass on Windows first.
 on:
   push:
     branches: [main]
@@ -16,7 +17,13 @@ permissions:
   contents: write        # create the release + tag
 
 jobs:
+  # The full test suite (tests.yml) runs first; nothing is built or
+  # published unless it passes.
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   release:
+    needs: tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
