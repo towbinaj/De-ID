@@ -766,13 +766,15 @@ def _copy_unchanged(files, partial: Path) -> tuple[list, int]:
     de-identified output (patient / study / series / SOP). ``(written, failed)``.
     """
     import pydicom
-    from .fileproc import _out_relpath
+    from .fileproc import _out_relpath, unique_relpath
     written, failed = [], 0
+    taken: set = set()
     for src in files:
         try:
             ds = pydicom.dcmread(str(src), stop_before_pixels=True,
                                  force=True)
-            dest = partial / _out_relpath(ds, Path(src))
+            dest = partial / unique_relpath(_out_relpath(ds, Path(src)),
+                                            taken)[0]
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
             written.append(str(dest))

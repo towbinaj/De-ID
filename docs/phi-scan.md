@@ -24,12 +24,19 @@ doesn't fit:
   de-identification produces it, or **Not expected** if those are real
   identifiers. Values that could be real are never assumed correct: names
   that differ in every study, or IDs that are only digits, stay *Not
-  expected* until you confirm them. A pattern needs at least 5 studies,
-  with 80% sharing one shape.
+  expected* until you confirm them. So does one value in nearly every study
+  (`SYNTH001`, `DOE^JOHN`): that is a fixed replacement or one patient's
+  studies, and only you can tell which. A single word with no digits, such
+  as `ANONYMIZED`, is taken as a replacement. A pattern needs at least 5
+  studies, with 80% sharing one shape.
 - **UIDs.** UIDs are always present, so the scan judges them by their
   **root** (the issuer's prefix):
-  - UIDs De-ID generated on this machine, and the roots de-identification
-    tools commonly use (`2.25`, `1.2.826.0.1.3680043.8.498`), pass.
+  - UIDs De-ID generated on this machine pass.
+  - The roots de-identification tools commonly use (`2.25`,
+    `1.2.826.0.1.3680043.8.498`) pass only in files that say *Patient
+    Identity Removed = YES*. Ordinary software also mints original UIDs
+    under these roots, so in unmarked files they show up as a pattern for
+    you to confirm.
   - If most UIDs share one other root, it shows up as a pattern for you to
     confirm (your tool's root) or reject (the scanner's or the site's root,
     meaning the UIDs were never re-mapped).
@@ -48,9 +55,11 @@ doesn't fit:
   - a real-looking birth date;
   - IDs that differ between files of one study.
 
-  Dates elsewhere are reported only with **Flag every real date**. The
-  status line also counts how many files say *Patient Identity Removed =
-  YES*.
+  Dates elsewhere are reported only with **Flag every real date**.
+- **The de-identification marker.** The status line counts how many files
+  say *Patient Identity Removed = YES*, and warns when fewer than half do:
+  most tools set it, so its absence suggests files that were never
+  de-identified.
 
 ## Results
 

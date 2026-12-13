@@ -437,7 +437,10 @@ class DeidentifyView(View):
             self.log.write(
                 f"Done — de-identified {res['ok']:,}, dropped "
                 f"{res['dropped']:,}, quarantined {res['quarantined']:,}, "
-                f"failed {res['failed']:,}.")
+                f"failed {res['failed']:,}." + (
+                    f" {res['duplicates']:,} shared a SOP Instance UID with "
+                    "another file and were kept as separate files."
+                    if res.get("duplicates") else ""))
             if res["quarantined"]:
                 self.log.write(f"Quarantined originals set aside in "
                                f"{self._qroot}")

@@ -180,7 +180,11 @@ hooks or signing unless asked.
   (`CTkTabview.set` hides other tabs 100 ms later). The header scan has no
   originals, so it learns per-field shape patterns (`detect_pattern`; names /
   all-digit IDs default to not expected) and the dominant unknown UID root,
-  and the user confirms them. Known de-id roots (`2.25`, pydicom's) pass;
+  and the user confirms them. One value in the dominant group is kind
+  "constant" (one patient or a fixed replacement; only a digit-free single
+  word is presumed fine). Known de-id roots (`2.25`, pydicom's) pass only in
+  files marked PatientIdentityRemoved=YES (else the root gets `UNMARKED`
+  appended and becomes a confirmable pattern); `marker_warning()` under half;
   values in the local pseudonym index (`known_values()`) are the only leaks
   and are never skipped. `scan()` reads once; `judge()` re-runs on every
   choice. Reports go to `headerscan/`.

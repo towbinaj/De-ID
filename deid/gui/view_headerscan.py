@@ -155,11 +155,11 @@ class HeaderScanView(View):
                   "Not expected if these are real identifiers.")).grid(
             row=0, column=0, sticky="ew", pady=(0, 4))
         self.patterns = SortableTable(t, [
-            ("field", "Field", 110, "str"), ("pattern", "Pattern", 220, "str"),
+            ("field", "Field", 110, "str"), ("pattern", "Pattern", 330, "str"),
             ("fits", "Studies that fit", 140, "str"),
             ("verdict", "Verdict", 110, "str"), ("note", "Note", 400, "str")],
             height=6, selectmode="extended", filter_box=False,
-            selection_bar=False)
+            selection_bar=False, hscroll=True)
         self.patterns.grid(row=1, column=0, sticky="nsew")
         self.patterns.stretch_column("note")
         self.patterns.tag_style("expected", foreground=PASS_COLOR)
@@ -355,8 +355,9 @@ class HeaderScanView(View):
                                               "results." if sc.stopped else ""),
                               color)
         marked, read = sc.marked_share()
-        detail = (f"{marked:,} of {read:,} file(s) say Patient Identity "
-                  "Removed = YES.")
+        warn = sc.marker_warning()
+        detail = warn or (f"{marked:,} of {read:,} file(s) say Patient "
+                          "Identity Removed = YES.")
         if sc.truncated:
             detail += " Very many findings: the tables show the first ones; " \
                       "counts are exact."
@@ -367,7 +368,7 @@ class HeaderScanView(View):
                             ("UIDs" if sc.skip_uids else "")) if x) + "."
         if self.reports:
             detail += f"  Reports: {self.reports[0].name} (+ findings)"
-        self.panel.set_detail(detail)
+        self.panel.set_detail(detail, REVIEW_COLOR if warn else None)
 
         self.studies.set_rows([
             (st.uid, {"status": hs.LEVEL_LABELS[st.status],
