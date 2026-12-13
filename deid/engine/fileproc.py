@@ -101,12 +101,15 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
                      should_cancel: Callable[[], bool] | None = None,
                      processor: Processor | None = None,
                      pseudonymizer=None, drop_rules=None,
-                     quarantine_root: str | Path | None = None) -> dict:
+                     quarantine_root: str | Path | None = None,
+                     checker=None) -> dict:
     """De-identify ``files`` into ``out_dir``.
 
     Returns {'ok','failed','dropped','quarantined','written'}. A ``pseudonymizer``
     enables the persistent pseudonym crosswalk; ``drop_rules`` (list of
     :class:`objectrules.DropRule` or dicts) drop/quarantine whole objects/series.
+    A ``checker`` (:class:`phicheck.RunCheck`) compares every written object
+    with its own original for surviving identity (the PHI check).
     """
     rules = objectrules.parse_rules(drop_rules)
     inst_rules, series_rules = objectrules.split_by_scope(rules)
@@ -151,12 +154,16 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
             o_pid, o_name = _s(ds, "PatientID"), _s(ds, "PatientName")
             o_acc, o_sdate = _s(ds, "AccessionNumber"), _s(ds, "StudyDate")
             o_suid = _s(ds, "StudyInstanceUID")
+            original = checker.capture(ds) if checker is not None else None
 
             proc.process(ds)
-            dest = out / _out_relpath(ds, f)
+            rel = _out_relpath(ds, f)
+            dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             ds.save_as(str(dest), enforce_file_format=True)
             written.append(str(dest))
+            if checker is not None:
+                checker.add(rel.as_posix(), original, ds)
             ok += 1
             on_item(i, total, f, True, "de-identified")
 

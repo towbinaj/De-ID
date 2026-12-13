@@ -744,14 +744,16 @@ def run_ondisk(folder: str | Path, cfg: ReceiverConfig, *,
                 project_name: str = "", pseudonymizer=None, drop_rules=None,
                 options: OnDiskOptions | None = None,
                 control: RunControl | None = None,
-                on_event: OnEvent | None = None) -> OnDiskResult:
+                on_event: OnEvent | None = None,
+                checker=None) -> OnDiskResult:
     """De-identify ``folder`` in place, study by study (see module doc).
 
     ``on_event(kind, info)`` is called from the worker thread with kinds:
     ``index`` (files), ``plan``, ``study_start``, ``file``, ``study_done``,
     ``study_held``, ``streak`` (the run has auto-paused), ``finished``.
     Raises :class:`ProjectMismatch` before touching anything if the folder was
-    de-identified on disk with another project.
+    de-identified on disk with another project. A ``checker``
+    (:class:`phicheck.RunCheck`) gets the PHI check of every committed study.
     """
     folder = Path(folder)
     opts = options or OnDiskOptions()
@@ -853,7 +855,7 @@ def run_ondisk(folder: str | Path, cfg: ReceiverConfig, *,
             try:
                 info = _do_study(folder, st, run_id, proc, inst_rules,
                                  series_rules, qroot, backup, rlog, res, ctl,
-                                 emit)
+                                 emit, checker)
                 streak = 0
                 res.studies_done += 1
                 emit("study_done", {"index": i, "total": len(todo), **info})
@@ -901,13 +903,14 @@ def _write_review(path: Path, st: Study, failures: list) -> None:
 def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
               inst_rules, series_rules, qroot: Path, backup: Path | None,
               rlog: OnDiskLog, res: OnDiskResult, ctl: RunControl,
-              emit: OnEvent) -> dict:
+              emit: OnEvent, checker=None) -> dict:
     ops: list[dict] = []
     failures: list[tuple[str, str]] = []
     taken: set[str] = set()
     new_study_uid = ""
     xrow: dict = {}
     counts = {"cleaned": 0, "dropped": 0, "quarantined": 0, "renamed": 0}
+    checks: list = []        # PHI check per file, recorded once committed
     d = _anon_uid_dict()
     before = set(d) if d is not None else None
 
@@ -950,6 +953,8 @@ def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
                 o = {k: _s(ds, k) for k in (
                     "PatientID", "PatientName", "AccessionNumber",
                     "StudyDate", "StudyInstanceUID", "SOPInstanceUID")}
+                original = (checker.capture(ds) if checker is not None
+                            else None)
                 proc.process(ds)
                 final = _unique(_final_name(src, o["SOPInstanceUID"],
                                             _s(ds, "SOPInstanceUID")),
@@ -959,6 +964,9 @@ def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
                     counts["renamed"] += 1
                 tmp = src.with_name(src.name + TMP_SUFFIX)
                 ds.save_as(str(tmp), enforce_file_format=True)
+                if checker is not None:
+                    checks.append(checker.evaluate(os.path.relpath(
+                        final, folder).replace(os.sep, "/"), original, ds))
                 ops.append({"op": "replace", "src": rel,
                             "tmp": os.path.relpath(tmp, folder),
                             "final": os.path.relpath(final, folder)})
@@ -1019,6 +1027,8 @@ def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
     (folder / WORK_DIR).mkdir(exist_ok=True)
     _fsync_write(_manifest_path(folder), json.dumps(manifest))
     _finish_commit(folder, manifest, rlog)
+    if checker is not None:
+        checker.record(checks)    # a held study was never committed
 
     res.files_cleaned += counts["cleaned"]
     res.files_dropped += counts["dropped"]

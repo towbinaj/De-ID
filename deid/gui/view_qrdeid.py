@@ -27,6 +27,7 @@ from ..engine import naming as nm
 from ..engine import qrdeid
 from ..engine.ondisk import RunControl
 from .base import View
+from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .table import SortableTable
@@ -374,8 +375,11 @@ class QrDeidView(View):
             self.table.tag_style(status, background=bg)
         self._row_seq = 0
 
+        self.phi_bar = PhiCheckBar(b)
+        self.phi_bar.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+
         self.log = LogBox(b, logger_name="qrdeid", height=54)
-        self.log.grid(row=4, column=0, sticky="ew", padx=PAD, pady=PAD)
+        self.log.grid(row=5, column=0, sticky="ew", padx=PAD, pady=PAD)
 
         for picker in (self.source, self.dest):    # detail beside the menu
             picker.combo.configure(width=260)
@@ -668,6 +672,8 @@ class QrDeidView(View):
             on_row=lambda e: self._events.put(("row", e)),
             on_status=lambda s: self._events.put(("status", s)),
             on_progress=lambda d: self._events.put(("progress", d)))
+        self._run = run
+        self.phi_bar.clear()
 
         def work():
             try:
@@ -756,6 +762,9 @@ class QrDeidView(View):
             self.log.write("Re-ID crosswalk saved (PHI — keep local, do NOT "
                            "share with the output):")
             self.log.write(f"  {res.crosswalk_path}")
+        run = getattr(self, "_run", None)
+        if run is not None:
+            report_phi_check(self, run.checker, run.project.name)
         if res.pending:
             messagebox.showwarning(
                 self.title, f"{res.pending} result(s) could not be written to "

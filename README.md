@@ -45,6 +45,10 @@ untrusted sources.
 - **Checks before every run** warn when a profile would not de-identify or
   would merge patients, and refuse one that can't be used there, before
   anything is written.
+- **A PHI check after every run** compares each written file with its own
+  original and flags any original identity left in the headers. Values the
+  profile was asked to write (morph, pseudonyms, naming schema) don't
+  count. → [docs/de-identify.md](docs/de-identify.md#phi-check-after-every-run)
 - **Nothing else leaves the machine** apart from DICOM traffic to the
   destinations you set up, a read-only update check to GitHub, and a bug
   report you choose to send (PHI-scrubbed first).

@@ -21,8 +21,9 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from .. import preflight
-from ..engine import ondisk
+from ..engine import ondisk, phicheck
 from .base import View
+from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD
@@ -49,7 +50,7 @@ class OnDiskView(View):
 
         b = self.body
         b.grid_columnconfigure(0, weight=1)
-        b.grid_rowconfigure(6, weight=1)
+        b.grid_rowconfigure(7, weight=1)
 
         # -- folder -------------------------------------------------------
         row = ctk.CTkFrame(b, fg_color="transparent")
@@ -123,9 +124,12 @@ class OnDiskView(View):
                                        width=110, command=self._start_fresh,
                                        fg_color="gray40", hover_color="gray30")
 
+        self.phi_bar = PhiCheckBar(b)
+        self.phi_bar.grid(row=6, column=0, sticky="ew", padx=PAD)
+
         # Messages here never contain tag values or file paths (no PHI).
         self.log = LogBox(b, logger_name="ondisk", height=140)
-        self.log.grid(row=6, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
+        self.log.grid(row=7, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
 
         self._refresh_project()
 
@@ -332,6 +336,8 @@ class OnDiskView(View):
         self._t0 = time.monotonic()
         folder, project_name = self.folder, p.name
         drop_rules = p.effective_drop_rules()
+        checker = self._checker = phicheck.RunCheck(p)
+        self.phi_bar.clear()
         self.log.write(f"--- De-ID on Disk started [{p.name}] ---")
         self._set_running(True)
 
@@ -341,7 +347,7 @@ class OnDiskView(View):
                     folder, cfg, project_name=project_name,
                     pseudonymizer=pseudonymizer, drop_rules=drop_rules,
                     options=opts, control=self.control,
-                    on_event=self._on_event)
+                    on_event=self._on_event, checker=checker)
                 self._events.put(("result", res))
             except Exception as exc:  # noqa: BLE001
                 self._events.put(("error", f"{type(exc).__name__}: {exc}"))
@@ -515,6 +521,8 @@ class OnDiskView(View):
             self.log.write("Re-ID crosswalk saved — PHI, keep secure, do NOT "
                            "share with the data:")
             self.log.write(f"  {res.crosswalk_path}")
+        report_phi_check(self, getattr(self, "_checker", None),
+                         self.app.active_project.name)
         if not res.stopped:
             self.panel.set_progress(1.0, 0)
         self._refresh_state()

@@ -158,6 +158,19 @@ hooks or signing unless asked.
   (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it with
   `runpanel.confirm_preflight`. Add new pre-run rules there, with tests, not
   in a view.
+- **PHI check** (`engine/phicheck.py`, `gui/phiresults.py`): every run path
+  passes a `RunCheck` (`checker=` on `fileproc.deidentify_files` /
+  `ondisk.run_ondisk`; `QrDeidRun.checker`; `QueueController.checker`). It
+  `capture`s each object's original just before `Processor.process` and
+  `check`s the written dataset against it, so it is task-aware via
+  `Expectations.from_project`: rewritten tags (pseudonym / morph / Replace /
+  Q/R naming) only leak if still an original ID, and their values plus the
+  profile's own literals are allowed tokens; Keep-rule tags become `kept`
+  unless they contain a name / ID; kept or rounded dates and UIDs with the
+  Basic Profile off are not reported. De-ID on Disk records a study only once
+  committed, Q/R a study only once published (`RunCheck.pending()`).
+  Findings (values = PHI) go to the details window and `phicheck/` CSVs;
+  `summary()` is counts only (safe for the log). Rows cap at `MAX_ROWS`.
 - **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
   Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,
