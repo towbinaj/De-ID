@@ -309,6 +309,11 @@ class QrDeidRun:
                               else self._pseudonymizer())
         self.drop_rules = ([] if self.passthrough
                            else self.project.effective_drop_rules())
+        # PHI check of every published object (the naming schema owns the
+        # patient ID / name / accession). None for the no-change profile.
+        from .phicheck import RunCheck
+        self.checker = (None if self.passthrough
+                        else RunCheck(self.project, naming_owned=True))
         self.qroot = paths.quarantine_dir() / _slug(project.name)
         self.staging = job_dir(opts.master_path) / "staging"
         self.partial = Path(opts.out_dir) / ".deid-partial"
@@ -625,10 +630,12 @@ class QrDeidRun:
                           "PatientName": a.patient_name,
                           "AccessionNumber": a.accession}
             files = sorted(stage.glob("*.dcm"))
+            pending = self.checker.pending() if self.checker else None
             res = fileproc.deidentify_files(
                 files, partial, proc.cfg, lambda *a: None,
                 should_cancel=lambda: self.ctl.stopped, processor=proc,
-                drop_rules=self.drop_rules, quarantine_root=self.qroot)
+                drop_rules=self.drop_rules, quarantine_root=self.qroot,
+                checker=pending)
             if self.ctl.stopped:
                 raise Stopped()
             if res["failed"]:
@@ -636,6 +643,8 @@ class QrDeidRun:
                                  "de-identification")
             written = _publish(partial, Path(self.opts.out_dir),
                                res["written"])
+            if pending is not None:
+                self.checker.record(pending.entries)
             with self._lock:
                 self._crosswalk.extend(res.get("crosswalk") or [])
             removed = res["dropped"] + res["quarantined"]

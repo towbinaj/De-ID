@@ -16,6 +16,7 @@ import customtkinter as ctk
 from .. import paths, preflight
 from ..queue import QueueController
 from .base import View
+from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import OK, RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import DestinationPicker, LogBox, PAD
@@ -32,7 +33,7 @@ class QueueView(View):
         self.watch_dir: Path | None = None
         self.out_dir: Path | None = None
 
-        self.body.grid_rowconfigure(3, weight=1)
+        self.body.grid_rowconfigure(4, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
         cfgf = ctk.CTkFrame(self.body)
@@ -91,8 +92,13 @@ class QueueView(View):
             font=ctk.CTkFont(size=14, weight="bold"))
         self.panel.set_status("Idle.")
 
+        # Live PHI check of everything written while the queue runs.
+        self.phi_bar = PhiCheckBar(self.body)
+        self.phi_bar.grid(row=3, column=0, sticky="ew", padx=PAD)
+
         self.feed = LogBox(self.body, logger_name="")   # no PHI to the log file
-        self.feed.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.feed.grid(row=4, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.log = self.feed       # where report_phi_check writes its summary
 
         self._refresh_labels()
 
@@ -158,12 +164,15 @@ class QueueView(View):
             self.controller = None
             return
         self.panel.set_running(True)
+        self.phi_bar.clear()
         self.feed.write("--- Queue started ---")
         self._poll_status()
 
     def _stop(self) -> None:
         if self.controller:
             self.controller.stop()
+            report_phi_check(self, self.controller.checker,
+                             self.app.active_project.name)
         self.panel.set_running(False)
         self.panel.set_status("Stopped.")
 
@@ -188,4 +197,7 @@ class QueueView(View):
             f"dropped {c['dropped']}   quarantined {c['quarantined']}   "
             f"failed {c['failed'] + c['export_failed']}",
             OK)
+        ck = self.controller.checker
+        if ck is not None and ck.checked:
+            self.phi_bar.show(ck)
         self.after(1000, self._poll_status)

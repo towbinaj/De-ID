@@ -53,6 +53,11 @@ class QueueController:
         self.counts = {"processed": 0, "written": 0, "dropped": 0,
                        "quarantined": 0, "failed": 0, "exported": 0,
                        "export_failed": 0}
+        # PHI check of everything written while the queue runs (per profile:
+        # a new check starts when the active profile changes).
+        self.checker = None
+        self._checker_profile = None
+        self._rows_seen = 0
 
     # -- lifecycle -------------------------------------------------------
     def start(self, *, inbox_dir, output_dir, watch_dirs=(), enable_scp=True,
@@ -66,6 +71,7 @@ class QueueController:
         self.watch_dirs = [Path(w) for w in watch_dirs if w]
         self._seen = set()
         self._pending = []
+        self.checker = None          # a fresh PHI check per queue session
         self._stop.clear()
         if enable_scp:
             self.scp = InboxSCP(aetitle, port, self.inbox_dir,
@@ -142,11 +148,12 @@ class QueueController:
         outdir = (self.output_dir or
                   paths.data_dir() / "queue-out" / _slug(proj.name))
         qroot = paths.quarantine_dir() / _slug(proj.name)
+        checker = self._checker_for(proj)
         try:
             res = fileproc.deidentify_files(
                 [path], outdir, cfg, on_item=lambda *a: None,
                 pseudonymizer=pseudonymizer, drop_rules=proj.effective_drop_rules(),
-                quarantine_root=qroot)
+                quarantine_root=qroot, checker=checker)
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self.counts["failed"] += 1
@@ -160,6 +167,11 @@ class QueueController:
             self.counts["quarantined"] += res["quarantined"]
             self.counts["failed"] += res["failed"]
 
+        flagged = (checker.leaks + checker.reviews) if checker else 0
+        if flagged != self._rows_seen:
+            self._rows_seen = flagged
+            self._emit("phi", "PHI check: an object needs review "
+                       f"({flagged} so far) — see PHI check results")
         if res["dropped"]:
             self._emit("dropped", "object dropped by rule")
         elif res["quarantined"]:
@@ -172,6 +184,15 @@ class QueueController:
                 path.unlink()
             except OSError:
                 pass
+
+    def _checker_for(self, proj):
+        from .engine.phicheck import RunCheck
+        key = repr(proj.to_dict())      # an edited profile starts a new check
+        if self.checker is None or self._checker_profile != key:
+            self.checker = RunCheck(proj)
+            self._checker_profile = key
+            self._rows_seen = 0
+        return self.checker
 
     def _export(self, written: list) -> None:
         node = self.destination_provider()
@@ -216,6 +237,10 @@ class QueueController:
     def snapshot(self) -> dict:
         with self._lock:
             c = dict(self.counts)
+        ck = self.checker
+        c["phi_checked"] = ck.checked if ck else 0
+        c["phi_leaks"] = ck.leaks if ck else 0
+        c["phi_review"] = ck.reviews if ck else 0
         c["received"] = self.scp.stats.received if self.scp else 0
         c["listening"] = bool(self.scp and self.scp.listening)
         return c

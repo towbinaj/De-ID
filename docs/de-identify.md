@@ -26,6 +26,40 @@ checks. They ask before going ahead when:
 A profile that can't be used is refused with the reason: the No change
 profile anywhere but Q/R De-ID, or Q/R De-ID without a usable naming schema.
 
+## PHI check after every run
+
+De-identify, De-ID on Disk, Q/R De-ID and the Queue check every file they
+write against **its own original**, read in the same pass just before it
+was changed. The result shows under the run: **✓ PHI check passed**, or how
+many files have leaks or need review, with **PHI check details…**.
+
+It knows what the profile was asked to do, so these are **not** reported:
+
+- morphed, pseudonymized or replaced values, and naming-schema IDs, even
+  when they share a word with the patient's real data (a trial named after
+  the patient's surname);
+- re-mapped UIDs, dates kept on purpose (date mode *Keep*) or rounded, and
+  UIDs left alone when the Basic Profile is off.
+
+It reports:
+
+- **Leak**: an identifier left unchanged where the profile should have
+  changed it, or the original name, patient ID, accession or other ID found
+  anywhere else: descriptions, free text, private tags, inside sequences;
+- **Review**: an original UID or a real date that survived, an unchanged
+  private tag or free-text field;
+- **Kept by your rule**: tags you set to *Keep*, listed so you can confirm
+  them. A kept tag that contains the patient's name or an ID is still a
+  leak.
+
+The details window lists findings by tag and file by file, with the
+surviving value. Those values are PHI: they stay on screen and in a CSV
+report in the local data folder's `phicheck/` folder, never in the output
+or the log (the log gets counts). De-ID on Disk records a study only once it
+is committed; a Q/R study only once it is published. The check covers the
+headers; text burned into the pixels is the
+[Pixel PHI Scan's](pixel-phi-scan.md) job.
+
 ## Pseudonyms
 
 With **Assign stable pseudonyms to identifier tags** on (Profiles → Rules),

@@ -21,10 +21,11 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from .. import paths, preflight
-from ..engine import fileops, fileproc, scan
+from ..engine import fileops, fileproc, phicheck, scan
 from ..project import _slug
 from .base import View
 from .batch import BatchRunner
+from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
 from .widgets import LogBox, PAD, build_drop_zone, run_threaded, section
@@ -152,13 +153,16 @@ class DeidentifyView(View):
         self.save_cw_btn.pack(side="left")
         self.save_cw_btn.pack_forget()
 
+        self.phi_bar = PhiCheckBar(runbar)
+        self.phi_bar.grid(row=2, column=0, sticky="ew")
+
         self.log = LogBox(runbar, logger_name="deid", height=70)
-        self.log.grid(row=2, column=0, sticky="ew", pady=(2, 2))
+        self.log.grid(row=3, column=0, sticky="ew", pady=(2, 2))
 
         self.runner = BatchRunner(self, verb="written")
-        self.runner.build(runbar).grid(row=3, column=0, sticky="nsew",
+        self.runner.build(runbar).grid(row=4, column=0, sticky="nsew",
                                        pady=(0, PAD))
-        runbar.grid_rowconfigure(3, weight=1)
+        runbar.grid_rowconfigure(4, weight=1)
 
         self._refresh()
 
@@ -406,6 +410,9 @@ class DeidentifyView(View):
         drop_rules = p.effective_drop_rules()
         self._qroot = paths.quarantine_dir() / _slug(p.name)
         self._last_result = None
+        self._checker = phicheck.RunCheck(p)
+        self.phi_bar.clear()
+        checker = self._checker
         total = len(files)
         self.log.write(f"--- De-identifying {total:,} file(s) → {out} "
                        f"[{p.name}] ---")
@@ -416,7 +423,7 @@ class DeidentifyView(View):
                 files, out, cfg, self.runner.on_item,
                 should_cancel=lambda: self.runner.cancelled,
                 pseudonymizer=pseudonymizer, drop_rules=drop_rules,
-                quarantine_root=self._qroot)
+                quarantine_root=self._qroot, checker=checker)
             self._last_result = res
             return res
 
@@ -435,6 +442,9 @@ class DeidentifyView(View):
                 self.log.write(f"Quarantined originals set aside in "
                                f"{self._qroot}")
             self._write_crosswalk(res.get("crosswalk") or [])
+            report_phi_check(self, getattr(self, "_checker", None),
+                             getattr(self, "_run_project",
+                                     self.app.active_project).name)
         pv = self.app.views.get("pseudonyms")
         if pv is not None:
             pv.on_project_changed()
