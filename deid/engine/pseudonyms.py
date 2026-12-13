@@ -268,6 +268,26 @@ class PseudonymIndex:
         with self._lock:
             return [tuple(r) for r in self._conn.execute(sql, args).fetchall()]
 
+    def known_values(self) -> dict:
+        """Every value De-ID has handled on this machine, across profiles, for
+        the folder PHI scan: ``originals`` (identifiers and UIDs it replaced -
+        finding one in a de-identified file is a leak) and ``generated`` (the
+        pseudonyms and UIDs it wrote - expected). Holds PHI: memory only."""
+        out = {"originals": set(), "original_uids": set(), "generated": set(),
+               "generated_uids": set()}
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT kind, original, pseudonym FROM mappings WHERE kind<>?",
+                (_ANCHOR_KIND,))
+            for kind, original, pseudonym in cur:
+                if kind == _UID_KIND:
+                    out["original_uids"].add(original)
+                    out["generated_uids"].add(pseudonym)
+                else:
+                    out["originals"].add(original)
+                    out["generated"].add(pseudonym)
+        return out
+
     def count(self, project: str, include_uids: bool = False) -> int:
         sql = "SELECT COUNT(*) FROM mappings WHERE project=? AND kind<>?"
         args: list = [project, _ANCHOR_KIND]

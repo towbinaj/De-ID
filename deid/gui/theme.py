@@ -81,7 +81,8 @@ VIEW_COLORS: dict[str, str] = {
     "pseudonyms": "#5aa9c9",    # cyan
     "ondisk": "#3fae9a",        # teal (in-place De-ID on Disk)
     "qrdeid": "#d08b3e",        # amber (Q/R De-ID)
-    "pixelscan": "#c96f5a",     # terracotta (pixel inspection)
+    "phiscan": "#c96f5a",       # terracotta (PHI inspection)
+    "pixelscan": "#c96f5a",
     "queue": "#7fa650",         # olive
     "viewer": "#4fb3bf",        # aqua (image viewer)
     "taglist": "#8e7cc3",       # lavender (header inspection)

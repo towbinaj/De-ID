@@ -131,6 +131,19 @@ def build_drop_zone(app, parent, on_paths, action_verb: str, button_specs):
     return zone, count
 
 
+def set_tab(tabview, name: str) -> None:
+    """``CTkTabview.set`` hides the other tabs 100 ms later, so two quick
+    calls leave the newest tab hidden. Re-show whichever is current then."""
+    tabview.set(name)
+
+    def regrid():
+        try:
+            tabview._set_grid_current_tab()
+        except Exception:  # noqa: BLE001 - destroyed
+            pass
+    tabview.after(150, regrid)
+
+
 def section(master, text: str) -> ctk.CTkLabel:
     return ctk.CTkLabel(master, text=text,
                         font=ctk.CTkFont(size=15, weight="bold"), anchor="w")

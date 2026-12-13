@@ -33,6 +33,9 @@ class Settings:
     last_view: str = "projects"
     # Nav-rail groups the user collapsed (by group label, e.g. "CONFIG").
     nav_collapsed: list = field(default_factory=list)
+    # PHI Scan (headers): tags the user marked fine, e.g. "(0008,1030)".
+    phiscan_skip_tags: list = field(default_factory=list)
+    phiscan_skip_uids: bool = False
     # Viewer: what a drop does when it holds several studies - "pick" lists
     # them to choose from, "open" opens them all at once. One study always
     # opens straight away.

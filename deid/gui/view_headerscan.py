@@ -1,0 +1,421 @@
+"""PHI Scan → Headers: check a folder of (already de-identified) studies for
+PHI left in the DICOM headers.
+
+Works on folders de-identified by any tool: the scan learns the folder's own
+naming scheme per identifier field and the UID root, and the user confirms or
+rejects what it found (see :mod:`deid.engine.headerscan`). Reading is done once
+on a worker thread; every choice afterwards (a pattern confirmed, a tag
+skipped, UIDs skipped) re-judges the collected data at once.
+
+Values are PHI: they go to these tables and the local ``headerscan/`` reports,
+never to the log (which gets :meth:`HeaderScan.summary`, counts only).
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from tkinter import filedialog
+
+import customtkinter as ctk
+
+from ..engine import fileops, headerscan as hs
+from ..engine.ondisk import RunControl
+from ..logging_setup import get_logger
+from .base import View
+from .phiresults import LEAK_COLOR, PASS_COLOR, REVIEW_COLOR, open_folder
+from .runpanel import RunPanel
+from .table import SortableTable
+from .theme import MUTED
+from .widgets import PAD
+
+log = get_logger("gui.headerscan")
+
+_LEVEL_COLOR = {hs.LEAK: LEAK_COLOR, hs.REVIEW: REVIEW_COLOR,
+                hs.PASS: PASS_COLOR}
+_FILTERS = {"All studies": None, "Leaks": hs.LEAK,
+            "Needs review": hs.REVIEW, "Pass": hs.PASS}
+TAB_STUDIES, TAB_PATTERNS, TAB_TAGS = ("Studies", "Naming patterns",
+                                       "By tag")
+
+
+class HeaderScanView(View):
+    key = "headerscan"
+    title = "PHI Scan - Headers"
+    description = ("Check a folder of de-identified studies for PHI left in "
+                   "the DICOM headers.")
+
+    def build(self) -> None:
+        self.folder: Path | None = None
+        self.scan: hs.HeaderScan | None = None
+        self.control: RunControl | None = None
+        self.reports: tuple | None = None
+        s = self.app.settings
+
+        b = self.body
+        b.grid_columnconfigure(0, weight=1)
+        b.grid_rowconfigure(3, weight=1)
+
+        # -- folder ----------------------------------------------------------
+        row = ctk.CTkFrame(b, fg_color="transparent")
+        row.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        row.grid_columnconfigure(1, weight=1)
+        ctk.CTkButton(row, text="Choose folder…", width=140,
+                      command=self._pick_folder).grid(row=0, column=0)
+        self.folder_lbl = ctk.CTkLabel(
+            row, text="No folder chosen - or drop one here", anchor="w",
+            text_color=MUTED)
+        self.folder_lbl.grid(row=0, column=1, sticky="ew", padx=PAD)
+        for w in (row, self.folder_lbl):
+            self.app.enable_drop(w, self._on_drop)
+
+        # -- options -----------------------------------------------------------
+        opt = ctk.CTkFrame(b, fg_color="transparent")
+        opt.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(2, 2))
+        self.quick_cb = ctk.CTkCheckBox(
+            opt, text="Quick (first, middle and last file of each folder)")
+        self.quick_cb.pack(side="left")
+        self.dates_cb = ctk.CTkCheckBox(opt, text="Flag every real date")
+        self.dates_cb.pack(side="left", padx=(PAD * 2, 0))
+        self.uids_cb = ctk.CTkCheckBox(opt, text="Skip UIDs",
+                                       command=self._toggle_uids)
+        self.uids_cb.pack(side="left", padx=(PAD * 2, 0))
+        if s.phiscan_skip_uids:
+            self.uids_cb.select()
+
+        # -- run ---------------------------------------------------------------
+        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+                              start_text="Scan", pausable=True,
+                              start_width=120)
+        self.panel.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(6, 2))
+        self.panel.set_start_enabled(False)
+        self.report_btn = ctk.CTkButton(self.panel.extra, text="Open reports",
+                                        width=120, fg_color="gray40",
+                                        hover_color="gray30",
+                                        command=self._open_reports)
+
+        # -- results -----------------------------------------------------------
+        self.tabs = ctk.CTkTabview(b, height=300)
+        self.tabs.grid(row=3, column=0, sticky="nsew", padx=4, pady=(0, 4))
+        for name in (TAB_STUDIES, TAB_PATTERNS, TAB_TAGS):
+            t = self.tabs.add(name)
+            t.grid_columnconfigure(0, weight=1)
+        self._build_studies(self.tabs.tab(TAB_STUDIES))
+        self._build_patterns(self.tabs.tab(TAB_PATTERNS))
+        self._build_tags(self.tabs.tab(TAB_TAGS))
+        self._show_skips()
+
+    # -- tab contents ------------------------------------------------------
+    def _build_studies(self, t) -> None:
+        t.grid_rowconfigure(1, weight=3)
+        t.grid_rowconfigure(3, weight=2)
+        top = ctk.CTkFrame(t, fg_color="transparent")
+        top.grid(row=0, column=0, sticky="ew")
+        self.filter = ctk.CTkOptionMenu(top, values=list(_FILTERS), width=150,
+                                        command=lambda _v: self._apply_filter())
+        self.filter.set("All studies")
+        self.filter.pack(side="left")
+        ctk.CTkLabel(top, text="Select a study to see why.",
+                     text_color=MUTED).pack(side="left", padx=PAD)
+        self.studies = SortableTable(t, [
+            ("status", "Result", 110, "str"),
+            ("patient", "Patient ID (PHI?)", 170, "str"),
+            ("files", "Files", 60, "num"), ("series", "Series", 60, "num"),
+            ("leaks", "Leaks", 60, "num"), ("review", "To review", 80, "num"),
+            ("why", "First reason", 330, "str"),
+            ("uid", "Study UID", 260, "str")],
+            height=10, selectmode="browse", on_select=self._on_study,
+            selection_bar=False, hscroll=True)
+        self.studies.grid(row=1, column=0, sticky="nsew")
+        self.studies.stretch_column("why")
+        self.studies.set_filter_predicate(self._passes_filter)
+        ctk.CTkLabel(t, text="Findings in the selected study", anchor="w",
+                     font=ctk.CTkFont(weight="bold")).grid(
+            row=2, column=0, sticky="ew", pady=(6, 0))
+        self.detail = SortableTable(t, [
+            ("level", "Result", 110, "str"), ("tag", "Tag", 110, "str"),
+            ("keyword", "Keyword", 160, "str"),
+            ("value", "Value (PHI)", 200, "str"),
+            ("reason", "Why", 300, "str"), ("file", "File", 260, "str")],
+            height=6, filter_box=False, selection_bar=False, hscroll=True)
+        self.detail.grid(row=3, column=0, sticky="nsew")
+        self.detail.stretch_column("reason")
+        for tbl in (self.studies, self.detail):
+            for lvl, color in _LEVEL_COLOR.items():
+                tbl.tag_style(lvl, foreground=color)
+
+    def _build_patterns(self, t) -> None:
+        t.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(
+            t, anchor="w", justify="left", wraplength=700, text_color=MUTED,
+            text=("What the folder's identifiers look like, learned from the "
+                  "studies themselves (any de-identification tool). A study "
+                  "that breaks its field's pattern needs review. Mark a "
+                  "pattern Expected if your de-identification produces it; "
+                  "Not expected if these are real identifiers.")).grid(
+            row=0, column=0, sticky="ew", pady=(0, 4))
+        self.patterns = SortableTable(t, [
+            ("field", "Field", 110, "str"), ("pattern", "Pattern", 220, "str"),
+            ("fits", "Studies that fit", 140, "str"),
+            ("verdict", "Verdict", 110, "str"), ("note", "Note", 400, "str")],
+            height=6, selectmode="extended", filter_box=False,
+            selection_bar=False)
+        self.patterns.grid(row=1, column=0, sticky="nsew")
+        self.patterns.stretch_column("note")
+        self.patterns.tag_style("expected", foreground=PASS_COLOR)
+        self.patterns.tag_style("unexpected", foreground=REVIEW_COLOR)
+        btns = ctk.CTkFrame(t, fg_color="transparent")
+        btns.grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ctk.CTkButton(btns, text="Expected", width=110,
+                      command=lambda: self._set_expected(True)).pack(
+            side="left")
+        ctk.CTkButton(btns, text="Not expected", width=110,
+                      fg_color="gray40", hover_color="gray30",
+                      command=lambda: self._set_expected(False)).pack(
+            side="left", padx=(PAD, 0))
+        self.pattern_lbl = ctk.CTkLabel(btns, text="", text_color=MUTED)
+        self.pattern_lbl.pack(side="left", padx=PAD)
+
+    def _build_tags(self, t) -> None:
+        t.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(
+            t, anchor="w", justify="left", wraplength=700, text_color=MUTED,
+            text=("Every finding across the folder, by tag. Skip a tag you "
+                  "know is fine (a leak of a value De-ID replaced on this "
+                  "machine is never skipped).")).grid(
+            row=0, column=0, sticky="ew", pady=(0, 4))
+        self.tags = SortableTable(t, [
+            ("level", "Result", 110, "str"), ("tag", "Tag", 110, "str"),
+            ("keyword", "Keyword", 180, "str"), ("reason", "Why", 360, "str"),
+            ("studies", "Studies", 70, "num")],
+            height=8, selectmode="extended", selection_bar=False)
+        self.tags.grid(row=1, column=0, sticky="nsew")
+        self.tags.stretch_column("reason")
+        for lvl, color in _LEVEL_COLOR.items():
+            self.tags.tag_style(lvl, foreground=color)
+        btns = ctk.CTkFrame(t, fg_color="transparent")
+        btns.grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ctk.CTkButton(btns, text="Skip selected tags", width=150,
+                      command=self._skip_selected).pack(side="left")
+        ctk.CTkButton(btns, text="Clear skipped tags", width=150,
+                      fg_color="gray40", hover_color="gray30",
+                      command=self._clear_skips).pack(side="left",
+                                                      padx=(PAD, 0))
+        self.skip_lbl = ctk.CTkLabel(btns, text="", anchor="w",
+                                     text_color=MUTED)
+        self.skip_lbl.pack(side="left", padx=PAD)
+
+    # -- folder ------------------------------------------------------------
+    def _pick_folder(self) -> None:
+        d = filedialog.askdirectory(title="Folder to scan for PHI")
+        if d:
+            self._set_folder(Path(d))
+
+    def _on_drop(self, paths: list) -> None:
+        for p in map(Path, paths):
+            if p.is_dir():
+                self._set_folder(p)
+                return
+
+    def _set_folder(self, folder: Path) -> None:
+        if self.panel.running:
+            return
+        self.folder = folder
+        self.folder_lbl.configure(text=str(folder), text_color=("gray10",
+                                                                "gray90"))
+        self.panel.set_start_enabled(True)
+
+    # -- run -----------------------------------------------------------------
+    def _start(self) -> None:
+        if self.folder is None or self.panel.running:
+            return
+        self.control = RunControl()
+        sc = hs.HeaderScan(quick=bool(self.quick_cb.get()),
+                           flag_dates=bool(self.dates_cb.get()))
+        self._apply_choices(sc)
+        self.scan = sc
+        self.reports = None
+        self.report_btn.pack_forget()
+        for tbl in (self.studies, self.detail, self.patterns, self.tags):
+            tbl.clear()
+        self.panel.reset()
+        self.panel.set_running(True)
+        self.panel.set_control(self.control)
+        self.panel.set_status("Finding DICOM files…")
+        folder, control = self.folder, self.control
+        threading.Thread(target=self._work, args=(sc, folder, control),
+                         daemon=True).start()
+
+    def _work(self, sc: hs.HeaderScan, folder: Path,
+              control: RunControl) -> None:
+        try:
+            sc.known = self.app.pseudonyms.known_values()
+            files = fileops.find_dicom_files(folder)
+            n = len(hs.HeaderScan.select_files(files, sc.quick))
+            self.after(0, lambda: self.panel.set_status(
+                f"Reading {n:,} file(s)…"))
+
+            def progress(done, total):
+                self.after(0, lambda: (
+                    self.panel.set_progress(done / max(1, total)),
+                    self.panel.set_detail(f"{done:,} / {total:,} files")))
+            sc.scan(files, folder, control=control, on_progress=progress)
+            sc.judge()
+            reports = sc.write_reports()
+        except Exception as exc:  # noqa: BLE001
+            log.exception("PHI scan failed")
+            msg = f"Scan failed: {type(exc).__name__}"
+            self.after(0, lambda: self._finish(None, msg))
+            return
+        self.after(0, lambda: self._finish(reports, ""))
+
+    def _stop(self) -> None:
+        if self.control is not None:
+            self.control.stop()
+            self.panel.set_status("Stopping…")
+
+    def _finish(self, reports, error: str) -> None:
+        self.panel.set_running(False)
+        sc = self.scan
+        if error or sc is None:
+            self.panel.set_status(error or "Scan failed.", LEAK_COLOR)
+            return
+        self.reports = reports
+        self.panel.set_progress(1.0)
+        log.info(sc.summary() + (" (stopped early)" if sc.stopped else ""))
+        if reports:
+            log.info("PHI scan reports written to the local data folder.")
+            self.report_btn.pack(side="left")
+        self._render()
+
+    # -- choices -------------------------------------------------------------
+    def _apply_choices(self, sc: hs.HeaderScan) -> None:
+        sc.skip_tags = set(self.app.settings.phiscan_skip_tags)
+        sc.skip_uids = bool(self.uids_cb.get())
+
+    def _rejudge(self) -> None:
+        sc = self.scan
+        if sc is None or self.panel.running:
+            return
+        self._apply_choices(sc)
+        sc.judge()
+        self.reports = sc.write_reports()
+        self._render()
+
+    def _toggle_uids(self) -> None:
+        self.app.settings.phiscan_skip_uids = bool(self.uids_cb.get())
+        self.app.settings.save()
+        self._rejudge()
+
+    def _set_expected(self, ok: bool) -> None:
+        sc = self.scan
+        if sc is None:
+            return
+        for field in self.patterns.selected_ids():
+            sc.choices[field] = ok
+        self._rejudge()
+
+    def _skip_selected(self) -> None:
+        sel = {rid.split("|", 2)[1] for rid in self.tags.selected_ids()}
+        if not sel:
+            return
+        s = self.app.settings
+        s.phiscan_skip_tags = sorted(set(s.phiscan_skip_tags) | sel)
+        s.save()
+        self._show_skips()
+        self._rejudge()
+
+    def _clear_skips(self) -> None:
+        self.app.settings.phiscan_skip_tags = []
+        self.app.settings.save()
+        self._show_skips()
+        self._rejudge()
+
+    def _show_skips(self) -> None:
+        tags = self.app.settings.phiscan_skip_tags
+        self.skip_lbl.configure(
+            text=("Skipping: " + ", ".join(tags)) if tags else "")
+
+    # -- rendering -----------------------------------------------------------
+    def _passes_filter(self, _rid, vals: dict) -> bool:
+        want = _FILTERS.get(self.filter.get())
+        return want is None or vals.get("status") == hs.LEVEL_LABELS[want]
+
+    def _apply_filter(self) -> None:
+        self.studies.refresh()
+
+    def _render(self) -> None:
+        sc = self.scan
+        if sc is None:
+            return
+        c = sc.status_counts()
+        color = (LEAK_COLOR if c[hs.LEAK] else REVIEW_COLOR if c[hs.REVIEW]
+                 else PASS_COLOR)
+        self.panel.set_status(sc.summary() + (" Stopped early - partial "
+                                              "results." if sc.stopped else ""),
+                              color)
+        marked, read = sc.marked_share()
+        detail = (f"{marked:,} of {read:,} file(s) say Patient Identity "
+                  "Removed = YES.")
+        if sc.truncated:
+            detail += " Very many findings: the tables show the first ones; " \
+                      "counts are exact."
+        if self.app.settings.phiscan_skip_tags or sc.skip_uids:
+            n = len(self.app.settings.phiscan_skip_tags)
+            detail += "  Skipping " + " and ".join(
+                x for x in ((f"{n} tag(s)" if n else ""),
+                            ("UIDs" if sc.skip_uids else "")) if x) + "."
+        if self.reports:
+            detail += f"  Reports: {self.reports[0].name} (+ findings)"
+        self.panel.set_detail(detail)
+
+        self.studies.set_rows([
+            (st.uid, {"status": hs.LEVEL_LABELS[st.status],
+                      "patient": st.ids.get("PatientID", ""),
+                      "files": st.files, "series": len(st.series),
+                      "leaks": st.counts[hs.LEAK],
+                      "review": st.counts[hs.REVIEW],
+                      "why": next((f.reason for f in sorted(
+                          st.findings, key=lambda f: f.level != hs.LEAK)),
+                          ""),
+                      "uid": st.uid}, st.status)
+            for st in sorted(sc.studies.values(),       # worst first
+                             key=lambda st: -hs._RANK[st.status])])
+        self._on_study()
+
+        rows = []
+        for field, p in sc.patterns.items():
+            ok = sc.choices.get(field, p.expected)
+            rows.append((field, {
+                "field": hs.FIELD_LABELS.get(field, field),
+                "pattern": p.label, "fits": f"{p.covered:,} of {p.total:,}",
+                "verdict": "Expected" if ok else "Not expected",
+                "note": p.note}, "expected" if ok else "unexpected"))
+        self.patterns.set_rows(rows)
+        self.pattern_lbl.configure(
+            text="" if rows else "No pattern found (needs 5+ studies whose "
+                                 "values mostly share one shape).")
+
+        self.tags.set_rows([
+            (f"{r['level']}|{r['tag']}|{r['reason']}",
+             {"level": hs.LEVEL_LABELS[r["level"]], "tag": r["tag"],
+              "keyword": r["keyword"], "reason": r["reason"],
+              "studies": r["studies"]}, r["level"])
+            for r in sc.by_tag() if r["tag"]])
+
+    def _on_study(self, *_a) -> None:
+        sc = self.scan
+        sel = self.studies.selected_ids()
+        st = sc.studies.get(sel[0]) if sc is not None and sel else None
+        if st is None:
+            self.detail.clear()
+            return
+        self.detail.set_rows([
+            (str(i), {"level": hs.LEVEL_LABELS[f.level], "tag": f.tag,
+                      "keyword": f.keyword, "value": f.value,
+                      "reason": f.reason, "file": f.file}, f.level)
+            for i, f in enumerate(st.findings)])
+
+    def _open_reports(self) -> None:
+        if self.reports:
+            open_folder(self.reports[0].parent)

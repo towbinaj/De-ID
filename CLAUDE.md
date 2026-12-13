@@ -14,7 +14,7 @@ packaged with PyInstaller. Runs fully offline.
 
 What each feature does for the user is in `README.md` (a one-screen overview
 with a table per nav group) and `docs/` (install, de-identify, rules,
-pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop). This file holds what the code
+phi-scan, pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop). This file holds what the code
 alone won't tell you.
 
 ## Terminology
@@ -33,6 +33,7 @@ any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
   live only in a local, git-ignored data folder: `settings.json`,
   `destinations.json`, `projects/`, `pseudonyms.sqlite3`, `quarantine/`,
   `crosswalks/` (re-id CSVs), `pixelscan/` (reports list burned-in text),
+  `phicheck/` + `headerscan/` (PHI check / scan reports hold values),
   `ondisk/<run id>/` (header index; paths can be PHI), `qrdeid/` (per-list
   staging + `pending.json`, master-list `backups/`). The built app keeps it
   **outside** the program folder (`%LOCALAPPDATA%\De-ID`) so a self-update,
@@ -104,14 +105,15 @@ hooks or signing unless asked.
 - `deid/`: `paths.py` (data-folder location), `config.py` (`Settings`),
   `project.py`, `preflight.py` (pre-run checks, below), `crosswalk.py`, `destio.py` (destination CSV / JSON),
   `toolkit_import.py`, `support.py` (scrub + bug report), `logging_setup.py`,
-  `pixelscan.py` + `imagefile.py` (Pixel PHI Scan, incl. plain JPEG / PNG),
+  `pixelscan.py` + `imagefile.py` (PHI Scan → Burned-in text, incl. plain
+  JPEG / PNG),
   `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
   or a list), `updater.py`, `queue.py`, `net/` (`scu.py` echo / find / get /
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
   `app.NAV_GROUPS` (Prepare: Profiles | Run: De-identify · De-ID on Disk ·
-  Q/R De-ID · Queue | Check: Pixel PHI Scan · Viewer · Tag Lister · Tag
+  Q/R De-ID · Queue | Check: PHI Scan · Viewer · Tag Lister · Tag
   Compare | Data: Pseudonyms | Config: Settings · Echo All). Group headers
   collapse / expand (`Settings.nav_collapsed`); the group holding the open
   view always stays expanded. The rail scrolls on short windows; build panels lazily; keep heavy work off the
@@ -171,6 +173,17 @@ hooks or signing unless asked.
   committed, Q/R a study only once published (`RunCheck.pending()`).
   Findings (values = PHI) go to the details window and `phicheck/` CSVs;
   `summary()` is counts only (safe for the log). Rows cap at `MAX_ROWS`.
+- **PHI Scan** (`view_phiscan.py`, key `phiscan`) hosts **Headers**
+  (`view_headerscan.py` → `engine/headerscan.py`) and **Burned-in text**
+  (`PixelScanView`) as tabs, like Profiles; `app._HOST_TABS` maps
+  "headerscan" / "pixelscan" to it. Switch tabs with `widgets.set_tab`
+  (`CTkTabview.set` hides other tabs 100 ms later). The header scan has no
+  originals, so it learns per-field shape patterns (`detect_pattern`; names /
+  all-digit IDs default to not expected) and the dominant unknown UID root,
+  and the user confirms them. Known de-id roots (`2.25`, pydicom's) pass;
+  values in the local pseudonym index (`known_values()`) are the only leaks
+  and are never skipped. `scan()` reads once; `judge()` re-runs on every
+  choice. Reports go to `headerscan/`.
 - **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
   Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,
