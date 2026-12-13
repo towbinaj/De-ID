@@ -7,6 +7,11 @@ read the plain-English preview, and press one button. The run uses the
 **active profile**; **Edit rules** jumps to its recipe. Progress, per-folder
 failures and **Retry failed…** are on the same screen.
 
+Output is laid out as patient / study / series / one file per object, named
+by its new SOP Instance UID. If two objects in a run share a SOP Instance UID
+(a broken or merged source), both are kept: the second as `<uid>_2.dcm`, and
+the run's summary says how many.
+
 ## Keeping patients separate
 
 Before a run, a header-only scan counts how many **distinct patients** the

@@ -25,7 +25,8 @@ def _data(tmp_path, monkeypatch):
 
 def _folder(tmp_path, n=10, *, pid=lambda i: f"TR_{i:03d}",
             name=lambda i: f"TRIAL^{i:03d}", acc=lambda i: f"A{i:05d}",
-            study_uid=lambda i: generate_uid(), files=3, extra=None):
+            study_uid=lambda i: generate_uid(), files=3, extra=None,
+            marked=True):
     """``n`` studies, one series of ``files`` files each."""
     base = tmp_path / "in"
     for i in range(1, n + 1):
@@ -36,7 +37,8 @@ def _folder(tmp_path, n=10, *, pid=lambda i: f"TR_{i:03d}",
                          SeriesInstanceUID=se, PatientBirthDate="")
             ds.SOPInstanceUID = generate_uid()
             ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
-            ds.PatientIdentityRemoved = "YES"
+            if marked:
+                ds.PatientIdentityRemoved = "YES"
             if extra:
                 for kw, v in (extra(i, k) or {}).items():
                     setattr(ds, kw, v)
@@ -287,3 +289,64 @@ def test_uid_root(uid, root, known):
 def test_detect_pattern(values, label, kind):
     p = hs.detect_pattern("PatientName", values)
     assert (p.label, p.kind, p.expected) == (label, kind, kind == "scheme")
+
+
+# -- findings from running against a synthetic test corpus ------------------
+def test_generic_root_needs_the_marker(tmp_path):
+    """pydicom's root (and 2.25) also mint ORIGINAL UIDs: without the
+    de-identification marker they are not taken as re-mapped."""
+    sc = _scan(_folder(tmp_path, marked=False))
+    p = sc.patterns[hs.UID_FIELD]
+    assert p.key[0].endswith(hs.UNMARKED) and not p.expected
+    assert sc.status_counts()[hs.REVIEW] == 10
+    assert all(any("no de-id marker" in f.reason for f in s.findings)
+               for s in sc.studies.values())
+    sc.choices[hs.UID_FIELD] = True          # the user knows better
+    sc.judge()
+    assert sc.status_counts()[hs.PASS] == 10
+    assert _scan(_folder(tmp_path / "m")).status_counts()[hs.PASS] == 10
+
+
+def test_same_value_in_every_study_needs_confirmation(tmp_path):
+    """One ID in every study is a fixed replacement OR one patient's
+    studies: never presumed fine when it looks like an ID or a name."""
+    sc = _scan(_folder(tmp_path, pid=lambda i: "SYNTH001",
+                       name=lambda i: "DOE^SYNTH"))
+    for f in ("PatientID", "PatientName"):
+        p = sc.patterns[f]
+        assert p.kind == "constant" and not p.expected
+    assert sc.status_counts()[hs.REVIEW] == 10
+    assert any("same value across the folder" in f.reason
+               for f in next(iter(sc.studies.values())).findings)
+    sc.choices.update(PatientID=True, PatientName=True)
+    sc.judge()
+    assert sc.status_counts()[hs.PASS] == 10
+
+
+def test_constant_word_is_a_replacement(tmp_path):
+    sc = _scan(_folder(tmp_path, pid=lambda i: "ANONYMOUS",
+                       name=lambda i: "ANONYMIZED"))
+    assert sc.patterns["PatientName"].kind == "constant"
+    assert sc.patterns["PatientName"].expected
+    assert sc.status_counts()[hs.PASS] == 10
+
+
+def test_marker_warning(tmp_path):
+    assert _scan(_folder(tmp_path)).marker_warning() == ""
+    w = _scan(_folder(tmp_path / "u", marked=False)).marker_warning()
+    assert w.startswith("None of the files")
+    base = _folder(tmp_path / "p", n=4, marked=False)
+    _folder(base / "x", n=1)                   # 3 of 15 files marked
+    w = _scan(base).marker_warning()
+    assert w.startswith("Only 3 of 15") and "DOE" not in w
+
+
+def test_mostly_one_value_is_still_a_constant(tmp_path):
+    """13 studies of SYNTH001 and one other: one patient, not a scheme."""
+    sc = _scan(_folder(tmp_path, n=12, pid=lambda i: (
+        "OTHER-PID" if i == 12 else "SYNTH001")))
+    p = sc.patterns["PatientID"]
+    assert (p.kind, p.covered, p.total, p.expected) == ("constant", 11, 12,
+                                                        False)
+    st = _by_pid(sc)["OTHER-PID"]
+    assert any("doesn't follow" in f.reason for f in st.findings)

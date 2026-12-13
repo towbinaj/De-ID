@@ -53,6 +53,21 @@ def _out_relpath(ds, src: Path) -> Path:
     return Path(pid) / study / series / f"{sop}.dcm"
 
 
+def unique_relpath(rel: Path, taken: set) -> tuple[Path, bool]:
+    """``rel``, or ``<name>_2.dcm`` / ``_3`` ... if this run already wrote
+    that path (two objects sharing a SOP Instance UID would otherwise
+    overwrite each other silently). Returns ``(path, was_duplicate)`` and
+    records the path in ``taken``."""
+    if rel not in taken:
+        taken.add(rel)
+        return rel, False
+    n = 2
+    while (alt := rel.with_name(f"{rel.stem}_{n}{rel.suffix}")) in taken:
+        n += 1
+    taken.add(alt)
+    return alt, True
+
+
 def _quarantine(src: Path, root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     dest = root / src.name
@@ -105,7 +120,9 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
                      checker=None) -> dict:
     """De-identify ``files`` into ``out_dir``.
 
-    Returns {'ok','failed','dropped','quarantined','written'}. A ``pseudonymizer``
+    Returns {'ok','failed','dropped','quarantined','written','duplicates',
+    'crosswalk'}; ``duplicates`` counts objects whose SOP Instance UID another
+    object in this run already had (each is still written, as ``<uid>_2.dcm``). A ``pseudonymizer``
     enables the persistent pseudonym crosswalk; ``drop_rules`` (list of
     :class:`objectrules.DropRule` or dicts) drop/quarantine whole objects/series.
     A ``checker`` (:class:`phicheck.RunCheck`) compares every written object
@@ -122,8 +139,9 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     total = len(files)
-    ok = failed = dropped = quarantined = 0
+    ok = failed = dropped = quarantined = duplicates = 0
     written: list[str] = []
+    taken: set = set()
     # Re-id crosswalk: one row per study (original -> new), deduped. PHI; the
     # caller writes it to the local crosswalks folder, never to ``out``.
     crosswalk: dict[tuple, dict] = {}
@@ -157,7 +175,8 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
             original = checker.capture(ds) if checker is not None else None
 
             proc.process(ds)
-            rel = _out_relpath(ds, f)
+            rel, dup = unique_relpath(_out_relpath(ds, f), taken)
+            duplicates += dup
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             ds.save_as(str(dest), enforce_file_format=True)
@@ -165,7 +184,9 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
             if checker is not None:
                 checker.add(rel.as_posix(), original, ds)
             ok += 1
-            on_item(i, total, f, True, "de-identified")
+            on_item(i, total, f, True, "de-identified" + (
+                " (duplicate SOP Instance UID - kept as a second file)"
+                if dup else ""))
 
             key = (o_pid, o_suid or o_acc or str(f))
             if key not in crosswalk:
@@ -184,6 +205,10 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
             log.warning("De-id failed for %s: %s", f.name, exc)
             on_item(i, total, f, False, str(exc))
 
+    if duplicates:
+        log.warning("%d object(s) shared a SOP Instance UID with another in "
+                    "this run; each was kept as a separate file.", duplicates)
     return {"ok": ok, "failed": failed, "dropped": dropped,
             "quarantined": quarantined, "written": written,
+            "duplicates": duplicates,
             "crosswalk": list(crosswalk.values())}

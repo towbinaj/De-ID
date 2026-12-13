@@ -363,3 +363,25 @@ def test_no_change_profile_copies_studies_unchanged(tmp_path, index):
     # No crosswalk, no naming IDs in the index, no staging left behind.
     assert not res.crosswalk_path
     assert not list((tmp_path / "data" / ml.DATA_SUBDIR).rglob("*.dcm"))
+
+
+def test_copy_unchanged_keeps_duplicate_sop_uids(tmp_path):
+    from conftest import save
+    uid = generate_uid()
+    files = []
+    for i in (1, 2):
+        ds = make_ct()
+        ds.SOPInstanceUID = uid
+        ds.file_meta.MediaStorageSOPInstanceUID = uid
+        ds.StudyInstanceUID = ds.SeriesInstanceUID = generate_uid()
+        files.append(save(ds, tmp_path / f"{i}.dcm"))
+    # Same study / series for both, so the two land on one path.
+    for f in files[1:]:
+        d = dcmread(f)
+        d0 = dcmread(files[0])
+        d.StudyInstanceUID, d.SeriesInstanceUID = (d0.StudyInstanceUID,
+                                                   d0.SeriesInstanceUID)
+        d.save_as(f)
+    written, failed = qrdeid._copy_unchanged(files, tmp_path / "partial")
+    assert failed == 0 and len(set(written)) == 2
+    assert len(list((tmp_path / "partial").rglob("*.dcm"))) == 2

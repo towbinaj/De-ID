@@ -127,3 +127,35 @@ def test_cancel_stops_early(tmp_path):
     res = fileproc.deidentify_files(files, tmp_path / "out", cfg, on_item,
                                     should_cancel=cancel)
     assert res["ok"] < 5              # stopped before finishing all five
+
+
+def test_duplicate_sop_uid_kept_as_two_files(tmp_path):
+    """Two objects sharing a SOP Instance UID used to land on one output
+    path, the second silently overwriting the first."""
+    src = tmp_path / "src"
+    src.mkdir()
+    uid, st, se = generate_uid(), generate_uid(), generate_uid()
+    files = []
+    for i in (1, 2):
+        ds = make_ct(StudyInstanceUID=st, SeriesInstanceUID=se)
+        ds.InstanceNumber = i
+        ds.SOPInstanceUID = uid
+        ds.file_meta.MediaStorageSOPInstanceUID = uid
+        files.append(Path(save(ds, src / f"{i}.dcm")))
+    items = []
+    res = fileproc.deidentify_files(
+        files, tmp_path / "out", Project(name="P").to_receiver_config(),
+        lambda *a: items.append(a))
+    assert res["ok"] == 2 and res["duplicates"] == 1
+    out = sorted((tmp_path / "out").rglob("*.dcm"))
+    assert len(out) == 2 and out[1].stem == out[0].stem + "_2"
+    assert {int(dcmread(p).InstanceNumber) for p in out} == {1, 2}
+    assert "duplicate SOP Instance UID" in items[1][4]
+
+
+def test_unique_relpath():
+    taken: set = set()
+    a = Path("p/s/x.dcm")
+    assert fileproc.unique_relpath(a, taken) == (a, False)
+    assert fileproc.unique_relpath(a, taken)[0].name == "x_2.dcm"
+    assert fileproc.unique_relpath(a, taken) == (Path("p/s/x_3.dcm"), True)
