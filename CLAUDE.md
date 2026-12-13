@@ -128,7 +128,7 @@ hooks or signing unless asked.
     `View(..., embedded=True)` (no header; Rules drops its own picker; the
     builder's baseline follows the active profile and guards unsaved edits in
     `confirm_project_switch`). They stay registered in `app.views` as "rules" /
-    "builder"; `app.select()` of those keys opens the tab (`app._PROFILE_TABS`).
+    "builder"; `app.select()` of those keys opens the tab (`app._HOST_TABS`).
   - Every workflow view uses the shared `runpanel.RunPanel` (Start / Pause /
     Stop, progress bars, status + detail lines, an `extra` slot for
     view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
