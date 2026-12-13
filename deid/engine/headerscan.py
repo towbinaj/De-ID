@@ -1,0 +1,669 @@
+"""Folder PHI scan (headers): is a folder of supposedly de-identified studies
+really clean, whichever tool de-identified it?
+
+There is no original to compare with (unlike the post-run check in
+:mod:`phicheck`), so the scan learns what the folder's de-identification looks
+like and reports what doesn't fit:
+
+* **Naming patterns.** Each identifier field (Patient ID, Patient Name,
+  Accession, Study ID) is reduced to a *shape* per study - constant words stay
+  literal, digit runs become ``#``, random-looking runs become ``<random n>``.
+  When one shape covers nearly every study, that is the folder's scheme
+  (``TR_###``, ``ACRIN6698-####``); values that don't fit are flagged. A
+  shape whose words differ in every study (``<letters>^<letters>``) looks like
+  real names. A consistent all-digit shape can't be told apart from real IDs,
+  so it waits for the user to confirm it.
+* **UID roots.** Every UID starts with the root of whoever made it. Known
+  de-identification roots (``2.25``, pydicom's) and UIDs De-ID generated on
+  this machine are expected; the folder's dominant other root is shown for
+  the user to confirm (it may be another tool's root, or the site's original
+  one); stray roots are flagged.
+* **Values De-ID knows are original** (the local pseudonym index: identifiers
+  and UIDs it replaced): finding one is a leak - the only definite verdict.
+* **Content:** person names outside the identifier fields, PHI-shaped text
+  (dates, phone, SSN, long numbers) in descriptions and free text, text in
+  private tags, a real-looking birth date, and whether files carry the
+  de-identification marker (Patient Identity Removed = YES).
+
+The scan reads headers once (in parallel, pixels never read); judging the
+collected data against the confirmed patterns and the skip list is cheap, so
+the user can confirm a pattern or skip a tag and see the result at once.
+
+Everything here holds PHI (values, paths): screen and LOCAL data folder only
+(``headerscan/``), never the log - :meth:`HeaderScan.summary` is counts only.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+import threading
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from pydicom import dcmread
+
+from .. import paths
+from ..logging_setup import get_logger
+from . import phitags
+
+log = get_logger("engine.headerscan")
+
+LEAK, REVIEW = "leak", "review"
+PASS = "pass"
+LEVEL_LABELS = {LEAK: "Leak", REVIEW: "Needs review", PASS: "Pass"}
+_RANK = {LEAK: 2, REVIEW: 1, PASS: 0}
+
+IDENTIFIER_FIELDS = ("PatientID", "PatientName", "AccessionNumber", "StudyID")
+FIELD_LABELS = {"PatientID": "Patient ID", "PatientName": "Patient Name",
+                "AccessionNumber": "Accession", "StudyID": "Study ID",
+                "UID": "UIDs"}
+UID_FIELD = "UID"
+_ID_TAGS = {0x00100020, 0x00100010, 0x00080050, 0x00200010}
+
+# Roots used by de-identification tools (De-ID's own engine uses both).
+KNOWN_DEID_ROOTS = ("2.25", "1.2.826.0.1.3680043.8.498")
+
+_PIXEL = 0x7FE00010
+_TEXT_VRS = {"LO", "SH", "LT", "ST", "UT", "UC"}
+# PHI-shaped text (a subset of the OCR suspects: no bare "1/2" fractions).
+_TEXT_PATTERNS = [
+    ("an SSN", re.compile(r"(?<![\d.])\d{3}-\d{2}-\d{4}(?![\d.])")),
+    ("a phone number", re.compile(
+        r"(?<![\d.])(?:\(\d{3}\)\s?|\d{3}[\s.\-])\d{3}[\s.\-]\d{4}(?![\d.])")),
+    ("a date", re.compile(
+        r"(?<![\d.])\d{1,4}([/.\-])\d{1,2}\1\d{2,4}(?![\d.])")),
+    ("a date", re.compile(
+        r"\b(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s+"
+        r"\d{1,2}(?:ST|ND|RD|TH)?,?\s+(?:19|20)\d{2}\b", re.IGNORECASE)),
+    ("a long number", re.compile(r"(?<![\d.])\d{7,}(?![\d.])")),
+]
+_DUMMY_DATES = {"", "00010101", "19000101", "18000101", "19010101"}
+
+_MIN_KNOWN = 4              # shorter originals ("1") match by chance
+MAX_ROWS = 50000             # stored finding rows (counts stay exact)
+MAX_ROWS_PER_STUDY = 200
+MIN_STUDIES = 5              # below this no pattern is inferred
+DOMINANT = 0.8               # share of studies one shape must cover
+
+
+# --------------------------------------------------------------------------
+# Shapes and patterns
+# --------------------------------------------------------------------------
+_CHUNK = re.compile(r"[A-Za-z0-9]+|[^A-Za-z0-9]")
+_RUNS = re.compile(r"[A-Za-z]+|[0-9]+")
+
+
+def _tokens(value: str, coarse: bool = False) -> list[tuple[str, str]]:
+    """``[(kind, text)]``: kind ``A`` letters, ``9`` digits, ``X`` a
+    random-looking letter/digit mix, ``S`` a separator character.
+
+    ``coarse``: any chunk of 8+ characters with a digit is ``X`` - for
+    another tool's hashes, where by chance one is all digits or has few
+    letter runs."""
+    out: list[tuple[str, str]] = []
+    for chunk in _CHUNK.findall(str(value or "").strip()):
+        if not chunk[0].isalnum():
+            out.append(("S", chunk))
+            continue
+        runs = _RUNS.findall(chunk)
+        # TR001 is a prefix + number; a3f9b27c... is a hash.
+        if len(chunk) >= 8 and (len(runs) >= 4 or coarse and any(
+                c.isdigit() for c in chunk)):
+            out.append(("X", chunk))
+        else:
+            for r in runs:
+                out.append(("A" if r[0].isalpha() else "9", r))
+    return out
+
+
+def shape_key(value: str, coarse: bool = False) -> tuple:
+    """Generalized shape: separators literal, runs by kind only."""
+    return tuple(t if k == "S" else k for k, t in _tokens(value, coarse))
+
+
+@dataclass
+class Pattern:
+    field: str
+    key: tuple
+    literals: dict          # token index -> constant text (letters)
+    lengths: dict           # token index -> (min, max) for 9 / X runs
+    covered: int            # studies whose value fits
+    total: int              # studies with a value
+    distinct: int
+    kind: str               # scheme | names | ambiguous | uids
+    label: str
+    expected: bool          # default verdict (the user can flip it)
+    note: str = ""
+    coarse: bool = False
+
+    def fits(self, value: str) -> bool:
+        if self.kind == "uids":
+            return uid_root(value) == self.key[0]
+        toks = _tokens(value, self.coarse)
+        if tuple(t if k == "S" else k for k, t in toks) != self.key:
+            return False
+        for i, (k, t) in enumerate(toks):
+            if i in self.literals and t.upper() != self.literals[i]:
+                return False
+            if i in self.lengths:
+                lo, hi = self.lengths[i]
+                if not lo <= len(t) <= hi:
+                    return False
+        return True
+
+
+def _label(key, literals, lengths) -> str:
+    out = []
+    for i, k in enumerate(key):
+        if k == "A":
+            out.append(literals.get(i, "<letters>"))
+        elif k == "9":
+            lo, hi = lengths[i]
+            out.append("#" * lo if lo == hi else f"#({lo}-{hi})")
+        elif k == "X":
+            lo, hi = lengths[i]
+            out.append(f"<random {lo}>" if lo == hi else f"<random {lo}-{hi}>")
+        else:
+            out.append(k)
+    return "".join(out)
+
+
+def detect_pattern(field_name: str, values: list[str]) -> Pattern | None:
+    """The folder's scheme for one field from one value per study, or None
+    when there are too few studies or no shape dominates."""
+    values = [v.strip() for v in values if v and v.strip()]
+    total = len(values)
+    if total < MIN_STUDIES:
+        return None
+    best = None                     # the finer shape wins a tie
+    for coarse in (False, True):
+        groups: dict = defaultdict(list)
+        for v in values:
+            groups[shape_key(v, coarse)].append(v)
+        key, members = max(groups.items(), key=lambda kv: len(kv[1]))
+        if best is None or len(members) > len(best[1]):
+            best = (key, members, coarse)
+    key, members, coarse = best
+    if len(members) < DOMINANT * total:
+        return None
+    toks = [_tokens(v, coarse) for v in members]
+    literals, lengths = {}, {}
+    varying_letters = False
+    for i, k in enumerate(key):
+        if k == "A":
+            words = {t[i][1].upper() for t in toks}
+            if len(words) == 1:
+                literals[i] = words.pop()
+            else:
+                varying_letters = True
+        elif k in ("9", "X"):
+            ls = [len(t[i][1]) for t in toks]
+            lengths[i] = (min(ls), max(ls))
+    distinct = len(set(members))
+    has_literal = bool(literals) or any(k not in ("A", "9", "X") for k in key)
+    if varying_letters and field_name == "PatientName":
+        kind, expected = "names", False
+        note = "the words differ in every study: these look like real names"
+    elif varying_letters or (not has_literal and "X" not in key):
+        kind, expected = "ambiguous", False
+        note = ("consistent, but can't be told apart from real identifiers - "
+                "confirm it if your de-identification produces these")
+    else:
+        kind, expected = "scheme", True
+        note = "a consistent naming scheme"
+    pat = Pattern(field_name, key, literals, lengths, 0, total, distinct, kind,
+                  _label(key, literals, lengths), expected, note, coarse)
+    pat.covered = sum(1 for v in values if pat.fits(v))
+    return pat
+
+
+def uid_root(uid: str) -> str:
+    """The issuer's root: arcs up to the first long (unique-looking) one."""
+    arcs = str(uid or "").strip().split(".")
+    root = []
+    for a in arcs[:-1]:
+        if len(a) >= 8 or len(root) >= 8:
+            break
+        root.append(a)
+    return ".".join(root) or str(uid or "")
+
+
+def known_deid_root(root: str) -> bool:
+    return any(root == r or root.startswith(r + ".") for r in KNOWN_DEID_ROOTS)
+
+
+# --------------------------------------------------------------------------
+# Per-file reading
+# --------------------------------------------------------------------------
+@dataclass
+class Finding:
+    level: str
+    tag: str             # "(0010,0010)" or "" for a field-level finding
+    keyword: str
+    reason: str
+    value: str           # PHI: screen / local report only
+    file: str = ""
+
+
+@dataclass
+class _FileInfo:
+    rel: str
+    study: str
+    series: str
+    ids: dict
+    marked: bool
+    roots: Counter
+    uid_examples: dict           # root -> (tag, keyword, value)
+    findings: list
+
+
+def _tag_str(t: int) -> str:
+    return f"({t >> 16:04X},{t & 0xFFFF:04X})"
+
+
+def _walk(ds, depth: int = 0):
+    for elem in ds:
+        t = int(elem.tag)
+        if (t & 0xFFFF) == 0 or t == _PIXEL or (t >> 16) == 0xFFFE:
+            continue
+        if elem.VR == "SQ":
+            for item in elem.value or []:
+                yield from _walk(item, depth + 1)
+            continue
+        yield t, elem, depth
+
+
+def _text(elem) -> str:
+    try:
+        v = elem.value
+    except Exception:  # noqa: BLE001
+        return ""
+    if v is None:
+        return ""
+    if isinstance(v, (bytes, bytearray)):
+        return ""
+    return str(v).strip()
+
+
+def read_file(path: Path, rel: str, known: dict | None,
+              flag_dates: bool = False) -> _FileInfo | None:
+    try:
+        ds = dcmread(str(path), stop_before_pixels=True, force=True)
+    except Exception:  # noqa: BLE001 - not DICOM / unreadable: skipped
+        return None
+    if "SOPClassUID" not in ds and "StudyInstanceUID" not in ds:
+        return None
+    known = known or {}
+    originals = known.get("originals", ())
+    orig_uids = known.get("original_uids", ())
+    gen_uids = known.get("generated_uids", ())
+    ids = {f: str(getattr(ds, f, "") or "").strip() for f in IDENTIFIER_FIELDS}
+    marked = str(getattr(ds, "PatientIdentityRemoved", "") or "").upper() \
+        == "YES"
+    roots: Counter = Counter()
+    examples: dict = {}
+    found: list[Finding] = []
+
+    for t, elem, depth in _walk(ds):
+        vr = elem.VR or ""
+        kw = elem.keyword or ""
+        g, e = t >> 16, t & 0xFFFF
+        if g & 1 and 0x10 <= e <= 0xFF:
+            continue                         # private creator label
+        v = _text(elem)
+        if not v:
+            continue
+        tag = _tag_str(t)
+        if vr == "UI":
+            if phitags.classify(g, e, vr, kw)[0] != phitags.QUASI and not g & 1:
+                continue                     # SOP Class, Transfer Syntax...
+            if v in orig_uids:
+                found.append(Finding(LEAK, tag, kw, "an original UID De-ID "
+                                     "replaced on this machine", v))
+            elif v in gen_uids:
+                roots["(generated by De-ID)"] += 1
+            else:
+                r = uid_root(v)
+                roots[r] += 1
+                examples.setdefault(r, (tag, kw, v))
+            continue
+        if len(v) >= _MIN_KNOWN and v in originals:
+            found.append(Finding(LEAK, tag, kw, "an original identifier De-ID "
+                                 "replaced on this machine", v))
+            continue
+        if t in _ID_TAGS:
+            continue                         # judged against the pattern
+        if vr == "PN":
+            found.append(Finding(REVIEW, tag, kw, "a person name", v))
+            continue
+        if vr in ("DA", "DT"):
+            digits = re.sub(r"\D", "", v)[:8]
+            if t == 0x00100030 and digits not in _DUMMY_DATES:
+                found.append(Finding(REVIEW, tag, kw, "a birth date", v))
+            elif flag_dates and digits not in _DUMMY_DATES:
+                found.append(Finding(REVIEW, tag, kw, "a real-looking date",
+                                     v))
+            continue
+        if g & 1 and vr in _TEXT_VRS | {"PN", "CS", "UN"}:
+            found.append(Finding(REVIEW, tag, kw or "private",
+                                 "text in a private tag", v[:200]))
+            continue
+        if vr in _TEXT_VRS:
+            for what, rx in _TEXT_PATTERNS:
+                if rx.search(v):
+                    found.append(Finding(REVIEW, tag, kw,
+                                         f"contains {what}", v[:200]))
+                    break
+    return _FileInfo(rel, str(getattr(ds, "StudyInstanceUID", "") or ""),
+                     str(getattr(ds, "SeriesInstanceUID", "") or ""), ids,
+                     marked, roots, examples, found)
+
+
+# --------------------------------------------------------------------------
+# A study, the whole scan
+# --------------------------------------------------------------------------
+@dataclass
+class StudyResult:
+    uid: str
+    files: int = 0
+    series: set = field(default_factory=set)
+    ids: dict = field(default_factory=dict)       # first value per field
+    conflicts: set = field(default_factory=set)   # fields that vary
+    marked: int = 0
+    roots: Counter = field(default_factory=Counter)
+    uid_examples: dict = field(default_factory=dict)
+    content: Counter = field(default_factory=Counter)  # (lvl,tag,kw,why)->files
+    rows: list = field(default_factory=list)      # Finding (capped)
+    # Filled by judge():
+    status: str = PASS
+    findings: list = field(default_factory=list)  # judged study-level rows
+    counts: Counter = field(default_factory=Counter)
+
+    @property
+    def label(self) -> str:
+        return self.ids.get("PatientID") or self.uid
+
+
+class HeaderScan:
+    """Read a folder once, then :meth:`judge` as often as the choices
+    change."""
+
+    def __init__(self, *, known: dict | None = None, quick: bool = False,
+                 flag_dates: bool = False, workers: int = 8):
+        self.known = known or {}
+        self.quick = quick
+        self.flag_dates = flag_dates
+        self.workers = max(1, workers)
+        self.studies: dict[str, StudyResult] = {}
+        self.files_read = 0
+        self.files_skipped = 0
+        self.files_total = 0
+        self.rows_stored = 0
+        self.truncated = False
+        self.stopped = False
+        self._lock = threading.Lock()
+        self.patterns: dict[str, Pattern] = {}
+        self.choices: dict[str, bool] = {}     # field -> expected?
+        self.skip_tags: set[str] = set()       # "(gggg,eeee)"
+        self.skip_uids = False
+        self.started = datetime.now()          # names the report pair
+
+    # -- reading ---------------------------------------------------------
+    @staticmethod
+    def select_files(files: list[Path], quick: bool) -> list[Path]:
+        """Quick mode: the first, middle and last file of each folder (a
+        folder is usually one series, whose headers barely differ)."""
+        if not quick:
+            return list(files)
+        by_dir: dict = defaultdict(list)
+        for f in files:
+            by_dir[Path(f).parent].append(Path(f))
+        out = []
+        for d in sorted(by_dir):
+            fs = sorted(by_dir[d])
+            picks = {0, len(fs) // 2, len(fs) - 1}
+            out.extend(fs[i] for i in sorted(picks))
+        return out
+
+    def scan(self, files: list, base: Path | None = None, *,
+             control=None, on_progress=None) -> None:
+        files = self.select_files([Path(f) for f in files], self.quick)
+        self.files_total = len(files)
+        done = [0]
+
+        def rel(p: Path) -> str:
+            if base is not None:
+                try:
+                    return p.relative_to(base).as_posix()
+                except ValueError:
+                    pass
+            return p.name
+
+        def one(p: Path):
+            if control is not None:
+                if control.stopped:
+                    return
+                control.checkpoint()
+            info = read_file(p, rel(p), self.known, self.flag_dates)
+            with self._lock:
+                done[0] += 1
+                if info is None:
+                    self.files_skipped += 1
+                else:
+                    self._add(info)
+                n = done[0]
+            if on_progress is not None and (n % 25 == 0 or n == len(files)):
+                on_progress(n, len(files))
+
+        from .ondisk import Stopped
+        try:
+            with ThreadPoolExecutor(max_workers=self.workers,
+                                    thread_name_prefix="headerscan") as pool:
+                for fut in [pool.submit(one, p) for p in files]:
+                    try:
+                        fut.result()
+                    except Stopped:
+                        self.stopped = True
+        except Stopped:
+            self.stopped = True
+        if control is not None and control.stopped:
+            self.stopped = True
+        self.detect()
+
+    def _add(self, info: _FileInfo) -> None:
+        self.files_read += 1
+        st = self.studies.get(info.study)
+        if st is None:
+            st = self.studies[info.study] = StudyResult(info.study)
+        st.files += 1
+        st.series.add(info.series)
+        for f, v in info.ids.items():
+            if f not in st.ids:
+                st.ids[f] = v
+            elif st.ids[f] != v:
+                st.conflicts.add(f)
+        st.marked += info.marked
+        st.roots.update(info.roots)
+        for r, ex in info.uid_examples.items():
+            st.uid_examples.setdefault(r, ex + (info.rel,))
+        seen = set()
+        for f in info.findings:
+            k = (f.level, f.tag, f.keyword, f.reason)
+            if k not in seen:
+                seen.add(k)
+                st.content[k] += 1
+            if len(st.rows) < MAX_ROWS_PER_STUDY and self.rows_stored < MAX_ROWS:
+                f.file = info.rel
+                st.rows.append(f)
+                self.rows_stored += 1
+            else:
+                self.truncated = True
+
+    # -- patterns ----------------------------------------------------------
+    def detect(self) -> None:
+        self.patterns = {}
+        for f in IDENTIFIER_FIELDS:
+            vals = [s.ids.get(f, "") for s in self.studies.values()]
+            p = detect_pattern(f, vals)
+            if p is not None:
+                self.patterns[f] = p
+        # UIDs: the dominant root the scan doesn't already know.
+        roots: Counter = Counter()
+        for s in self.studies.values():
+            roots.update(s.roots)
+        unknown = Counter({r: n for r, n in roots.items()
+                           if r != "(generated by De-ID)"
+                           and not known_deid_root(r)})
+        total = sum(roots.values())
+        if unknown and total:
+            r, n = unknown.most_common(1)[0]
+            if n >= 0.5 * total:
+                self.patterns[UID_FIELD] = Pattern(
+                    UID_FIELD, (r,), {}, {}, n, total, len(unknown), "uids",
+                    r, False,
+                    "not a root De-ID recognises: confirm it if it is your "
+                    "de-identification tool's; if it is the scanner's or "
+                    "site's root, the UIDs were never re-mapped")
+        for f, p in self.patterns.items():
+            self.choices.setdefault(f, p.expected)
+
+    def expected_roots(self) -> set:
+        p = self.patterns.get(UID_FIELD)
+        return {p.key[0]} if p is not None and self.choices.get(UID_FIELD) \
+            else set()
+
+    # -- judging -----------------------------------------------------------
+    def judge(self) -> None:
+        """(Re)compute every study's findings and status from the collected
+        data, the confirmed patterns, the skip list and the UID choice."""
+        ok_roots = self.expected_roots()
+        for st in self.studies.values():
+            out: list[Finding] = []
+            for f in IDENTIFIER_FIELDS:
+                v = st.ids.get(f, "")
+                tag = _tag_str(_FIELD_TAG[f])
+                if not v or tag in self.skip_tags:
+                    continue
+                if f in st.conflicts:
+                    out.append(Finding(REVIEW, tag, f, "differs between files "
+                                       "of this study", v))
+                p = self.patterns.get(f)
+                if p is None:
+                    continue
+                expected = self.choices.get(f, p.expected)
+                if not p.fits(v):
+                    out.append(Finding(REVIEW, tag, f, "doesn't follow this "
+                                       f"folder's pattern {p.label}", v))
+                elif not expected:
+                    why = ("looks like a real name" if p.kind == "names"
+                           else f"pattern {p.label} not confirmed")
+                    out.append(Finding(REVIEW, tag, f, why, v))
+            if not self.skip_uids:
+                for r, n in st.roots.items():
+                    if r == "(generated by De-ID)" or known_deid_root(r) \
+                            or r in ok_roots:
+                        continue
+                    tag, kw, val, rel = st.uid_examples.get(
+                        r, ("", "", r, ""))
+                    if tag in self.skip_tags:
+                        continue
+                    p = self.patterns.get(UID_FIELD)
+                    why = (f"UID root {r} not confirmed" if p is not None
+                           and p.key[0] == r
+                           else f"UID root {r} differs from the folder's")
+                    out.append(Finding(REVIEW, tag, kw, why + (
+                        f" ({n} UIDs)" if n > 1 else ""), val, rel))
+            for (lvl, tag, kw, why), n in st.content.items():
+                if tag in self.skip_tags and lvl != LEAK:
+                    continue             # a definite leak is never hidden
+                ex = next((r for r in st.rows if r.tag == tag
+                           and r.reason == why), None)
+                out.append(Finding(lvl, tag, kw, why + (
+                    f" ({n} files)" if n > 1 else ""),
+                    ex.value if ex else "", ex.file if ex else ""))
+            st.findings = out
+            st.counts = Counter(f.level for f in out)
+            st.status = max((f.level for f in out), key=_RANK.get,
+                            default=PASS)
+
+    # -- results -----------------------------------------------------------
+    def status_counts(self) -> Counter:
+        return Counter(s.status for s in self.studies.values())
+
+    def summary(self) -> str:
+        """Counts only (safe for the log)."""
+        c = self.status_counts()
+        n = len(self.studies)
+        if not n:
+            return "PHI scan: no DICOM studies found."
+        sampled = (f" (quick: {self.files_read:,} sampled file(s))"
+                   if self.quick else f" ({self.files_read:,} file(s))")
+        if not c[LEAK] and not c[REVIEW]:
+            return f"PHI scan passed: {n:,} studies{sampled}."
+        parts = []
+        if c[LEAK]:
+            parts.append(f"{c[LEAK]:,} with leaks")
+        if c[REVIEW]:
+            parts.append(f"{c[REVIEW]:,} to review")
+        return (f"PHI scan: {', '.join(parts)}, {c[PASS]:,} passed, of "
+                f"{n:,} studies{sampled}.")
+
+    def marked_share(self) -> tuple[int, int]:
+        """(files carrying the de-identification marker, files read)."""
+        return (sum(s.marked for s in self.studies.values()), self.files_read)
+
+    def by_tag(self) -> list[dict]:
+        """Roll-up across the folder: per (level, tag, reason), how many
+        studies. Counts only."""
+        agg: Counter = Counter()
+        kws: dict = {}
+        for st in self.studies.values():
+            seen = set()
+            for f in st.findings:
+                why = re.sub(r" \(\d+ (?:files|UIDs)\)$", "", f.reason)
+                k = (f.level, f.tag, why)
+                kws[k] = f.keyword
+                if k not in seen:
+                    seen.add(k)
+                    agg[k] += 1
+        return [{"level": lvl, "tag": tag, "keyword": kws[(lvl, tag, why)],
+                 "reason": why, "studies": n}
+                for (lvl, tag, why), n in sorted(
+                    agg.items(), key=lambda kv: (-_RANK[kv[0][0]], -kv[1]))]
+
+    def write_reports(self, when: datetime | None = None) -> tuple[Path, Path]:
+        """Overview (one row per study) and findings CSVs in the LOCAL
+        ``headerscan/`` folder. Both are PHI (a leaked ID is a value).
+        Re-judging rewrites the same pair."""
+        d = paths.data_dir() / "headerscan"
+        d.mkdir(parents=True, exist_ok=True)
+        stamp = (when or self.started).strftime("%Y%m%d-%H%M%S")
+        ov, fd = d / f"phiscan-{stamp}-overview.csv", \
+            d / f"phiscan-{stamp}-findings.csv"
+        with open(ov, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["status", "study_uid", "patient_id", "files",
+                        "series", "leaks", "to_review", "marked_files"])
+            for st in sorted(self.studies.values(),
+                             key=lambda s: -_RANK[s.status]):
+                w.writerow([LEVEL_LABELS[st.status], st.uid,
+                            st.ids.get("PatientID", ""), st.files,
+                            len(st.series), st.counts[LEAK],
+                            st.counts[REVIEW], st.marked])
+        with open(fd, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["level", "study_uid", "tag", "keyword", "reason",
+                        "value", "file"])
+            for st in self.studies.values():
+                for f in st.findings:
+                    w.writerow([LEVEL_LABELS[f.level], st.uid, f.tag,
+                                f.keyword, f.reason, f.value, f.file])
+        return ov, fd
+
+
+_FIELD_TAG = {"PatientID": 0x00100020, "PatientName": 0x00100010,
+              "AccessionNumber": 0x00080050, "StudyID": 0x00200010}

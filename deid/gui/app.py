@@ -29,7 +29,7 @@ from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
 from .view_ondisk import OnDiskView
 from .view_qrdeid import QrDeidView
-from .view_pixelscan import PixelScanView
+from .view_phiscan import PhiScanView
 from .view_pseudonyms import PseudonymsView
 from .view_queue import QueueView
 from .view_settings import SettingsView
@@ -44,14 +44,16 @@ from .view_compare import CompareView
 NAV_GROUPS = [
     ("PREPARE", [ProjectsView]),
     ("RUN", [DeidentifyView, OnDiskView, QrDeidView, QueueView]),
-    ("CHECK", [PixelScanView, ViewerView, TagListView, CompareView]),
+    ("CHECK", [PhiScanView, ViewerView, TagListView, CompareView]),
     ("DATA", [PseudonymsView]),
     ("CONFIG", [SettingsView, EchoAllView]),
 ]
 # Keys of views merged into others (a remembered last view still opens).
 _VIEW_ALIASES = {"quick": "deid", "run": "deid"}
-# Views that live as tabs of the Profiles screen (view_projects.TABS).
-_PROFILE_TABS = ("rules", "builder")
+# Views that live as tabs of another screen -> that screen's key
+# (view_projects.TABS, view_phiscan.TABS).
+_HOST_TABS = {"rules": "projects", "builder": "projects",
+              "headerscan": "phiscan", "pixelscan": "phiscan"}
 
 _APP_BASES = (ctk.CTk, TkinterDnD.DnDWrapper) if _HAS_DND else (ctk.CTk,)
 
@@ -121,8 +123,7 @@ class App(*_APP_BASES):
         self._current = ""
         last = _VIEW_ALIASES.get(self.settings.last_view,
                                  self.settings.last_view)
-        if last in _PROFILE_TABS:
-            last = "projects"
+        last = _HOST_TABS.get(last, last)
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
@@ -371,9 +372,9 @@ class App(*_APP_BASES):
 
     def select(self, key: str) -> None:
         key = _VIEW_ALIASES.get(key, key)
-        if key in _PROFILE_TABS:
-            self.select("projects")
-            host = self.views.get("projects")
+        if key in _HOST_TABS:
+            self.select(_HOST_TABS[key])
+            host = self.views.get(_HOST_TABS[key])
             if host is not None:
                 host.show_tab(key)
             return

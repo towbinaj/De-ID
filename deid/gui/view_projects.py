@@ -23,7 +23,7 @@ import customtkinter as ctk
 from ..project import Project
 from .base import View
 from .theme import MUTED
-from .widgets import PAD
+from .widgets import PAD, set_tab
 
 TAB_RULES = "Rules"
 TAB_SAMPLE = "Test on a sample"
@@ -108,7 +108,7 @@ class ProjectsView(View):
     def show_tab(self, key: str):
         """Open the tab of an embedded view ("rules" / "builder")."""
         view = self._embed(key)
-        self.tabs.set(TABS[key])
+        set_tab(self.tabs, TABS[key])
         view.on_show()
         return view
 

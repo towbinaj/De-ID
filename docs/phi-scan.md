@@ -1,0 +1,91 @@
+# PHI Scan: headers
+
+**PHI Scan → Headers** checks a folder of studies that have *already* been
+de-identified, whether by De-ID or by another tool, for PHI left in the
+DICOM headers. It never changes the files. (Burned-in text is on the
+[**Burned-in text**](pixel-phi-scan.md) tab.)
+
+Every De-ID run already checks its own output against the originals (the
+[PHI check after every run](de-identify.md#phi-check-after-every-run)). This
+scan is for when the originals aren't there: a folder from another tool, or
+one de-identified some time ago.
+
+## How it decides
+
+Without the originals, the scan can't know what a value *should* have been.
+It learns what the folder's de-identified values look like and reports what
+doesn't fit:
+
+- **Naming patterns.** For Patient ID, Patient Name, Accession and Study ID
+  it finds the shape most studies share (`TR_###`, `SUBJ-####`,
+  `ANON-<random 10>`, a fixed `ANONYMIZED`). This works for any tool's
+  scheme. A study whose value breaks its field's pattern needs review.
+  On the **Naming patterns** tab, mark a pattern **Expected** if your
+  de-identification produces it, or **Not expected** if those are real
+  identifiers. Values that could be real are never assumed correct: names
+  that differ in every study, or IDs that are only digits, stay *Not
+  expected* until you confirm them. A pattern needs at least 5 studies,
+  with 80% sharing one shape.
+- **UIDs.** UIDs are always present, so the scan judges them by their
+  **root** (the issuer's prefix):
+  - UIDs De-ID generated on this machine, and the roots de-identification
+    tools commonly use (`2.25`, `1.2.826.0.1.3680043.8.498`), pass.
+  - If most UIDs share one other root, it shows up as a pattern for you to
+    confirm (your tool's root) or reject (the scanner's or the site's root,
+    meaning the UIDs were never re-mapped).
+  - A stray root in one study needs review.
+
+  Tick **Skip UIDs** to leave them out of the check.
+- **What De-ID knows.** Any identifier or UID that De-ID replaced on this
+  machine (from the local pseudonym index) is a **leak** wherever it turns
+  up. That is the only definite verdict, and skipping its tag never hides
+  it.
+- **Content.** The scan also flags:
+  - person names outside the identifier fields;
+  - text that looks like a phone number, SSN, date or long number in
+    descriptions and comments;
+  - text in private tags;
+  - a real-looking birth date;
+  - IDs that differ between files of one study.
+
+  Dates elsewhere are reported only with **Flag every real date**. The
+  status line also counts how many files say *Patient Identity Removed =
+  YES*.
+
+## Results
+
+- **Studies:** one row per study, worst first: **Leak**, **Needs review** or
+  **Pass**, with its first reason. Select a study to see each finding with
+  its value, tag and file.
+- **Naming patterns:** what was learned per field, how many studies fit it,
+  and your verdict.
+- **By tag:** every finding across the folder, with how many studies have
+  it. Select tags you know are fine and press **Skip selected tags**. The
+  skip list is remembered.
+
+Confirming a pattern, skipping a tag or ticking Skip UIDs re-judges at once,
+without reading the folder again.
+
+## Big folders
+
+- Headers only, never pixels, read in parallel. Pause and Stop work as in the
+  other run screens; a stopped scan shows partial results.
+- **Quick** reads the first, middle and last file of each folder. A folder
+  is usually one series, whose headers barely differ.
+- The tables keep the first findings when there are very many, but the
+  counts stay exact.
+
+## Reports
+
+Two CSVs are written to the local data folder's `headerscan/` folder:
+`phiscan-<time>-overview.csv` (one row per study) and `-findings.csv` (every
+finding with its value). They hold PHI, so they never go next to the scanned
+files or into the log. The log gets counts only. Re-judging rewrites the same
+pair. **Open reports** shows the folder.
+
+## Limits
+
+This is a screen to help you decide, not a certificate that a folder is
+clean. A value that fits the pattern but is real (for example, a site MRN
+format that happens to look like your scheme) isn't caught unless De-ID
+replaced it on this machine.

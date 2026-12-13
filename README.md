@@ -25,7 +25,7 @@ The left rail groups the screens by task (click a header to collapse it):
 | | **De-ID on Disk** | De-identify the tags of a huge folder in place, study by study, with crash-safe resume. | [deid-on-disk](docs/deid-on-disk.md) |
 | | **Q/R De-ID** | Work through a CSV / Excel master list: query, retrieve, de-identify, optionally send, and write the new IDs back. The **No change** profile does a plain bulk retrieve. | [qr-deid](docs/qr-deid.md) |
 | | **Queue** | Receive by C-STORE or a watch folder, de-identify, forward to a research PACS / VNA. | [network](docs/network.md#queue-receive--de-identify--export) |
-| Check | **Pixel PHI Scan** | Find burned-in PHI per study / series / instance, redact it into corrected copies, flag what needs a person. | [pixel-phi-scan](docs/pixel-phi-scan.md) |
+| Check | **PHI Scan** | **Headers:** check a folder de-identified by any tool. It learns the folder's naming scheme and UID root, then flags studies that break them, plus names, dates and IDs left in text. **Burned-in text:** find PHI in the pixels and redact it into corrected copies. | [phi-scan](docs/phi-scan.md), [pixel-phi-scan](docs/pixel-phi-scan.md) |
 | | **Viewer**, **Tag Lister**, **Tag Compare** | View studies in the bundled OHIF viewer; list or diff headers with PHI flags. | [tools](docs/tools.md) |
 | Data | **Pseudonyms** | The local index that keeps each patient's pseudonym stable across runs; search and export it. | [de-identify](docs/de-identify.md#pseudonyms) |
 | Config | **Settings**, **Echo All** | AE title, receiver, destinations (with TLS checks), import from the DICOM Toolkit; C-ECHO every destination. | [network](docs/network.md) |
@@ -55,7 +55,7 @@ untrusted sources.
 - **De-ID is a tool, not a guarantee.** The Basic Profile covers standard
   attributes only; burned-in text and unusual private tags need the OCR,
   object-type and pixel-scan features, and OCR is best-effort. Always check
-  output before sharing; the Pixel PHI Scan is there to help.
+  output before sharing; the PHI Scan is there to help.
 
 Found a security or privacy problem? See [SECURITY.md](SECURITY.md) and
 report it privately; never attach patient data.

@@ -57,8 +57,10 @@ surviving value. Those values are PHI: they stay on screen and in a CSV
 report in the local data folder's `phicheck/` folder, never in the output
 or the log (the log gets counts). De-ID on Disk records a study only once it
 is committed; a Q/R study only once it is published. The check covers the
-headers; text burned into the pixels is the
-[Pixel PHI Scan's](pixel-phi-scan.md) job.
+headers; text burned into the pixels is the job of
+[PHI Scan → Burned-in text](pixel-phi-scan.md). To check a folder without its
+originals (another tool's output, say), use
+[PHI Scan → Headers](phi-scan.md).
 
 ## Pseudonyms
 

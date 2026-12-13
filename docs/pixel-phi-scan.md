@@ -1,4 +1,4 @@
-# Burned-in text: OCR and the Pixel PHI Scan
+# Burned-in text: OCR and PHI Scan → Burned-in text
 
 Some PHI is not in the DICOM header at all but **burned into the pixels**:
 scanner overlays, screen captures, scanned documents, electronic face sheets.
@@ -7,7 +7,9 @@ together:
 
 1. a **known-region pass** that blanks fixed rectangles for known devices;
 2. **OCR redaction** during a de-id run;
-3. the **Pixel PHI Scan**, a QA view to check a folder and fix what is found.
+3. **PHI Scan → Burned-in text** (the Pixel PHI Scan), a QA view to check a
+   folder and fix what is found. Its **Headers** tab checks the DICOM headers
+   of a de-identified folder: see [PHI Scan: headers](phi-scan.md).
 
 ## Known-region pass
 
@@ -30,7 +32,7 @@ Two modes:
   MRN, accession, dates) and redact only what matches, so legitimate scan
   parameters are kept.
 
-## Pixel PHI Scan
+## Pixel PHI Scan (PHI Scan → Burned-in text)
 
 A read-only QA pass over a folder. It reports burned-in PHI per **study →
 series → instance**, each with a status: **pass**, **corrected** or **needs
