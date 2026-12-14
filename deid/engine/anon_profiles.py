@@ -6,7 +6,9 @@ explicit per-tag rules:
 
 * REMOVE  - delete the tag
 * BLANK   - keep the tag but empty its value
-* REPLACE - set the tag to a fixed value
+* REPLACE - set the tag to a fixed value (added where it is missing)
+* REPLACE_IF_PRESENT - set the tag to a fixed value only in files that
+  already have it
 * KEEP    - exempt the tag from the Basic Profile (do NOT anonymize it)
 
 Profiles persist to ``anon_profiles.json`` in the (git-ignored) data folder,
@@ -22,7 +24,10 @@ from pydicom.datadict import keyword_for_tag
 
 from .. import paths
 
-ACTIONS = ["REMOVE", "BLANK", "REPLACE", "KEEP"]
+ACTIONS = ["REMOVE", "BLANK", "REPLACE", "REPLACE_IF_PRESENT", "KEEP"]
+REPLACE_ACTIONS = ("REPLACE", "REPLACE_IF_PRESENT")    # take a value
+ACTION_LABELS = {"REMOVE": "Remove", "BLANK": "Blank", "REPLACE": "Replace",
+                 "REPLACE_IF_PRESENT": "Replace if present", "KEEP": "Keep"}
 
 # Shared explanation of the PS3.15 Basic Confidentiality Profile (shown from the
 # Rules view and the profile editor).
@@ -81,7 +86,7 @@ def keyword_for(hex_tag: str) -> str:
 class AnonRule:
     tag: str            # 8 hex digits, e.g. "00100010"
     action: str = "REMOVE"
-    value: str = ""     # used only by REPLACE
+    value: str = ""     # used only by REPLACE / REPLACE_IF_PRESENT
 
     def normalized(self) -> "AnonRule":
         return AnonRule(tag=self.tag.strip().replace(",", "").upper(),

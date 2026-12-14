@@ -92,9 +92,10 @@ def test_pseudonyms_sharing_a_word_with_the_patient_pass():
     assert rc.passed
 
 
-def test_replace_value_is_expected():
+@pytest.mark.parametrize("action", ["REPLACE", "REPLACE_IF_PRESENT"])
+def test_replace_value_is_expected(action):
     proj = Project(name="Replace", rules=[
-        AnonRule("00100010", "REPLACE", "JANE STUDY SUBJECT")])
+        AnonRule("00100010", action, "JANE STUDY SUBJECT")])
     rc, found = _check(proj, make_ct())
     assert rc.passed, found
 

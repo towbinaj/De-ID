@@ -29,6 +29,7 @@ from .theme import MUTED
 from .widgets import run_threaded, PAD
 
 log = get_logger("builder")
+_TITLE = "Test on a sample"
 
 _FILTERS = ["All tags", "Residual PHI / review", "PHI-flagged tags",
             "Changed by me", "Explicit actions", "Private tags",
@@ -43,7 +44,7 @@ _COLUMNS = [  # id, heading, width, sort kind, anchor
     ("after", "After (this file)", 160, "str", "w"),
     ("action", "Action", 120, "str", "w"),
     ("outcome", "Result", 150, "str", "w"),
-    ("files", "Files", 56, "num", "e"),
+    ("files", "In files", 70, "str", "e"),
     ("vr", "VR", 34, "str", "center"),
     ("note", "Residual", 230, "str", "w"),
 ]
@@ -53,7 +54,7 @@ _RES_BG = {pb.PHI: ("#f8d0d0", "#5c2626"), pb.REVIEW: ("#fbefc8", "#54471f")}
 
 class ProfileBuilderView(View):
     key = "builder"
-    title = "Profile Builder"
+    title = _TITLE
     description = ("Test a profile on a data sample: see each tag before and "
                    "after, spot residual PHI, and set per-tag actions.")
 
@@ -96,6 +97,11 @@ class ProfileBuilderView(View):
                       command=self._pick_folder).pack(side="left")
         ctk.CTkButton(btns, text="Files…", width=62,
                       command=self._pick_files).pack(side="left", padx=(4, 0))
+        self.clear_btn = ctk.CTkButton(btns, text="Clear sample", width=100,
+                                       fg_color="gray40", hover_color="gray30",
+                                       state="disabled",
+                                       command=self._clear_sample)
+        self.clear_btn.pack(side="left", padx=(4, 0))
         self.sample_lbl = ctk.CTkLabel(zone, text="No sample loaded",
                                        text_color=MUTED, anchor="w")
         self.sample_lbl.grid(row=1, column=0, columnspan=2, sticky="w",
@@ -127,7 +133,8 @@ class ProfileBuilderView(View):
         for a in pb.ACTIONS:
             label = "Default" if a == "DEFAULT" else pb.ACTION_LABELS[a]
             label = label.replace(" (CSV)", "")
-            ctk.CTkButton(act, text=label + ("…" if a == "REPLACE" else ""),
+            ctk.CTkButton(act, text=label + ("…" if a in pb.VALUE_ACTIONS
+                                             else ""),
                           width=10, height=26,
                           command=lambda x=a: self._set_action(x)).pack(
                 side="left", padx=2)
@@ -180,17 +187,39 @@ class ProfileBuilderView(View):
         # -- summary + save ----------------------------------------------
         self.summary = ctk.CTkLabel(b, text="", anchor="w", justify="left")
         self.summary.grid(row=4, column=0, sticky="ew", padx=PAD)
-        bot = ctk.CTkFrame(b, fg_color="transparent")
-        bot.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(2, PAD))
-        ctk.CTkButton(bot, text="Save as new profile…", width=170,
-                      command=self._save_new).pack(side="right")
+        ctk.CTkLabel(
+            b, anchor="w", justify="left", text_color=MUTED,
+            font=ctk.CTkFont(size=11), wraplength=820, text=(
+                "A rule applies to a tag wherever it appears, inside "
+                "sequences too; files without the tag are left alone, "
+                "except Replace, which adds the value to every file (use "
+                "Replace if present to change only files that have it). "
+                "“In files” = files with the tag before → after.")).grid(
+            row=5, column=0, sticky="ew", padx=PAD)
+        bot = ctk.CTkFrame(b, corner_radius=8)
+        bot.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(4, PAD))
+        bot.grid_columnconfigure(0, weight=1)
+        self.changes_lbl = ctk.CTkLabel(bot, text="", anchor="w",
+                                        justify="left", wraplength=880)
+        self.changes_lbl.grid(row=0, column=0, columnspan=5, sticky="ew",
+                              padx=PAD, pady=(6, 0))
+        self.review_btn = ctk.CTkButton(bot, text="Review changes…",
+                                        width=130, fg_color="gray40",
+                                        hover_color="gray30",
+                                        command=self._review_changes)
+        self.review_btn.grid(row=1, column=1, padx=(0, 4), pady=(4, 8))
+        self.discard_btn = ctk.CTkButton(bot, text="Discard", width=80,
+                                         fg_color="gray40",
+                                         hover_color="gray30",
+                                         command=self._revert)
+        self.discard_btn.grid(row=1, column=2, padx=4, pady=(4, 8))
+        self.save_new_btn = ctk.CTkButton(bot, text="Save as new profile…",
+                                          width=160, command=self._save_new)
+        self.save_new_btn.grid(row=1, column=3, padx=4, pady=(4, 8))
         self.save_base_btn = ctk.CTkButton(
-            bot, text="Save to baseline…", width=150, fg_color="#b5651d",
+            bot, text="Save updated profile", width=160, fg_color="#b5651d",
             hover_color="#c8761f", command=self._save_baseline)
-        self.save_base_btn.pack(side="right", padx=6)
-        ctk.CTkButton(bot, text="Revert edits", width=110, fg_color="gray40",
-                      hover_color="gray30",
-                      command=self._revert).pack(side="right")
+        self.save_base_btn.grid(row=1, column=4, padx=(4, PAD), pady=(4, 8))
 
         self._refresh_projects(select=self.app.active_project.name)
 
@@ -218,7 +247,7 @@ class ProfileBuilderView(View):
         """Called from the Rules view's "Open in Profile Builder"."""
         if self._edits and self._baseline and self._baseline.name != name:
             if not messagebox.askyesno(
-                    "Profile Builder",
+                    _TITLE,
                     f"You have {len(self._edits)} unsaved tag edit(s) on "
                     f"“{self._baseline.name}”. Discard them and evaluate "
                     f"“{name}”?", parent=self):
@@ -231,7 +260,7 @@ class ProfileBuilderView(View):
             return
         if self._edits:
             ans = messagebox.askyesnocancel(
-                "Profile Builder",
+                _TITLE,
                 f"Keep your {len(self._edits)} tag edit(s) on top of "
                 f"“{name}”?\n\nYes = keep them · No = discard · Cancel = stay "
                 f"on “{self._baseline.name}”", parent=self)
@@ -310,6 +339,21 @@ class ProfileBuilderView(View):
     def _on_drop(self, paths) -> None:
         self._load_sample([Path(p) for p in paths])
 
+    def _clear_sample(self) -> None:
+        """Forget the loaded sample (headers held in memory). Unsaved edits
+        are per tag, not per sample, so they stay."""
+        if self._loading:
+            return
+        self._samples, self._total, self._file, self._ev = [], 0, 0, None
+        n = self._n_changes()
+        self.sample_lbl.configure(
+            text="No sample loaded" + (f"  ·  your {n} unsaved change(s) "
+                                       "are kept" if n else ""),
+            text_color=MUTED)
+        self.clear_btn.configure(state="disabled")
+        log.info("Test on a sample: sample cleared")
+        self._render()
+
     def _load_sample(self, paths: list) -> None:
         if self._loading:
             return
@@ -331,8 +375,13 @@ class ProfileBuilderView(View):
                 self.sample_lbl.configure(text="No DICOM files found")
                 return
             self._samples, self._total, self._file = samples, total, 0
-            self.sample_lbl.configure(text=pb.describe_sample(samples, total),
+            text = pb.describe_sample(samples, total)
+            if self._n_changes():
+                text += (f"  ·  your {self._n_changes()} unsaved change(s) "
+                         "carry over to this sample")
+            self.sample_lbl.configure(text=text,
                                       text_color=("gray10", "gray90"))
+            self.clear_btn.configure(state="normal")
             log.info("Profile Builder: sample of %d file(s)", len(samples))
             self._schedule(0)
 
@@ -385,6 +434,9 @@ class ProfileBuilderView(View):
     # -- rendering -------------------------------------------------------
     def _visible(self, r) -> bool:
         f = self.filter_menu.get()
+        if r.absent and r.hex not in self._edits and f not in (
+                "Explicit actions", "Changed by me"):
+            return False                 # a baseline rule for another study
         if f == "Residual PHI / review" and not r.residual:
             return False
         if f == "PHI-flagged tags" and r.phi == phitags.CLEAR:
@@ -402,12 +454,14 @@ class ProfileBuilderView(View):
     def _render(self) -> None:
         ev = self._ev
         n = len(self._samples)
+        self._update_changes()
         if not ev or not self._samples:
             self.table.clear()
             self.file_lbl.configure(text="")
             self.summary.configure(
-                text="Load a sample folder and pick a baseline profile."
-                if not self._samples else "")
+                text=("Load a sample: drop an image, series, study or folder."
+                      if self.embedded else "Load a sample folder and pick a "
+                      "baseline profile.") if not self._samples else "")
             return
         i = min(self._file, n - 1)
         s = self._samples[i]
@@ -420,7 +474,10 @@ class ProfileBuilderView(View):
         for r in ev.rows:
             if not self._visible(r):
                 continue
-            before_v, after_v = pb.file_values(s, after, r.key, status)
+            if r.absent:
+                before_v = after_v = "— (not in this sample)"
+            else:
+                before_v, after_v = pb.file_values(s, after, r.key, status)
             if terms:
                 hay = (f"{r.tag} {r.keyword} {r.vr} {before_v} {after_v} "
                        f"{r.outcome}").lower()
@@ -428,14 +485,20 @@ class ProfileBuilderView(View):
                     continue
             edited = r.hex in self._edits
             action = pb.ACTION_LABELS.get(r.action, r.action)
-            if r.action == "REPLACE":
+            if r.action in pb.VALUE_ACTIONS:
                 action += f" = {r.value}"
             if edited:
                 action = "✎ " + action
-            outcome = r.outcome + (f" ({r.how})" if r.how else "") + \
-                (" · mixed" if r.mixed else "")
+            outcome = (r.breakdown.capitalize() if r.breakdown else
+                       r.outcome) + (f" ({r.how})" if r.how else "") + \
+                (" · mixed" if r.mixed and not r.breakdown else "")
             note = r.residual_reason + (
                 f" ({r.residual_files} file(s))" if r.residual else "")
+            if r.absent:
+                note = "rule kept: " + pb.rule_scope(r.action)
+            files = (f"{r.files_before}/{n}" if r.files_before ==
+                     r.files_after else
+                     f"{r.files_before}→{r.files_after}/{n}")
             tags = (r.residual, "edited" if edited else "")
             rows.append((r.hex, {
                 "res": _RES_ICON[r.residual],
@@ -443,7 +506,7 @@ class ProfileBuilderView(View):
                 "keyword": r.keyword or ("(private)" if r.private else ""),
                 "before": before_v[:120], "after": after_v[:120],
                 "action": action, "outcome": outcome,
-                "files": f"{r.files_before}/{n}", "vr": r.vr, "note": note},
+                "files": files, "vr": r.vr, "note": note},
                 tags))
         self.table.set_rows(rows)          # keeps selection + scroll position
         shown = len(rows)
@@ -474,14 +537,17 @@ class ProfileBuilderView(View):
     def _set_action(self, action: str, hexes: list | None = None) -> None:
         hexes = hexes or self._selected()
         if not hexes:
-            messagebox.showinfo("Profile Builder", "Select one or more tags "
+            messagebox.showinfo(_TITLE, "Select one or more tags "
                                 "in the table first.", parent=self)
             return
         value = ""
-        if action == "REPLACE":
+        if action in pb.VALUE_ACTIONS:
             dlg = ctk.CTkInputDialog(
-                title="Replace", text=f"Replacement value for "
-                f"{len(hexes)} tag(s):")
+                title=pb.ACTION_LABELS[action], text=f"Replacement value for "
+                f"{len(hexes)} tag(s)" + (
+                    " (files without the tag are left alone):"
+                    if action == "REPLACE_IF_PRESENT" else
+                    " (added to files that don't have the tag):"))
             value = dlg.get_input()
             if value is None:
                 return
@@ -507,7 +573,7 @@ class ProfileBuilderView(View):
         menu = tk.Menu(self, tearoff=0)
         for a in pb.ACTIONS:
             menu.add_command(label=pb.ACTION_LABELS[a]
-                             + ("…" if a == "REPLACE" else ""),
+                             + ("…" if a in pb.VALUE_ACTIONS else ""),
                              command=lambda x=a: self._set_action(x))
         if any(h in self._edits for h in self._selected()):
             menu.add_separator()
@@ -520,10 +586,12 @@ class ProfileBuilderView(View):
         self._schedule(0)
 
     def _revert(self) -> None:
-        if not self._edits and not self._settings:
+        if not self._n_changes():
             return
-        if messagebox.askyesno("Profile Builder", "Discard all your edits?",
-                               parent=self):
+        name = self._baseline.name if self._baseline else "the profile"
+        if messagebox.askyesno(_TITLE, f"Discard your {self._n_changes()} "
+                               f"unsaved change(s)? “{name}” stays as it is "
+                               "saved.", parent=self):
             self._edits, self._settings = {}, {}
             if self._baseline is not None:
                 self._load_baseline(self._baseline.name)
@@ -603,6 +671,90 @@ class ProfileBuilderView(View):
         self.wait_window(top)
         return result["ok"]
 
+    # -- unsaved changes -----------------------------------------------------
+    def _n_changes(self) -> int:
+        return len(self._edits) + len(self._settings)
+
+    def _update_changes(self) -> None:
+        n = self._n_changes()
+        name = self._baseline.name if self._baseline else ""
+        if n:
+            self.changes_lbl.configure(
+                text=f"✎ {n} unsaved change(s). “{name}” is unchanged until "
+                     "you save: update it, or save the changes as a new "
+                     "profile.", text_color=("#9a6a00", "#e0b040"))
+        else:
+            self.changes_lbl.configure(
+                text=f"No unsaved changes. Changes made here only preview on "
+                     f"the sample until you save them to “{name}” or to a "
+                     "new profile.", text_color=MUTED)
+        state = "normal" if n else "disabled"
+        for btn in (self.save_base_btn, self.review_btn, self.discard_btn):
+            btn.configure(state=state)
+        self.save_new_btn.configure(
+            state="normal" if self._baseline is not None else "disabled")
+
+    def change_list(self) -> list[tuple[str, str, str, str]]:
+        """``(tag, keyword, now, after saving)`` for every unsaved change."""
+        base = pb.explicit_actions(self._baseline) if self._baseline else {}
+        rows = []
+
+        def label(av):
+            a, v = av
+            return pb.ACTION_LABELS.get(a, a) + (f" = {v}"
+                                                 if a in pb.VALUE_ACTIONS
+                                                 else "")
+        for hx, want in sorted(self._edits.items()):
+            key = int(hx, 16)
+            from pydicom.datadict import keyword_for_tag
+            rows.append((f"({key >> 16:04X},{key & 0xFFFF:04X})",
+                         keyword_for_tag(key) or "",
+                         label(base.get(hx, ("DEFAULT", ""))), label(want)))
+        names = {"strip_all_private": "Strip all private tags",
+                 "morph_key_tag": "Morph key tag", "morph_file": "Morph CSV",
+                 "morph_has_header": "Morph CSV header row",
+                 "morph_enabled": "Morph"}
+        for k, v in sorted(self._settings.items()):
+            now = getattr(self._baseline, k, "") if self._baseline else ""
+            if k == "morph_file":
+                now, v = Path(str(now)).name if now else "", Path(str(v)).name
+            fmt = (lambda x: ("on" if x else "off") if isinstance(x, bool)
+                   else str(x or "—"))
+            rows.append(("", names.get(k, k), fmt(now), fmt(v)))
+        return rows
+
+    def _review_changes(self) -> None:
+        rows = self.change_list()
+        if not rows:
+            return
+        top = ctk.CTkToplevel(self)
+        top.title("Unsaved changes")
+        top.transient(self.winfo_toplevel())
+        root = self.winfo_toplevel()
+        top.geometry(f"760x380+{root.winfo_rootx() + 260}+"
+                     f"{root.winfo_rooty() + 160}")
+        top.grid_columnconfigure(0, weight=1)
+        top.grid_rowconfigure(1, weight=1)
+        name = self._baseline.name if self._baseline else ""
+        ctk.CTkLabel(top, anchor="w", justify="left", wraplength=640, text=(
+            f"What saving would change in “{name}”. Rules apply to a tag "
+            "wherever it appears; files without the tag are left alone, "
+            "except Replace, which adds the value to every file.")).grid(
+            row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 4))
+        tbl = SortableTable(top, [
+            ("tag", "Tag", 110, "str"), ("keyword", "Keyword / setting", 220,
+                                         "str"),
+            ("now", "In the profile now", 170, "str"),
+            ("after", "After saving", 170, "str")],
+            filter_box=False, selection_bar=False, selectmode="browse")
+        tbl.grid(row=1, column=0, sticky="nsew", padx=PAD)
+        tbl.set_rows([(str(i), dict(zip(("tag", "keyword", "now", "after"),
+                                        row)), None)
+                      for i, row in enumerate(rows)])
+        ctk.CTkButton(top, text="Close", width=90,
+                      command=top.destroy).grid(row=2, column=0, sticky="e",
+                                                padx=PAD, pady=PAD)
+
     # -- saving ----------------------------------------------------------
     def _result_project(self, name: str):
         proj = pb.apply_edits(self._baseline, self._edits, self._settings)
@@ -617,46 +769,48 @@ class ProfileBuilderView(View):
         return ""
 
     def _save_baseline(self) -> None:
-        if self._baseline is None:
-            return
-        if not self._edits and not self._settings:
-            messagebox.showinfo("Profile Builder", "No edits to save.",
-                                parent=self)
+        if self._baseline is None or not self._n_changes():
             return
         name = self._baseline.name
         if not messagebox.askyesno(
-                "Overwrite profile?",
-                f"This OVERWRITES the tag rules of “{name}” with your "
-                f"{len(self._edits)} edit(s). Every future run, De-ID on Disk and "
-                f"queue job using “{name}” will use them.{self._residual_warning()}"
-                "\n\nSave to the baseline profile?", icon="warning",
-                parent=self):
+                "Save updated profile?",
+                f"Save your {self._n_changes()} change(s) into “{name}”? Every "
+                f"future run using “{name}” (De-identify, De-ID on Disk, Q/R "
+                f"De-ID, the Queue) will use them.{self._residual_warning()}",
+                icon="warning", parent=self):
             return
-        self._commit(self._result_project(name))
+        self._commit(self._result_project(name),
+                     f"Updated “{name}”.")
 
     def _save_new(self) -> None:
         if self._baseline is None:
             return
-        dlg = ctk.CTkInputDialog(title="Save as new profile",
-                                 text="Name for the new profile:")
+        base = self._baseline.name
+        dlg = ctk.CTkInputDialog(
+            title="Save as new profile",
+            text=f"Name for the new profile (a copy of “{base}”"
+                 + (f" with your {self._n_changes()} change(s)"
+                    if self._n_changes() else "") + "):")
         name = (dlg.get_input() or "").strip()
         if not name:
             return
         if name in self.app.projects.names(include_no_change=True):
-            messagebox.showerror("Profile Builder", f"A profile named "
-                                 f"“{name}” already exists.", parent=self)
+            messagebox.showerror(_TITLE, f"A profile named “{name}” already "
+                                 "exists.", parent=self)
             return
         warn = self._residual_warning()
         if warn and not messagebox.askyesno(
                 "Residual PHI", warn.strip() + "\n\nSave anyway?",
                 icon="warning", parent=self):
             return
-        self._commit(self._result_project(name))
+        self._commit(self._result_project(name),
+                     f"Saved “{name}”. It is now the selected profile; "
+                     f"“{base}” is unchanged.")
 
-    def _commit(self, proj) -> None:
+    def _commit(self, proj, message: str) -> None:
         self.app.projects.save(proj)
-        log.info("Profile Builder: saved a profile with %d tag edit(s)",
-                 len(self._edits))
+        log.info("Test on a sample: saved a profile with %d change(s)",
+                 self._n_changes())
         if self.app.active_project.name == proj.name:
             self.app.active_project = proj
         self._edits, self._settings = {}, {}
@@ -667,5 +821,5 @@ class ProfileBuilderView(View):
             self.app.set_active_project(proj.name)
         self.app.notify_project_changed()
         self._refresh_projects(select=proj.name)
-        messagebox.showinfo("Profile Builder", f"Saved “{proj.name}”.",
-                            parent=self)
+        self._update_changes()
+        messagebox.showinfo(_TITLE, message, parent=self)

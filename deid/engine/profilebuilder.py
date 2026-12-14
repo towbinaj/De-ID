@@ -34,9 +34,12 @@ SAMPLE_CAP = 500
 
 # Per-tag actions a user can set. DEFAULT = no explicit rule: the project's
 # standard behaviour (Basic Profile, private-tag removal, dates, UIDs) applies.
-ACTIONS = ["DEFAULT", "KEEP", "REMOVE", "BLANK", "REPLACE", "PSEUDONYM", "MORPH"]
+ACTIONS = ["DEFAULT", "KEEP", "REMOVE", "BLANK", "REPLACE",
+           "REPLACE_IF_PRESENT", "PSEUDONYM", "MORPH"]
+VALUE_ACTIONS = ("REPLACE", "REPLACE_IF_PRESENT")      # take a value
 ACTION_LABELS = {"DEFAULT": "Profile default", "KEEP": "Keep",
                  "REMOVE": "Remove", "BLANK": "Blank", "REPLACE": "Replace",
+                 "REPLACE_IF_PRESENT": "Replace if present",
                  "PSEUDONYM": "Pseudonymize", "MORPH": "Morph (CSV)"}
 
 PHI, REVIEW = "phi", "review"          # residual levels (worst first)
@@ -197,7 +200,7 @@ def explicit_actions(project) -> dict:
         rn = r.normalized() if isinstance(r, AnonRule) else AnonRule(
             **{k: r.get(k, "") for k in ("tag", "action", "value")}).normalized()
         hx = _norm_hex(rn.tag)
-        if hx and rn.action in ("KEEP", "REMOVE", "BLANK", "REPLACE"):
+        if hx and rn.action in ("KEEP", "REMOVE", "BLANK") + VALUE_ACTIONS:
             out[hx] = (rn.action, rn.value)
     return out
 
@@ -223,9 +226,9 @@ def apply_edits(project, edits: dict, settings: dict | None = None):
         p.morph_target_tags = [t for t in p.morph_target_tags
                                if _norm_hex(t) != hx]
         action = (action or "DEFAULT").upper()
-        if action in ("KEEP", "REMOVE", "BLANK", "REPLACE"):
+        if action in ("KEEP", "REMOVE", "BLANK") + VALUE_ACTIONS:
             p.rules.append(AnonRule(hx, action,
-                                    value if action == "REPLACE" else ""))
+                                    value if action in VALUE_ACTIONS else ""))
         elif action == "PSEUDONYM":
             p.pseudonym_tags.append(kw or hx)
             p.pseudonymize = True
@@ -261,10 +264,12 @@ class TagResult:
     mixed: bool = False      # files disagree on the outcome
     how: str = ""            # what changed it (UID remap, date shift, ...)
     action: str = "DEFAULT"  # explicit action naming this tag (or DEFAULT)
-    value: str = ""          # REPLACE value
+    value: str = ""          # REPLACE / REPLACE_IF_PRESENT value
     residual: str = ""       # "" | review | phi (worst over the sample)
     residual_reason: str = ""
     residual_files: int = 0
+    breakdown: str = ""      # per-file outcomes when files differ
+    absent: bool = False     # named by a rule, but in no sample file
 
     @property
     def hex(self) -> str:
@@ -400,7 +405,7 @@ def _how(key: int, vr: str, action: str) -> str:
         return "pseudonym"
     if action == "MORPH":
         return "morph"
-    if action == "REPLACE":
+    if action in VALUE_ACTIONS:
         return "replaced"
     if vr == "UI":
         return "UID remapped"
@@ -490,9 +495,44 @@ def _aggregate(samples, afters, proj, kept_dates) -> list[TagResult]:
         r.action, r.value = explicit.get(f"{key:08X}", ("DEFAULT", ""))
         if r.outcome == "Changed":
             r.how = _how(key, r.vr, r.action)
+        if c and len(c) > 1:
+            r.breakdown = ", ".join(f"{k.lower()} in {n}"
+                                    for k, n in c.most_common())
         r.residual_files = len(res_files.get(key, ()))
         out.append(r)
+    # Tags a rule names that no sample file has: shown, so a rule (or an
+    # unsaved edit) never silently drops out of sight with the sample.
+    for hx, (action, value) in explicit.items():
+        key = int(hx, 16)
+        if key in rows:
+            continue
+        g, e = key >> 16, key & 0xFFFF
+        try:
+            from pydicom.datadict import dictionary_VR
+            vr = dictionary_VR(key)
+        except Exception:  # noqa: BLE001 - private / unknown
+            vr = ""
+        kw = keyword_for_tag(key) or ""
+        out.append(TagResult(
+            key=key, tag=f"({g:04X},{e:04X})", keyword=kw, vr=vr,
+            cls=tagclass.classify(g, e), phi=phitags.classify(g, e, vr, kw)[0],
+            private=bool(g & 1), nested=False, outcome="Not in sample",
+            action=action, value=value, absent=True))
+    out.sort(key=lambda r: r.key)
     return out
+
+
+def rule_scope(action: str) -> str:
+    """What a per-tag action does to files that lack the tag (plain words)."""
+    if action == "REPLACE":
+        return ("adds the tag with this value to files that don't have it")
+    if action == "REPLACE_IF_PRESENT":
+        return "only files that already have the tag are changed"
+    if action in ("PSEUDONYM", "MORPH"):
+        return "only files that have the tag are changed"
+    if action == "DEFAULT":
+        return "the profile's standard handling applies"
+    return "files without the tag are left as they are"
 
 
 def file_values(sample: Sample, after: dict | None, key: int,

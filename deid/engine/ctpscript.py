@@ -16,6 +16,8 @@ pseudonyms, OCR).
 
 from __future__ import annotations
 
+import re
+
 import xml.etree.ElementTree as ET
 
 from pydicom.datadict import tag_for_keyword
@@ -23,6 +25,11 @@ from pydicom.datadict import tag_for_keyword
 from .anon_profiles import AnonRule, keyword_for
 
 _CMD = {"REMOVE": "@remove()", "BLANK": "@empty()", "KEEP": "@keep()"}
+# "Replace if present": CTP's conditional - the literal when the element
+# exists, otherwise remove (a no-op on a missing element).
+_IF_EXISTS = re.compile(
+    r"@if\(\s*this\s*,\s*exists\s*\)\s*\{([^{}@]*)\}\s*\{\s*(?:@remove\(\))?\s*\}",
+    re.IGNORECASE)
 
 
 def _tag8(t: str) -> str | None:
@@ -46,6 +53,9 @@ def _map_command(cmd: str):
         return "BLANK", ""
     if low.startswith("@keep"):
         return "KEEP", ""
+    m = _IF_EXISTS.fullmatch(c)
+    if m:
+        return "REPLACE_IF_PRESENT", m.group(1)
     if c.startswith("@"):
         return None, None          # @hashuid/@hashdate/@hashptid/... - report
     return "REPLACE", c            # a literal replacement value
@@ -134,8 +144,12 @@ def to_script(project) -> str:
         e.set("en", "T")
         e.set("t", rn.tag.lower())
         e.set("n", keyword_for(rn.tag) or "")
-        e.text = rn.value if rn.action == "REPLACE" else _CMD.get(rn.action,
-                                                                  "@remove()")
+        if rn.action == "REPLACE":
+            e.text = rn.value
+        elif rn.action == "REPLACE_IF_PRESENT":
+            e.text = f"@if(this,exists){{{rn.value}}}{{@remove()}}"
+        else:
+            e.text = _CMD.get(rn.action, "@remove()")
     if project.remove_private:
         r = ET.SubElement(root, "r")
         r.set("en", "T")

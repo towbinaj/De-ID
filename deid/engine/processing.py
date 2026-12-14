@@ -80,7 +80,8 @@ class ReceiverConfig:
     anonymize_tags: bool = False
     anonymize_file: str = ""
     # Structured per-tag rules from an anonymization profile:
-    # (tag_hex, action, value) where action is REMOVE|BLANK|REPLACE|KEEP.
+    # (tag_hex, action, value) where action is REMOVE|BLANK|REPLACE|
+    # REPLACE_IF_PRESENT|KEEP.
     custom_rules: list = field(default_factory=list)
     # DICOM PS3.15 Basic Application Confidentiality Profile (standards-based).
     basic_profile: bool = False
@@ -201,7 +202,8 @@ class Processor:
             action = (action or "").upper()
             if action == "KEEP":
                 keep.append(tag)
-            elif action in ("REMOVE", "BLANK", "REPLACE"):
+            elif action in ("REMOVE", "BLANK", "REPLACE",
+                            "REPLACE_IF_PRESENT"):
                 mods.append((tag, action, value or ""))
         return keep, mods
 
@@ -520,7 +522,8 @@ class Processor:
 
         A rule applies wherever its tag occurs - at the top level and inside
         sequences (e.g. a name repeated in Request Attributes). REPLACE also
-        adds the tag at the top level when it is absent there."""
+        adds the tag at the top level when it is absent there;
+        REPLACE_IF_PRESENT never adds it."""
         for tag, action, value in self._custom_mods:
             for sub in list(self._iter_datasets(ds)):
                 if sub is ds or tag not in sub:
@@ -529,7 +532,7 @@ class Processor:
                     del sub[tag]
                 elif action == "BLANK":
                     sub[tag].value = ""
-                elif action == "REPLACE":
+                elif action in ("REPLACE", "REPLACE_IF_PRESENT"):
                     sub[tag].value = value
             if action == "REMOVE":
                 if tag in ds:
@@ -537,6 +540,9 @@ class Processor:
             elif action == "BLANK":
                 if tag in ds:
                     ds[tag].value = ""
+            elif action == "REPLACE_IF_PRESENT":
+                if tag in ds:
+                    ds[tag].value = value
             elif action == "REPLACE":
                 if tag in ds:
                     ds[tag].value = value

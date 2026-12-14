@@ -45,9 +45,11 @@ class _RuleRow:
         self.kw = ctk.CTkLabel(self.frame, text="", width=170, anchor="w",
                                text_color=MUTED)
         self.kw.grid(row=0, column=1, padx=2, sticky="w")
-        self.action = ctk.CTkOptionMenu(self.frame, values=ap.ACTIONS, width=104,
-                                        command=lambda _v: self._sync())
-        self.action.set(rule.action if rule.action in ap.ACTIONS else "REMOVE")
+        self.action = ctk.CTkOptionMenu(
+            self.frame, values=[ap.ACTION_LABELS[a] for a in ap.ACTIONS],
+            width=160, dynamic_resizing=False,
+            command=lambda _v: self._sync())
+        self.action.set(ap.ACTION_LABELS.get(rule.action, "Remove"))
         self.action.grid(row=0, column=2, padx=2)
         self.value = ctk.CTkEntry(self.frame,
                                   placeholder_text="replacement value")
@@ -62,14 +64,19 @@ class _RuleRow:
 
     def _sync(self) -> None:
         self.kw.configure(text=ap.keyword_for(self.tag.get()) or "(unknown tag)")
-        self.value.configure(state="normal"
-                             if self.action.get() == "REPLACE" else "disabled")
+        self.value.configure(state="normal" if self._action()
+                             in ap.REPLACE_ACTIONS else "disabled")
+
+    def _action(self) -> str:
+        label = self.action.get()
+        return next((a for a, t in ap.ACTION_LABELS.items() if t == label),
+                    "REMOVE")
 
     def to_rule(self) -> ap.AnonRule | None:
         tag = self.tag.get().strip().replace(",", "").upper()
         if len(tag) != 8:
             return None
-        return ap.AnonRule(tag=tag, action=self.action.get(),
+        return ap.AnonRule(tag=tag, action=self._action(),
                            value=self.value.get())
 
     def destroy(self) -> None:

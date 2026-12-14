@@ -103,19 +103,52 @@ check the selected profile's tag rules on a real data sample.
    - **residual PHI**: ⛔ an identifier that survives, or free text carrying
      the patient's name / ID; ⚠ real dates, un-remapped UIDs, kept private
      tags or free text to review.
-3. Select tags and set **Keep / Remove / Blank / Replace / Pseudonymize /
-   Morph** (morph = look up values in a crosswalk CSV by the key tag's original
-   value). The preview updates.
-4. Save as a **new profile** (it becomes the selected one), or back into the
-   profile (with a warning).
+3. Select tags and set **Keep / Remove / Blank / Replace / Replace if
+   present / Pseudonymize / Morph** (morph = look up values in a crosswalk
+   CSV by the key tag's original value). The preview updates.
+4. Your changes are **only a preview** until you save. The bar at the bottom
+   counts them; **Review changes…** lists each one (what the profile does
+   now, what it will do after saving). Then:
+   - **Save updated profile** writes them into the selected profile (every
+     future run using it changes, so it asks first);
+   - **Save as new profile…** saves a copy with your changes under a new
+     name and selects it; the original profile is unchanged;
+   - **Discard** drops them.
+
+   Switching to another profile with unsaved changes asks first.
+5. **Clear sample** forgets the loaded files (they are only held in memory).
+   Your unsaved changes are per tag, not per sample, so they stay; so does
+   loading a different sample.
 
 **Test on a sample ▸** on the Rules tab saves (or discards) unsaved rule edits
 first.
 
+### Tags that only some studies have
+
+A rule is about a **tag**, not a sample: it applies wherever that tag
+occurs, including inside sequences, in every file a run processes. So a rule
+for, say, *Radiopharmaceutical* (inside the Radiopharmaceutical Information
+Sequence) acts on PET studies that have it and does nothing to a CT that
+doesn't:
+
+- **Keep, Remove, Blank, Pseudonymize, Morph:** files without the tag are
+  left as they are.
+- **Replace:** sets the value in every file, so it **adds** the tag to files
+  that didn't have it.
+- **Replace if present:** sets the value only in files that already have the
+  tag; it never adds it. Use it when the tag must not appear where it wasn't
+  (for example a PET-only field in a mixed PET / CT run).
+
+The **In files** column shows how many sample files have the tag before and
+after (`1/2`, or `1→2/2` when Replace adds it), and the result shows each
+outcome when files differ (*changed in 1, added in 1*). A rule (or an unsaved
+change) on a tag the current sample doesn't contain stays listed, marked
+*Not in sample*, because it is still part of the profile; the
+**Explicit actions** filter shows all of the profile's rules this way.
+
 Previews write nothing, use a throwaway pseudonym index (numbering is
-preview-only) and log no values. Per-tag rules apply wherever the tag occurs,
-including inside sequences. Private tags can be kept individually, or **Strip
-ALL private tags** overrides those Keeps.
+preview-only) and log no values. Private tags can be kept individually, or
+**Strip ALL private tags** overrides those Keeps.
 
 ## Structural sanitize
 
@@ -139,4 +172,6 @@ carriers, it does not certify an object safe.
 
 For RSNA / CTP interoperability, the **Per-tag rules** header on the Rules tab
 has **Import CTP…** and **Export CTP…**, which read and write a CTP
-anonymizer script.
+anonymizer script. **Replace if present** is written as
+`@if(this,exists){value}{@remove()}` and read back from that form (or with an
+empty `{}` false clause).
