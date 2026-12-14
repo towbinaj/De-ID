@@ -1,4 +1,4 @@
-"""De-ID on Disk: de-identify an existing folder of DICOM **in place**, study by study.
+"""De-ID in Place: de-identify an existing folder of DICOM **in place**, study by study.
 
 Built for very large folders (hundreds of thousands of objects):
 
@@ -201,7 +201,7 @@ def tag_only_config(cfg: ReceiverConfig) -> ReceiverConfig:
 
 
 def profile_fingerprint(cfg: ReceiverConfig) -> str:
-    """One-way fingerprint of the settings a De-ID on Disk applies (tag-only), so a
+    """One-way fingerprint of the settings a De-ID in Place applies (tag-only), so a
     resume can tell when the project's rules changed mid-folder."""
     from dataclasses import asdict
     blob = json.dumps(asdict(tag_only_config(cfg)), sort_keys=True,
@@ -227,7 +227,7 @@ def runs_root() -> Path:
 def run_dir(run_id: str) -> Path:
     """LOCAL per-run folder: index, done list, held-study reports (PHI ok)."""
     if not valid_run_id(run_id):
-        raise ValueError("invalid De-ID on Disk run id")
+        raise ValueError("invalid De-ID in Place run id")
     d = runs_root() / run_id
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -415,7 +415,7 @@ def _dir_bytes(d: Path) -> int:
 
 def cleanup_stale(days: int = STALE_DAYS, keep=(),
                   now: float | None = None) -> tuple[int, int]:
-    """Delete local De-ID on Disk run folders untouched for ``days`` days.
+    """Delete local De-ID in Place run folders untouched for ``days`` days.
 
     Removes indexes and held-study review reports alike. ``keep`` lists run IDs
     in use. Returns ``(folders removed, bytes freed)``.
@@ -436,13 +436,13 @@ def cleanup_stale(days: int = STALE_DAYS, keep=(),
             removed += 1
             freed += size
         except OSError as exc:
-            log.warning("De-ID on Disk cleanup: could not remove a run folder (%s)",
+            log.warning("De-ID in Place cleanup: could not remove a run folder (%s)",
                         type(exc).__name__)
     return removed, freed
 
 
 def local_usage() -> tuple[int, int]:
-    """(run folders, bytes) of local De-ID on Disk data."""
+    """(run folders, bytes) of local De-ID in Place data."""
     root = paths.data_dir() / DATA_SUBDIR
     if not root.is_dir():
         return 0, 0
@@ -451,7 +451,7 @@ def local_usage() -> tuple[int, int]:
 
 
 def clear_local(keep=()) -> tuple[int, int]:
-    """Delete every local De-ID on Disk run folder except ``keep``."""
+    """Delete every local De-ID in Place run folder except ``keep``."""
     return cleanup_stale(days=0, keep=keep, now=time.time() + 1)
 
 
@@ -604,7 +604,7 @@ def _finish_commit(folder: Path, manifest: dict, rlog: OnDiskLog,
             if data.get("crosswalk_path") and data.get("row"):
                 _append_crosswalk(Path(data["crosswalk_path"]), data["row"])
         except (OSError, ValueError) as exc:
-            log.warning("De-ID on Disk: could not append crosswalk row: %s", exc)
+            log.warning("De-ID in Place: could not append crosswalk row: %s", exc)
         pending.unlink(missing_ok=True)
     _manifest_path(folder).unlink(missing_ok=True)
 
@@ -617,7 +617,7 @@ def recover(folder: Path) -> bool:
         return False
     manifest = json.loads(mp.read_text(encoding="utf-8"))
     _finish_commit(folder, manifest, OnDiskLog(folder), replay=True)
-    log.info("De-ID on Disk: finished an interrupted study commit.")
+    log.info("De-ID in Place: finished an interrupted study commit.")
     return True
 
 
@@ -989,7 +989,7 @@ def _do_study(folder: Path, st: Study, run_id: str, proc: Processor,
                 raise
             except Exception as exc:  # noqa: BLE001 - collect, hold study
                 failures.append((rel, f"{type(exc).__name__}: {exc}"))
-                log.warning("De-ID on Disk: file failed (%s)", type(exc).__name__)
+                log.warning("De-ID in Place: file failed (%s)", type(exc).__name__)
                 emit("file", {"index": j, "total": len(st.files), "ok": False})
     except Stopped:
         discard_tmps()

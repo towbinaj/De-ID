@@ -2,7 +2,7 @@
 
 Panels, top to bottom: identity & appearance (My AE Title, appearance, text
 size, bug-report email, version / updates), the C-STORE receiver, export
-destinations (edited in place, Toolkit-style rows), and De-ID on Disk local
+destinations (edited in place, Toolkit-style rows), and De-ID in Place local
 data. Everything saves automatically; the line at the bottom confirms it.
 Reachability of the destinations is tested in the Echo All tool.
 
@@ -339,7 +339,7 @@ class SettingsView(View):
 
     def _build_ondisk(self) -> None:
         from ..engine import ondisk
-        f = _Form(self.form, 3, "De-ID on Disk local data")
+        f = _Form(self.form, 3, "De-ID in Place local data")
         c = f.row("Resume indexes")
         self.ondisk_lbl = ctk.CTkLabel(c, text="")
         self.ondisk_lbl.pack(side="left")
@@ -349,13 +349,13 @@ class SettingsView(View):
         ctk.CTkLabel(f.frame, anchor="w", justify="left", wraplength=760,
                      text=(f"Held-study reports and resume indexes (PHI — kept "
                            f"on this computer only). Removed automatically "
-                           f"when a De-ID on Disk completes, or after "
+                           f"when a De-ID in Place completes, or after "
                            f"{ondisk.STALE_DAYS} days unused."),
                      **_HINT).grid(row=f._r, column=0, columnspan=2,
                                    sticky="w", padx=PAD, pady=(0, PAD))
         self._refresh_ondisk_usage()
 
-    # -- De-ID on Disk data ----------------------------------------------
+    # -- De-ID in Place data ----------------------------------------------
     def _refresh_ondisk_usage(self) -> None:
         from ..engine import ondisk
         n, size = ondisk.local_usage()
@@ -366,25 +366,25 @@ class SettingsView(View):
         from ..engine import ondisk
         rv = self.app.views.get("ondisk")
         if rv is not None and getattr(rv, "running", False):
-            messagebox.showinfo("De-ID on Disk", "A De-ID on Disk is running "
+            messagebox.showinfo("De-ID in Place", "A De-ID in Place is running "
                                 "— stop it first.", parent=self)
             return
         n, size = ondisk.local_usage()
         if not n:
-            messagebox.showinfo("De-ID on Disk", "There is no local De-ID on "
+            messagebox.showinfo("De-ID in Place", "There is no local De-ID on "
                                 "Disk data.", parent=self)
             return
         if not messagebox.askyesno(
-                "Clear De-ID on Disk indexes",
-                f"Delete {n} local De-ID on Disk run folder(s) "
+                "Clear De-ID in Place indexes",
+                f"Delete {n} local De-ID in Place run folder(s) "
                 f"({size / 1e6:.1f} MB): resume indexes and held-study "
-                f"reports?\n\nUnfinished De-ID on Disk runs can still resume "
+                f"reports?\n\nUnfinished De-ID in Place runs can still resume "
                 f"— they re-read file headers first. The logs in the data "
                 f"folders are not touched.", parent=self):
             return
         removed, freed = ondisk.clear_local()
         self._refresh_ondisk_usage()
-        messagebox.showinfo("De-ID on Disk", f"Removed {removed} run "
+        messagebox.showinfo("De-ID in Place", f"Removed {removed} run "
                             f"folder(s) ({freed / 1e6:.1f} MB).", parent=self)
 
     # -- destinations (edited in place, autosaved) ------------------------

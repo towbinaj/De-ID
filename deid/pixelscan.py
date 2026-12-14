@@ -15,7 +15,7 @@ instances (review > corrected > pass).
 
 With correction on, the metadata-matched boxes are blacked out and a corrected
 copy of each changed file is written to the chosen output folder. This fixes
-PIXELS only - run the metadata de-identification (De-identify) as well.
+PIXELS only - run the metadata de-identification (De-ID a Copy) as well.
 
 Findings and reports contain the burned-in text, i.e. PHI: reports are written
 to the local, git-ignored pixelscan folder, shown in the UI but never logged.

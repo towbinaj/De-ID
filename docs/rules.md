@@ -12,7 +12,7 @@ Import / Export** are next to it), then:
   [below](#test-on-a-sample)).
 
 Switching profiles with unsaved edits asks whether to save them. On the
-De-identify screen, **Edit rules** jumps straight to the active profile's
+De-ID a Copy screen, **Edit rules** jumps straight to the active profile's
 Rules tab.
 
 ## Dates
@@ -74,7 +74,7 @@ Types are recognized by:
 
 Each object belongs to one type, checked in the order listed (e.g. a flagged SC
 counts as burned-in, a flagged dose screen as a dose report). This applies to
-every run path: De-identify, De-ID on Disk, Queue and Q/R De-ID.
+every run path: De-ID a Copy, De-ID in Place, Queue and Q/R De-ID.
 
 ## Custom object rules
 

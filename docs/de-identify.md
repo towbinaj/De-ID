@@ -1,8 +1,9 @@
-# De-identify, pseudonyms and the re-id crosswalk
+# De-ID a Copy, pseudonyms and the re-id crosswalk
 
-## De-identify
+## De-ID a Copy
 
-The front door for local files. Drop files or a folder (or choose them),
+Formerly *De-identify*. The front door for local files: it writes a
+de-identified **copy** to an output folder and never changes your originals. Drop files or a folder (or choose them),
 read the plain-English preview, and press one button. The run uses the
 **active profile**; **Edit rules** jumps to its recipe. Progress, per-folder
 failures and **Retry failed…** are on the same screen.
@@ -11,6 +12,24 @@ Output is laid out as patient / study / series / one file per object, named
 by its new SOP Instance UID. If two objects in a run share a SOP Instance UID
 (a broken or merged source), both are kept: the second as `<uid>_2.dcm`, and
 the run's summary says how many.
+
+## Which one do I use?
+
+Both use the same De-ID profile and rules; they differ in what happens to
+your files.
+
+| | **De-ID a Copy** | [**De-ID in Place**](deid-on-disk.md) |
+|---|---|---|
+| Your originals | Not changed; a de-identified copy goes to an output folder | **Overwritten** (optionally copied elsewhere first) |
+| Folder layout | Rebuilt as patient / study / series, files named by new UID | Kept; only UID-named files are renamed |
+| Built for | Everyday batches | Very large folders, one study at a time |
+| Failures | Per file, with **Retry failed…** | A study is replaced only when every file succeeds, else held unchanged |
+| Stop / crash | Run again | Pause, Stop, **Resume** where it left off |
+| Pixel steps (blanking, OCR) | Applied if the profile has them | Never (tags only) |
+
+Use **De-ID a Copy** to produce data to share while keeping the originals.
+Use **De-ID in Place** when a folder is too big to copy, or should simply
+become de-identified where it lives, and needs no burned-in text removed.
 
 ## Keeping patients separate
 
@@ -21,7 +40,7 @@ patients separate out of the box, using per-patient pseudonyms.
 
 ## Checks before every run
 
-De-identify, De-ID on Disk, Q/R De-ID and the Queue run the same pre-run
+De-ID a Copy, De-ID in Place, Q/R De-ID and the Queue run the same pre-run
 checks. They ask before going ahead when:
 
 - a profile would not de-identify (Basic Profile off and no tag rules);
@@ -33,7 +52,7 @@ profile anywhere but Q/R De-ID, or Q/R De-ID without a usable naming schema.
 
 ## PHI check after every run
 
-De-identify, De-ID on Disk, Q/R De-ID and the Queue check every file they
+De-ID a Copy, De-ID in Place, Q/R De-ID and the Queue check every file they
 write against **its own original**, read in the same pass just before it
 was changed. The result shows under the run: **✓ PHI check passed**, or how
 many files have leaks or need review, with **PHI check details…**.
@@ -60,7 +79,7 @@ It reports:
 The details window lists findings by tag and file by file, with the
 surviving value. Those values are PHI: they stay on screen and in a CSV
 report in the local data folder's `phicheck/` folder, never in the output
-or the log (the log gets counts). De-ID on Disk records a study only once it
+or the log (the log gets counts). De-ID in Place records a study only once it
 is committed; a Q/R study only once it is published. The check covers the
 headers; text burned into the pixels is the job of
 [PHI Scan → Burned-in text](pixel-phi-scan.md). To check a folder without its

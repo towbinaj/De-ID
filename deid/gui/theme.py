@@ -75,11 +75,11 @@ def style_treeview(widget=None, row_height: int = 24) -> None:
 
 # Per-view accent colors (nav-rail accent bar + view title). Keyed by view key.
 VIEW_COLORS: dict[str, str] = {
-    "deid": "#4f9dde",          # blue (the front door: De-identify)
+    "deid": "#4f9dde",          # blue (the front door: De-ID a Copy)
     "projects": "#cf6f9b",      # pink (the de-id identity color)
     "rules": "#d4a017",         # gold
     "pseudonyms": "#5aa9c9",    # cyan
-    "ondisk": "#3fae9a",        # teal (in-place De-ID on Disk)
+    "ondisk": "#3fae9a",        # teal (De-ID in Place)
     "qrdeid": "#d08b3e",        # amber (Q/R De-ID)
     "phiscan": "#c96f5a",       # terracotta (PHI inspection)
     "pixelscan": "#c96f5a",

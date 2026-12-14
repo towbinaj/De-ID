@@ -14,6 +14,11 @@ class View(ctk.CTkFrame):
     key = "view"
     title = "View"
     description = ""
+    # Optional "use the other one" pointer under the description:
+    # (link text, view key to open).
+    see_also: tuple[str, str] | None = None
+    # Hover text on the nav rail button (falls back to ``description``).
+    nav_tip = ""
 
     def __init__(self, master, app, *, embedded: bool = False, **kw):
         super().__init__(master, fg_color="transparent", **kw)
@@ -43,7 +48,15 @@ class View(ctk.CTkFrame):
                      anchor="w").pack(side="left")
         if self.description:
             ctk.CTkLabel(header, text=self.description, text_color=MUTED,
-                         anchor="w", justify="left").pack(anchor="w")
+                         anchor="w", justify="left",
+                         wraplength=900).pack(anchor="w")
+        if self.see_also:
+            text, key = self.see_also
+            link = ctk.CTkLabel(header, text=text, text_color=accent,
+                                anchor="w", cursor="hand2",
+                                font=ctk.CTkFont(underline=True))
+            link.pack(anchor="w", pady=(2, 0))
+            link.bind("<Button-1>", lambda _e, k=key: self.app.select(k))
 
         self.body = ctk.CTkFrame(self)
         self.body.grid(row=1, column=0, sticky="nsew", padx=PAD, pady=PAD)

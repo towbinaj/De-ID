@@ -51,7 +51,7 @@ class ProjectsView(View):
         self.menu = ctk.CTkOptionMenu(bar, width=260, dynamic_resizing=False,
                                       command=self._select)
         self.menu.grid(row=0, column=1, sticky="w", padx=PAD)
-        ctk.CTkButton(bar, text="De-identify with it…", width=150,
+        ctk.CTkButton(bar, text="De-ID a Copy with it…", width=170,
                       fg_color="gray40", hover_color="gray30",
                       command=lambda: self.app.select("deid")).grid(
             row=0, column=2, sticky="e")

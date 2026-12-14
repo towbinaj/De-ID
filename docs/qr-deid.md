@@ -76,7 +76,7 @@ schema, no object-type filters.
 - The output keeps every original identifier, so **treat it as PHI**. De-ID
   asks you to confirm before it starts.
 - The profile appears only in Q/R De-ID. It can't be made the active profile
-  or used by De-identify, De-ID on Disk, the Queue or Test on a sample, and it
+  or used by De-ID a Copy, De-ID in Place, the Queue or Test on a sample, and it
   is recreated at launch if deleted.
 
 ## Naming schema

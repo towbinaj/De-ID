@@ -775,7 +775,7 @@ class ProfileBuilderView(View):
         if not messagebox.askyesno(
                 "Save updated profile?",
                 f"Save your {self._n_changes()} change(s) into “{name}”? Every "
-                f"future run using “{name}” (De-identify, De-ID on Disk, Q/R "
+                f"future run using “{name}” (De-ID a Copy, De-ID in Place, Q/R "
                 f"De-ID, the Queue) will use them.{self._residual_warning()}",
                 icon="warning", parent=self):
             return

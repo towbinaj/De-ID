@@ -1,4 +1,4 @@
-"""De-identify: the one view for de-identifying local files and folders.
+"""De-ID a Copy (formerly De-identify): the one view for de-identifying local files and folders.
 
 Most de-id work is "take this folder of studies, clean it, give me the output".
 This view walks that path in three visible steps - drop a folder, read the
@@ -36,10 +36,14 @@ _WARN = "#d9a441"
 
 class DeidentifyView(View):
     key = "deid"
-    title = "De-identify"
-    description = ("Drop files or a folder, check the preview, press the "
-                   "button. Uses the active profile; each patient keeps a "
-                   "separate identity.")
+    title = "De-ID a Copy"
+    description = ("Writes a de-identified copy to an output folder. Your "
+                   "originals are not changed. Uses the active profile; each "
+                   "patient keeps a separate identity.")
+    see_also = ("Folder too big to copy, or should it be de-identified where "
+                "it is? Use De-ID in Place →", "ondisk")
+    nav_tip = ("Writes a de-identified copy to an output folder. Your "
+               "originals are not changed.")
 
     def build(self) -> None:
         self.files: list[Path] = []
@@ -124,7 +128,7 @@ class DeidentifyView(View):
         self.warn_lbl.grid_remove()
 
         # -- Step 3: output + run -------------------------------------------
-        section(self.body, "3.  De-identify").grid(
+        section(self.body, "3.  Output folder and run").grid(
             row=4, column=0, sticky="w", padx=PAD, pady=(0, 2))
         runbar = ctk.CTkFrame(self.body, fg_color="transparent")
         runbar.grid(row=5, column=0, sticky="new", padx=PAD)

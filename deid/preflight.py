@@ -1,7 +1,7 @@
 """Pre-run checks: one place that decides whether a profile may run, and what
 the user should be warned about first.
 
-Every workflow (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls
+Every workflow (De-ID a Copy, De-ID in Place, Q/R De-ID, Queue) calls
 :func:`check` before it starts, and the GUI shows the result the same way
 (``gui/runpanel.confirm_preflight``). A *refusal* stops the run; *warnings*
 need the user's go-ahead. No Tk here, so the rules are unit-tested.
@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 DEID, ONDISK, QRDEID, QUEUE = "deid", "ondisk", "qrdeid", "queue"
 WORKFLOWS = (DEID, ONDISK, QRDEID, QUEUE)
 
-_LABEL = {DEID: "De-identify", ONDISK: "De-ID on Disk", QRDEID: "Q/R De-ID",
+_LABEL = {DEID: "De-ID a Copy", ONDISK: "De-ID in Place", QRDEID: "Q/R De-ID",
           QUEUE: "the Queue"}
 
 # Issue keys (stable: views and tests match on them).
@@ -65,7 +65,7 @@ def check(project, workflow: str, *, scan=None) -> Preflight:
     """What stands between ``project`` and a ``workflow`` run.
 
     ``scan`` is an optional :class:`engine.scan.ScanResult` header preview
-    (De-identify) used for the patient-separation warning.
+    (De-ID a Copy) used for the patient-separation warning.
     """
     if workflow not in WORKFLOWS:
         raise ValueError(f"unknown workflow: {workflow}")
