@@ -198,7 +198,8 @@ hooks or signing unless asked.
   a new sample, and save via Save updated profile / Save as new profile.
   `evaluate` also returns rows (`absent=True`) for explicit-action tags no
   sample file has, and `breakdown` when files differ; REPLACE is the only
-  action that adds a missing tag (`rule_scope`).
+  action that adds a missing tag (`rule_scope`); REPLACE_IF_PRESENT never adds
+  (CTP `@if(this,exists){v}{@remove()}`).
 - **Q/R De-ID:** the naming schema owns PatientID / PatientName /
   AccessionNumber; IDs are assigned in row order and persisted in the pseudonym
   index as kinds "Subject ID" / "Study ID". Results are new `DeID *` columns,

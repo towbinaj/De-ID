@@ -34,9 +34,12 @@ SAMPLE_CAP = 500
 
 # Per-tag actions a user can set. DEFAULT = no explicit rule: the project's
 # standard behaviour (Basic Profile, private-tag removal, dates, UIDs) applies.
-ACTIONS = ["DEFAULT", "KEEP", "REMOVE", "BLANK", "REPLACE", "PSEUDONYM", "MORPH"]
+ACTIONS = ["DEFAULT", "KEEP", "REMOVE", "BLANK", "REPLACE",
+           "REPLACE_IF_PRESENT", "PSEUDONYM", "MORPH"]
+VALUE_ACTIONS = ("REPLACE", "REPLACE_IF_PRESENT")      # take a value
 ACTION_LABELS = {"DEFAULT": "Profile default", "KEEP": "Keep",
                  "REMOVE": "Remove", "BLANK": "Blank", "REPLACE": "Replace",
+                 "REPLACE_IF_PRESENT": "Replace if present",
                  "PSEUDONYM": "Pseudonymize", "MORPH": "Morph (CSV)"}
 
 PHI, REVIEW = "phi", "review"          # residual levels (worst first)
@@ -197,7 +200,7 @@ def explicit_actions(project) -> dict:
         rn = r.normalized() if isinstance(r, AnonRule) else AnonRule(
             **{k: r.get(k, "") for k in ("tag", "action", "value")}).normalized()
         hx = _norm_hex(rn.tag)
-        if hx and rn.action in ("KEEP", "REMOVE", "BLANK", "REPLACE"):
+        if hx and rn.action in ("KEEP", "REMOVE", "BLANK") + VALUE_ACTIONS:
             out[hx] = (rn.action, rn.value)
     return out
 
@@ -223,9 +226,9 @@ def apply_edits(project, edits: dict, settings: dict | None = None):
         p.morph_target_tags = [t for t in p.morph_target_tags
                                if _norm_hex(t) != hx]
         action = (action or "DEFAULT").upper()
-        if action in ("KEEP", "REMOVE", "BLANK", "REPLACE"):
+        if action in ("KEEP", "REMOVE", "BLANK") + VALUE_ACTIONS:
             p.rules.append(AnonRule(hx, action,
-                                    value if action == "REPLACE" else ""))
+                                    value if action in VALUE_ACTIONS else ""))
         elif action == "PSEUDONYM":
             p.pseudonym_tags.append(kw or hx)
             p.pseudonymize = True
@@ -261,7 +264,7 @@ class TagResult:
     mixed: bool = False      # files disagree on the outcome
     how: str = ""            # what changed it (UID remap, date shift, ...)
     action: str = "DEFAULT"  # explicit action naming this tag (or DEFAULT)
-    value: str = ""          # REPLACE value
+    value: str = ""          # REPLACE / REPLACE_IF_PRESENT value
     residual: str = ""       # "" | review | phi (worst over the sample)
     residual_reason: str = ""
     residual_files: int = 0
@@ -402,7 +405,7 @@ def _how(key: int, vr: str, action: str) -> str:
         return "pseudonym"
     if action == "MORPH":
         return "morph"
-    if action == "REPLACE":
+    if action in VALUE_ACTIONS:
         return "replaced"
     if vr == "UI":
         return "UID remapped"
@@ -523,6 +526,8 @@ def rule_scope(action: str) -> str:
     """What a per-tag action does to files that lack the tag (plain words)."""
     if action == "REPLACE":
         return ("adds the tag with this value to files that don't have it")
+    if action == "REPLACE_IF_PRESENT":
+        return "only files that already have the tag are changed"
     if action in ("PSEUDONYM", "MORPH"):
         return "only files that have the tag are changed"
     if action == "DEFAULT":

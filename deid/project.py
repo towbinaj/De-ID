@@ -77,7 +77,8 @@ class Project:
     age_cap: bool = True              # ages > 89 shown as 90 (HIPAA)
     retain_dates: bool = False
     calculated_dates: bool = False
-    # Per-tag rules: REMOVE / BLANK / REPLACE / KEEP (list[AnonRule]).
+    # Per-tag rules: REMOVE / BLANK / REPLACE / REPLACE_IF_PRESENT / KEEP
+    # (list[AnonRule]).
     rules: list = field(default_factory=list)
     remove_groups: list = field(default_factory=list)   # ["6000", ...]
     remove_tags: list = field(default_factory=list)      # ["00081040", ...]

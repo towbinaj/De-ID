@@ -324,3 +324,44 @@ def test_rule_for_a_tag_missing_from_the_sample_stays_visible():
 ])
 def test_rule_scope_wording(action, word):
     assert word in pb.rule_scope(action)
+
+
+# -- Replace if present ------------------------------------------------------
+def test_replace_if_present_never_adds_the_tag():
+    for with_agent, expect in ((True, "PROTOCOL"), (False, None)):
+        ds = _pet(with_agent)
+        proj = Project(name="P", rules=[
+            AnonRule("00181030", "REPLACE_IF_PRESENT", "PROTOCOL"),
+            AnonRule("00180031", "REPLACE_IF_PRESENT", "AGENT")])
+        out = Processor(proj.to_receiver_config(),
+                        isolated_uids=True).process(ds)
+        assert getattr(out, "ProtocolName", None) == expect
+        seq = getattr(out, "RadiopharmaceuticalInformationSequence", None)
+        if with_agent:                       # nested occurrence replaced too
+            assert seq[0].Radiopharmaceutical == "AGENT"
+        assert "Radiopharmaceutical" not in out      # never added on top
+
+
+def test_replace_if_present_in_the_preview():
+    ev = pb.evaluate(_samples(_pet(True), _pet(False)), Project(name="P"),
+                     {"00181030": ("REPLACE_IF_PRESENT", "PROTOCOL")})
+    r = _row(ev, "ProtocolName")
+    assert (r.files_before, r.files_after) == (1, 1)
+    assert r.action == "REPLACE_IF_PRESENT" and r.value == "PROTOCOL"
+    assert r.outcome == "Changed" and not r.breakdown
+    saved = pb.apply_edits(Project(name="P"),
+                           {"00181030": ("REPLACE_IF_PRESENT", "PROTOCOL")})
+    assert [(x.tag, x.action, x.value) for x in saved.rules] == [
+        ("00181030", "REPLACE_IF_PRESENT", "PROTOCOL")]
+    assert pb.explicit_actions(saved)["00181030"] == ("REPLACE_IF_PRESENT",
+                                                      "PROTOCOL")
+
+
+def test_replace_if_present_saves_and_loads():
+    p = Project(name="P", rules=[AnonRule("00181030", "REPLACE_IF_PRESENT",
+                                          "X")])
+    back = Project.from_dict(p.to_dict())
+    assert [(r.tag, r.action, r.value) for r in back.rules] == [
+        ("00181030", "REPLACE_IF_PRESENT", "X")]
+    assert ("00181030", "REPLACE_IF_PRESENT", "X") in \
+        p.to_receiver_config().custom_rules

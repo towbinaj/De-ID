@@ -133,7 +133,8 @@ class ProfileBuilderView(View):
         for a in pb.ACTIONS:
             label = "Default" if a == "DEFAULT" else pb.ACTION_LABELS[a]
             label = label.replace(" (CSV)", "")
-            ctk.CTkButton(act, text=label + ("…" if a == "REPLACE" else ""),
+            ctk.CTkButton(act, text=label + ("…" if a in pb.VALUE_ACTIONS
+                                             else ""),
                           width=10, height=26,
                           command=lambda x=a: self._set_action(x)).pack(
                 side="left", padx=2)
@@ -191,7 +192,8 @@ class ProfileBuilderView(View):
             font=ctk.CTkFont(size=11), wraplength=820, text=(
                 "A rule applies to a tag wherever it appears, inside "
                 "sequences too; files without the tag are left alone, "
-                "except Replace, which adds the value to every file. "
+                "except Replace, which adds the value to every file (use "
+                "Replace if present to change only files that have it). "
                 "“In files” = files with the tag before → after.")).grid(
             row=5, column=0, sticky="ew", padx=PAD)
         bot = ctk.CTkFrame(b, corner_radius=8)
@@ -483,7 +485,7 @@ class ProfileBuilderView(View):
                     continue
             edited = r.hex in self._edits
             action = pb.ACTION_LABELS.get(r.action, r.action)
-            if r.action == "REPLACE":
+            if r.action in pb.VALUE_ACTIONS:
                 action += f" = {r.value}"
             if edited:
                 action = "✎ " + action
@@ -539,10 +541,13 @@ class ProfileBuilderView(View):
                                 "in the table first.", parent=self)
             return
         value = ""
-        if action == "REPLACE":
+        if action in pb.VALUE_ACTIONS:
             dlg = ctk.CTkInputDialog(
-                title="Replace", text=f"Replacement value for "
-                f"{len(hexes)} tag(s):")
+                title=pb.ACTION_LABELS[action], text=f"Replacement value for "
+                f"{len(hexes)} tag(s)" + (
+                    " (files without the tag are left alone):"
+                    if action == "REPLACE_IF_PRESENT" else
+                    " (added to files that don't have the tag):"))
             value = dlg.get_input()
             if value is None:
                 return
@@ -568,7 +573,7 @@ class ProfileBuilderView(View):
         menu = tk.Menu(self, tearoff=0)
         for a in pb.ACTIONS:
             menu.add_command(label=pb.ACTION_LABELS[a]
-                             + ("…" if a == "REPLACE" else ""),
+                             + ("…" if a in pb.VALUE_ACTIONS else ""),
                              command=lambda x=a: self._set_action(x))
         if any(h in self._edits for h in self._selected()):
             menu.add_separator()
@@ -696,7 +701,8 @@ class ProfileBuilderView(View):
 
         def label(av):
             a, v = av
-            return pb.ACTION_LABELS.get(a, a) + (f" = {v}" if a == "REPLACE"
+            return pb.ACTION_LABELS.get(a, a) + (f" = {v}"
+                                                 if a in pb.VALUE_ACTIONS
                                                  else "")
         for hx, want in sorted(self._edits.items()):
             key = int(hx, 16)

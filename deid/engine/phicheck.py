@@ -116,7 +116,7 @@ class Expectations:
                 continue
             if rn.action == "KEEP":
                 exp.kept_tags.add(int(hx, 16))
-            elif rn.action == "REPLACE":
+            elif rn.action in ("REPLACE", "REPLACE_IF_PRESENT"):
                 exp.rewritten_tags.add(int(hx, 16))
                 exp._allow(rn.value)
         if getattr(project, "pseudonymize", False):

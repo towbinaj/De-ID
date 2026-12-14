@@ -66,3 +66,28 @@ def test_parse_tolerates_comments_and_unknown():
     out = ctpscript.parse_script(text)
     assert any(r.tag == "00100010" for r in out["rules"])
     assert any("weird" in u for u in out["unmapped"])
+
+
+def test_replace_if_present_round_trips_as_ctp_conditional():
+    proj = Project(name="P", rules=[
+        AnonRule("00181030", "REPLACE_IF_PRESENT", "PROTOCOL"),
+        AnonRule("00081030", "REPLACE", "STUDY")])
+    xml = ctpscript.to_script(proj)
+    assert "@if(this,exists){PROTOCOL}{@remove()}" in xml
+    got = {(r.tag, r.action, r.value)
+           for r in ctpscript.parse_script(xml)["rules"]}
+    assert ("00181030", "REPLACE_IF_PRESENT", "PROTOCOL") in got
+    assert ("00081030", "REPLACE", "STUDY") in got
+
+
+def test_parse_ctp_if_exists_variants():
+    xml = """<script>
+      <e en="T" t="00181030">@if(this,exists){X}{}</e>
+      <e en="T" t="00081030">@if(this,exists){Y}{@remove()}</e>
+      <e en="T" t="00080080">@if(PatientName,exists){Z}{}</e>
+    </script>"""
+    out = ctpscript.parse_script(xml)
+    got = {(r.tag, r.action, r.value) for r in out["rules"]}
+    assert got == {("00181030", "REPLACE_IF_PRESENT", "X"),
+                   ("00081030", "REPLACE_IF_PRESENT", "Y")}
+    assert len(out["unmapped"]) == 1          # a condition on another element

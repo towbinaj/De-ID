@@ -103,9 +103,9 @@ check the selected profile's tag rules on a real data sample.
    - **residual PHI**: ⛔ an identifier that survives, or free text carrying
      the patient's name / ID; ⚠ real dates, un-remapped UIDs, kept private
      tags or free text to review.
-3. Select tags and set **Keep / Remove / Blank / Replace / Pseudonymize /
-   Morph** (morph = look up values in a crosswalk CSV by the key tag's original
-   value). The preview updates.
+3. Select tags and set **Keep / Remove / Blank / Replace / Replace if
+   present / Pseudonymize / Morph** (morph = look up values in a crosswalk
+   CSV by the key tag's original value). The preview updates.
 4. Your changes are **only a preview** until you save. The bar at the bottom
    counts them; **Review changes…** lists each one (what the profile does
    now, what it will do after saving). Then:
@@ -135,6 +135,9 @@ doesn't:
   left as they are.
 - **Replace:** sets the value in every file, so it **adds** the tag to files
   that didn't have it.
+- **Replace if present:** sets the value only in files that already have the
+  tag; it never adds it. Use it when the tag must not appear where it wasn't
+  (for example a PET-only field in a mixed PET / CT run).
 
 The **In files** column shows how many sample files have the tag before and
 after (`1/2`, or `1→2/2` when Replace adds it), and the result shows each
@@ -169,4 +172,6 @@ carriers, it does not certify an object safe.
 
 For RSNA / CTP interoperability, the **Per-tag rules** header on the Rules tab
 has **Import CTP…** and **Export CTP…**, which read and write a CTP
-anonymizer script.
+anonymizer script. **Replace if present** is written as
+`@if(this,exists){value}{@remove()}` and read back from that form (or with an
+empty `{}` false clause).
