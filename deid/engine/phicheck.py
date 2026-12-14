@@ -354,7 +354,7 @@ class RunCheck:
             return None
 
     def evaluate(self, label: str, original: Original | None, ds):
-        """Check one object now, record it later (De-ID on Disk records a
+        """Check one object now, record it later (De-ID in Place records a
         study only once it is committed). ``None`` when it couldn't be
         checked."""
         if original is None:

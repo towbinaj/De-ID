@@ -41,7 +41,7 @@ any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
   portable `De-ID-data/`; `DEID_DATA` overrides. None of it is ever written
   into a de-identified output folder or mirrored to the log.
 - **Tag values can be PHI: stream them to the UI, never to the log.** Logs get
-  counts. Q/R UI events carry row numbers + new IDs only. The De-ID on Disk log
+  counts. Q/R UI events carry row numbers + new IDs only. The De-ID in Place log
   in the target folder holds no original identifiers (new UIDs, one-way hashes).
 - **Self-update is GET-only** (`updater.py`): it reads the GitHub Releases API
   and downloads the published ZIP + `.sha256` over HTTPS and nothing else — no
@@ -88,7 +88,7 @@ hooks or signing unless asked.
 ## Architecture
 - `deid/engine/` (no GUI):
   - `processing.py` (vendored anonymize / morph / date / pixel engine,
-    `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-identify /
+    `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-ID a Copy /
     Queue), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
     day-0 anchors in the pseudonym index), `pseudonyms.py`, `objectrules.py`,
     `ctpscript.py`, `sanitize.py`, `scan.py` (header-only preview +
@@ -97,7 +97,7 @@ hooks or signing unless asked.
     `recipes/`), `ocr.py` (Tesseract subprocess; `_PATTERNS`, `field_hits` /
     `_FIELD_LABELS`, `overlay_like`), `phimatch.py` (OCR text vs the study's
     own metadata).
-  - `ondisk.py` (De-ID on Disk: header index → per-file temp writes →
+  - `ondisk.py` (De-ID in Place: header index → per-file temp writes →
     manifest-driven commit swap; `RunControl` for pause / stop / fail streak).
   - `qrdeid.py` / `masterlist.py` / `naming.py` (Q/R De-ID).
   - `compare.py` / `tagclass.py` / `validity.py` / `phitags.py` (Tag Lister /
@@ -112,13 +112,13 @@ hooks or signing unless asked.
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
-  `app.NAV_GROUPS` (Prepare: Profiles | Run: De-identify · De-ID on Disk ·
+  `app.NAV_GROUPS` (Prepare: Profiles | Run: De-ID a Copy · De-ID in Place ·
   Q/R De-ID · Queue | Check: PHI Scan · Viewer · Tag Lister · Tag
   Compare | Data: Pseudonyms | Config: Settings · Echo All). Group headers
   collapse / expand (`Settings.nav_collapsed`); the group holding the open
   view always stays expanded. The rail scrolls on short windows; build panels lazily; keep heavy work off the
   UI thread (`widgets.py` helpers, `batch.py` runner).
-  - **De-identify** (`view_deid.py`, key `deid`) replaced the Quick and Run
+  - **De-ID a Copy** (`view_deid.py`, formerly De-identify, key `deid`) replaced the Quick and Run
     views; their old keys alias to it in `app._VIEW_ALIASES`. It keeps
     `BatchRunner` for per-file progress and Retry failed (`requeue`).
   - **Profiles** (`view_projects.py`, key `projects`): a profile bar (picker =
@@ -132,7 +132,7 @@ hooks or signing unless asked.
   - Every workflow view uses the shared `runpanel.RunPanel` (Start / Pause /
     Stop, progress bars, status + detail lines, an `extra` slot for
     view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
-    De-identify passes `bars=()` because `BatchRunner` shows progress.
+    De-ID a Copy passes `bars=()` because `BatchRunner` shows progress.
   Also `table.py`, `boxeditor.py` (manual redaction boxes), `bugreport.py`,
   `icon.py` (window / dialog icon from `assets/icon.ico|png`, drawn by
   `scripts/make_icon.py`; ICO frames must stay BMP for Tk), `theme.py`.
@@ -157,7 +157,7 @@ hooks or signing unless asked.
 - **Pre-run checks live in one place**, `preflight.check(project, workflow,
   scan=None)` → a refusal and/or warnings (no-change profile, Basic Profile
   off with no rules, patients merging, Q/R naming schema). Every run path
-  (De-identify, De-ID on Disk, Q/R De-ID, Queue) calls it and shows it with
+  (De-ID a Copy, De-ID in Place, Q/R De-ID, Queue) calls it and shows it with
   `runpanel.confirm_preflight`. Add new pre-run rules there, with tests, not
   in a view.
 - **PHI check** (`engine/phicheck.py`, `gui/phiresults.py`): every run path
@@ -169,7 +169,7 @@ hooks or signing unless asked.
   Q/R naming) only leak if still an original ID, and their values plus the
   profile's own literals are allowed tokens; Keep-rule tags become `kept`
   unless they contain a name / ID; kept or rounded dates and UIDs with the
-  Basic Profile off are not reported. De-ID on Disk records a study only once
+  Basic Profile off are not reported. De-ID in Place records a study only once
   committed, Q/R a study only once published (`RunCheck.pending()`).
   Findings (values = PHI) go to the details window and `phicheck/` CSVs;
   `summary()` is counts only (safe for the log). Rows cap at `MAX_ROWS`.
@@ -218,7 +218,9 @@ hooks or signing unless asked.
   `include_no_change=True`, it is never the active profile, preflight refuses
   it elsewhere, and `to_receiver_config()` raises `NoChangeProfileError` as a
   safety net.
-- **De-ID on Disk:** a failed study is held unchanged; a folder is locked to
+- **De-ID in Place** (formerly De-ID on Disk; code / key / log file keep
+  `ondisk`; views set `see_also` + `nav_tip` to point at each other): a failed
+  study is held unchanged; a folder is locked to
   its profile; the index is deleted on completion, with 30-day stale cleanup
   at launch. Pixel steps are never applied.
 - **Viewer:** `Settings.viewer_on_drop` is "pick" (default) or "open".

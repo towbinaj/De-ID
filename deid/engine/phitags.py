@@ -50,7 +50,7 @@ def worst(a: str, b: str) -> str:
 @lru_cache(maxsize=1)
 def _ps315_actions() -> dict:
     """``(group, element) -> category`` from the PS3.15 Basic Profile action
-    tables (the same library the De-identify engine uses), so the checker's
+    tables (the same library the de-id engine uses), so the checker's
     verdict tracks what de-identification would actually do. Maps the populated-
     identity actions (replace / empty) to ``identity``, the UID actions to
     ``quasi`` (linkage), and the removed-as-precaution actions to ``possible``.

@@ -228,7 +228,7 @@ class Project:
     def build_pseudonymizer(self, index):
         """The crosswalk adapter for this project (or ``None`` when off).
 
-        Central factory so the De-identify view and the receive queue all build
+        Central factory so the De-ID a Copy view and the receive queue all build
         pseudonyms identically from the project's policy.
         """
         if not (self.pseudonymize and self.pseudonym_tags):

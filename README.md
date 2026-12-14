@@ -21,8 +21,8 @@ The left rail groups the screens by task (click a header to collapse it):
 | Group | Screen | What it's for | Guide |
 |---|---|---|---|
 | Prepare | **Profiles** | Define a recipe once: tag rules, dates, object types, pixel / OCR, pseudonyms, source, destination. Edit it on the **Rules** tab and check it on real files on **Test on a sample**. | [rules](docs/rules.md) |
-| Run | **De-identify** | Drop files or a folder, read the preview, press one button. Warns before merging different patients into one ID. | [de-identify](docs/de-identify.md) |
-| | **De-ID on Disk** | De-identify the tags of a huge folder in place, study by study, with crash-safe resume. | [deid-on-disk](docs/deid-on-disk.md) |
+| Run | **De-ID a Copy** | Drop files or a folder, read the preview, press one button. Writes a de-identified **copy**; your originals are not changed. Warns before merging different patients into one ID. | [de-identify](docs/de-identify.md) |
+| | **De-ID in Place** | **Overwrites** the files of a huge folder with de-identified versions, study by study, with crash-safe resume. Tags only. | [deid-on-disk](docs/deid-on-disk.md) |
 | | **Q/R De-ID** | Work through a CSV / Excel master list: query, retrieve, de-identify, optionally send, and write the new IDs back. The **No change** profile does a plain bulk retrieve. | [qr-deid](docs/qr-deid.md) |
 | | **Queue** | Receive by C-STORE or a watch folder, de-identify, forward to a research PACS / VNA. | [network](docs/network.md#queue-receive--de-identify--export) |
 | Check | **PHI Scan** | **Headers:** check a folder de-identified by any tool. It learns the folder's naming scheme and UID root, then flags studies that break them, plus names, dates and IDs left in text. **Burned-in text:** find PHI in the pixels and redact it into corrected copies. | [phi-scan](docs/phi-scan.md), [pixel-phi-scan](docs/pixel-phi-scan.md) |

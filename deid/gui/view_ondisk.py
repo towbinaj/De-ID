@@ -1,4 +1,4 @@
-"""De-ID on Disk view: de-identify an existing folder IN PLACE, study by study.
+"""De-ID in Place view: de-identify an existing folder IN PLACE, study by study.
 
 Pick a folder, pick the project whose tag profile to apply, press Start. The
 engine (``engine/ondisk.py``) indexes the folder from headers, then cleans one
@@ -34,9 +34,14 @@ _OK = "#5cb85c"
 
 class OnDiskView(View):
     key = "ondisk"
-    title = "De-ID on Disk"
-    description = ("De-identify the DICOM tags of an existing folder in place, "
-                   "one study at a time — resumable from the log.")
+    title = "De-ID in Place"
+    description = ("Overwrites the files in this folder, one study at a time. "
+                   "Resumable, for very large folders. Tags only: no pixel "
+                   "steps.")
+    see_also = ("Need to keep the originals unchanged? Use De-ID a Copy →",
+                "deid")
+    nav_tip = ("Overwrites the files in a folder, one study at a time. "
+               "Resumable, for very large folders. Tags only.")
 
     def build(self) -> None:
         self.folder: Path | None = None
@@ -150,7 +155,7 @@ class OnDiskView(View):
                or p.remove_image_top or p.remove_image_left)
         if pix:
             txt += ("\nPixel steps in this profile (OCR / region blanking) are "
-                    "skipped in De-ID on Disk — tags only.")
+                    "skipped in De-ID in Place — tags only.")
         if preflight.check(p, preflight.ONDISK).has(preflight.DEID_OFF):
             txt += ("\n⚠ Basic Profile is OFF and there are no tag rules — "
                     "nothing would be de-identified.")
@@ -171,7 +176,7 @@ class OnDiskView(View):
         return self._thread is not None and self._thread.is_alive()
 
     def _pick_folder(self) -> None:
-        folder = filedialog.askdirectory(title="Folder to de-identify in place (De-ID on Disk)")
+        folder = filedialog.askdirectory(title="Folder to de-identify in place (its files are overwritten)")
         if folder:
             self.folder = Path(folder)
             self.folder_lbl.configure(text=str(self.folder),
@@ -189,17 +194,17 @@ class OnDiskView(View):
         pending = (self.folder / ondisk.WORK_DIR / ondisk.MANIFEST).exists()
         if not st.exists:
             self.state_lbl.configure(
-                text="No previous De-ID on Disk in this folder.", text_color=MUTED)
+                text="No previous De-ID in Place run in this folder.", text_color=MUTED)
             self.panel.set_start_text("Start")
             return
         held = (f", {len(st.held_keys):,} held for review"
                 if st.held_keys else "")
         if st.finished:
-            msg = (f"A previous De-ID on Disk finished here ({st.completed:,} "
+            msg = (f"A previous De-ID in Place finished here ({st.completed:,} "
                    f"studies complete{held}). Start again to clean anything "
                    f"new; completed studies are skipped.")
         else:
-            msg = (f"An unfinished De-ID on Disk was found ({st.completed:,} "
+            msg = (f"An unfinished De-ID in Place was found ({st.completed:,} "
                    f"studies complete{held}). Resume continues where it "
                    f"stopped; completed studies are skipped.")
         if st.run_id and ondisk.load_index(st.run_id) is not None:
@@ -246,13 +251,13 @@ class OnDiskView(View):
             return
         if not messagebox.askyesno(
                 "Start fresh",
-                "Set the existing De-ID on Disk log aside (it is renamed, not "
+                "Set the existing De-ID in Place log aside (it is renamed, not "
                 "deleted) and treat every study in the folder as not yet "
                 "cleaned?\n\nOnly do this to re-apply a profile to studies "
                 "that were already de-identified.", parent=self):
             return
         ondisk.archive_log(self.folder)
-        self.log.write("Previous De-ID on Disk log set aside.")
+        self.log.write("Previous De-ID in Place log set aside.")
         self._refresh_state()
         self._start()
 
@@ -264,7 +269,7 @@ class OnDiskView(View):
             if self.folder is None:
                 return
         if not self.folder.is_dir():
-            messagebox.showerror("De-ID on Disk", "That folder no longer exists.",
+            messagebox.showerror("De-ID in Place", "That folder no longer exists.",
                                  parent=self)
             return
         p = self.app.active_project
@@ -276,7 +281,7 @@ class OnDiskView(View):
             messagebox.showerror(
                 "Different profile",
                 f"{exc}\n\nProfiles must not be mixed within one folder. "
-                f"Select “{exc.logged}” to continue this De-ID on Disk, or use "
+                f"Select “{exc.logged}” to continue this De-ID in Place, or use "
                 f"Start fresh to re-apply a different profile to every "
                 f"study.", parent=self)
             return
@@ -287,7 +292,7 @@ class OnDiskView(View):
             if not messagebox.askyesno(
                     "Profile rules changed",
                     f"The rules of “{p.name}” (for example its date "
-                    f"settings) changed since this De-ID on Disk started.\n\n"
+                    f"settings) changed since this De-ID in Place started.\n\n"
                     f"Studies already cleaned keep the OLD settings; the rest "
                     f"would get the NEW ones, so this folder would be mixed."
                     f"\n\nContinue with the new settings anyway? (Use Start "
@@ -297,12 +302,12 @@ class OnDiskView(View):
         try:
             streak = max(0, int(self.streak_var.get() or 0))
         except ValueError:
-            messagebox.showerror("De-ID on Disk", "The failure limit must be a "
+            messagebox.showerror("De-ID in Place", "The failure limit must be a "
                                  "whole number.", parent=self)
             return
         backup = self.backup if self.keep_var.get() else None
         if self.keep_var.get() and backup is None:
-            messagebox.showerror("De-ID on Disk", "Choose where to keep the "
+            messagebox.showerror("De-ID in Place", "Choose where to keep the "
                                  "originals, or untick that option.",
                                  parent=self)
             return
@@ -310,16 +315,18 @@ class OnDiskView(View):
             b, f = backup.resolve(), self.folder.resolve()
             if b == f or f in b.parents:
                 messagebox.showerror(
-                    "De-ID on Disk", "The originals folder must be outside the "
+                    "De-ID in Place", "The originals folder must be outside the "
                     "folder being de-identified.", parent=self)
                 return
-        keep = (f"Originals will be copied to:\n{backup}" if backup else
-                "Originals will NOT be kept — this cannot be undone.")
+        keep = (f"Originals will be copied first to:\n{backup}" if backup else
+                "The originals will NOT be kept, and this cannot be undone. "
+                "To keep them, press No and tick “Keep a copy of the "
+                "originals”, or use De-ID a Copy, which never changes them.")
         if not messagebox.askyesno(
-                "De-ID on Disk in place",
-                f"De-identify the DICOM tags of every study in:\n{self.folder}"
-                f"\n\nusing profile “{p.name}”. Files are overwritten in "
-                f"place, one study at a time.\n\n{keep}\n\nContinue?",
+                "Overwrite files in this folder?",
+                f"This OVERWRITES the DICOM files in:\n{self.folder}"
+                f"\n\nwith de-identified versions (profile “{p.name}”), "
+                f"one study at a time.\n\n{keep}\n\nContinue?",
                 icon="warning", parent=self):
             return
 
@@ -338,7 +345,7 @@ class OnDiskView(View):
         drop_rules = p.effective_drop_rules()
         checker = self._checker = phicheck.RunCheck(p)
         self.phi_bar.clear()
-        self.log.write(f"--- De-ID on Disk started [{p.name}] ---")
+        self.log.write(f"--- De-ID in Place started [{p.name}] ---")
         self._set_running(True)
 
         def work():
@@ -379,7 +386,7 @@ class OnDiskView(View):
         if self.control is None:
             return
         if messagebox.askyesno(
-                "Stop De-ID on Disk",
+                "Stop De-ID in Place",
                 "Stop now? The study in progress is abandoned (its files are "
                 "left exactly as they were) and will be redone on resume. "
                 "Completed studies stay done.", parent=self):
@@ -458,8 +465,8 @@ class OnDiskView(View):
         elif kind == "result":
             self._finish(info)
         elif kind == "error":
-            self.log.write(f"De-ID on Disk failed: {info}")
-            messagebox.showerror("De-ID on Disk", f"De-ID on Disk stopped with an "
+            self.log.write(f"De-ID in Place failed: {info}")
+            messagebox.showerror("De-ID in Place", f"De-ID in Place stopped with an "
                                  f"error:\n{info}\n\nIt is safe to resume.",
                                  parent=self)
             self._set_running(False)

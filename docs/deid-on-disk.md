@@ -1,8 +1,12 @@
-# De-ID on Disk (in place, resumable)
+# De-ID in Place (overwrites, resumable)
 
-De-identify the DICOM **tags** of an existing folder **in place**, built for
-folders of hundreds of thousands of images. Pick the folder and a De-ID
-profile.
+Formerly *De-ID on Disk*. De-identify the DICOM **tags** of an existing folder
+**in place**: its files are **overwritten** with de-identified versions. Built
+for folders of hundreds of thousands of images. Pick the folder and a De-ID
+profile. To keep the originals unchanged, use
+[De-ID a Copy](de-identify.md#de-id-a-copy) instead
+([which one?](de-identify.md#which-one-do-i-use)), or tick **Keep a copy of
+the originals**.
 
 ## How it works
 
@@ -32,7 +36,7 @@ Disk re-reads the headers instead: slower, never wrong.
 
 The index is **deleted automatically** when every study is complete. Anything
 left (unfinished runs, held-study reports) is removed after **30 days** unused,
-or now via **Settings → De-ID on Disk local data → Clear…**.
+or now via **Settings → De-ID in Place local data → Clear…**.
 
 ## Profile lock
 

@@ -25,6 +25,7 @@ from ..project import ProjectStore
 from ..engine.pseudonyms import PseudonymIndex
 from . import icon as window_icon
 from .theme import MUTED, apply_scale, view_color
+from .widgets import Tooltip
 from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
 from .view_ondisk import OnDiskView
@@ -127,7 +128,7 @@ class App(*_APP_BASES):
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
 
-        # Delete local De-ID on Disk indexes / held-study reports (PHI) that have
+        # Delete local De-ID in Place indexes / held-study reports (PHI) that have
         # gone unused for 30 days. Off the UI thread; counts only in the log.
         threading.Thread(target=self._cleanup_ondisk, daemon=True).start()
 
@@ -152,7 +153,7 @@ class App(*_APP_BASES):
             return
         if removed:
             get_logger("ondisk").info(
-                "Removed %d unused De-ID on Disk run folder(s) older than %d days "
+                "Removed %d unused De-ID in Place run folder(s) older than %d days "
                 "(%.1f MB).", removed, ondisk.STALE_DAYS, freed / 1e6)
 
     # -- self-update -----------------------------------------------------
@@ -323,6 +324,10 @@ class App(*_APP_BASES):
                     hover_color=("gray75", "gray25"),
                     command=lambda k=key: self.select(k))
                 btn.pack(side="left", fill="x", expand=True)
+                tip = (getattr(cls, "nav_tip", "")
+                       or getattr(cls, "description", ""))
+                if tip:
+                    Tooltip(btn, tip)
                 self._buttons[key] = btn
             self._nav_groups[label] = {"header": header, "items": items,
                                        "keys": keys, "open": True}
@@ -474,8 +479,8 @@ class App(*_APP_BASES):
         if rv is not None and getattr(rv, "running", False):
             from tkinter import messagebox
             if not messagebox.askyesno(
-                    "De-ID on Disk is running",
-                    "A De-ID on Disk is in progress. Close anyway?\n\nIt is safe: "
+                    "De-ID in Place is running",
+                    "A De-ID in Place is in progress. Close anyway?\n\nIt is safe: "
                     "the study in progress is left unchanged and redone when "
                     "you resume from the folder's log.", parent=self):
                 return

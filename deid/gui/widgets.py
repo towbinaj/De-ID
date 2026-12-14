@@ -144,6 +144,63 @@ def set_tab(tabview, name: str) -> None:
     tabview.after(150, regrid)
 
 
+class Tooltip:
+    """Hover text for a widget: shown after ``delay`` ms, hidden on leave or
+    click. Plain Tk (a borderless Toplevel), so it works on any CTk widget."""
+
+    def __init__(self, widget, text: str, delay: int = 600,
+                 wraplength: int = 320):
+        self.widget, self.text = widget, text
+        self.delay, self.wraplength = delay, wraplength
+        self._after = None
+        self._tip = None
+        for ev, fn in (("<Enter>", self._schedule), ("<Leave>", self.hide),
+                       ("<ButtonPress>", self.hide)):
+            widget.bind(ev, fn, add="+")
+
+    def _schedule(self, _e=None) -> None:
+        self._cancel()
+        self._after = self.widget.after(self.delay, self.show)
+
+    def _cancel(self) -> None:
+        if self._after is not None:
+            try:
+                self.widget.after_cancel(self._after)
+            except Exception:  # noqa: BLE001 - destroyed
+                pass
+            self._after = None
+
+    def show(self) -> None:
+        self._after = None
+        if self._tip is not None or not self.text:
+            return
+        try:
+            x = self.widget.winfo_rootx() + self.widget.winfo_width() + 8
+            y = self.widget.winfo_rooty()
+        except Exception:  # noqa: BLE001 - destroyed
+            return
+        import tkinter as tk
+        dark = ctk.get_appearance_mode() == "Dark"
+        tip = tk.Toplevel(self.widget)
+        tip.wm_overrideredirect(True)
+        tip.wm_geometry(f"+{x}+{y}")
+        tk.Label(tip, text=self.text, justify="left",
+                 wraplength=self.wraplength, padx=8, pady=5,
+                 bg="#333333" if dark else "#ffffe8",
+                 fg="#eeeeee" if dark else "#222222",
+                 relief="solid", borderwidth=1).pack()
+        self._tip = tip
+
+    def hide(self, _e=None) -> None:
+        self._cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self._tip = None
+
+
 def section(master, text: str) -> ctk.CTkLabel:
     return ctk.CTkLabel(master, text=text,
                         font=ctk.CTkFont(size=15, weight="bold"), anchor="w")

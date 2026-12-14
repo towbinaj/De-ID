@@ -887,7 +887,7 @@ class RulesView(View):
             return
         self._collect_into(self.app.active_project)
         self.app.save_active_project()
-        # Refresh other views (e.g. the De-identify view's profile summary). This also
+        # Refresh other views (e.g. the De-ID a Copy view's profile summary). This also
         # reloads our own form, so set the confirmation label afterwards.
         self.app.notify_project_changed()
         self.saved_lbl.configure(text="Saved.")
