@@ -194,6 +194,11 @@ hooks or signing unless asked.
   `pseudonym_tags`, `morph_target_tags` via `apply_edits`. It relies on: custom
   rules apply inside sequences; private-tag KEEP survives at its exact tag
   unless `strip_all_private`; morph looks its key up in the ORIGINAL values.
+  Unsaved edits are per tag (`_edits` / `_settings`), survive Clear sample and
+  a new sample, and save via Save updated profile / Save as new profile.
+  `evaluate` also returns rows (`absent=True`) for explicit-action tags no
+  sample file has, and `breakdown` when files differ; REPLACE is the only
+  action that adds a missing tag (`rule_scope`).
 - **Q/R De-ID:** the naming schema owns PatientID / PatientName /
   AccessionNumber; IDs are assigned in row order and persisted in the pseudonym
   index as kinds "Subject ID" / "Study ID". Results are new `DeID *` columns,

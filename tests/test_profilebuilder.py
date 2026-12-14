@@ -269,3 +269,58 @@ def test_describe_sample_counts_levels():
         "1 study · 2 series · 2 images"
     assert pb.describe_sample([s("1", "a"), s("2", "b")], 900) == \
         "2 studies · 2 series · 2 images (sampled from 900)"
+
+
+# -- tags present in some sample files, or none --------------------------------
+def _pet(with_agent: bool):
+    ds = make_ct(Modality="PT")
+    if with_agent:
+        item = Dataset()
+        item.Radiopharmaceutical = "FLUDEOXYGLUCOSE"
+        item.RadionuclideTotalDose = "370000000"
+        ds.RadiopharmaceuticalInformationSequence = Sequence([item])
+        ds.ProtocolName = "PET WB"
+    return ds
+
+
+def test_rule_leaves_files_without_the_tag_alone():
+    """KEEP on a tag only one study has: that study keeps it, the other is
+    not given one."""
+    ev = pb.evaluate(_samples(_pet(True), _pet(False)), Project(name="P"),
+                     {"00180031": ("KEEP", "")})
+    r = _row(ev, "Radiopharmaceutical")
+    assert (r.files_before, r.files_after, r.action) == (1, 1, "KEEP")
+    assert r.nested and not r.absent
+    assert ev.after[1] is not None and not any(
+        p[-1] == 0x00180031 for p in ev.after[1])
+
+
+def test_replace_adds_the_tag_to_files_without_it():
+    ev = pb.evaluate(_samples(_pet(True), _pet(False)), Project(name="P"),
+                     {"00181030": ("REPLACE", "PROTOCOL")})
+    r = _row(ev, "ProtocolName")
+    assert (r.files_before, r.files_after) == (1, 2)
+    assert "added in 1" in r.breakdown and "changed in 1" in r.breakdown
+
+
+def test_rule_for_a_tag_missing_from_the_sample_stays_visible():
+    """An edit (or a profile rule) on a tag no sample file has is listed,
+    not silently hidden - it is still saved and still applies elsewhere."""
+    proj = Project(name="P", rules=[AnonRule("00180031", "KEEP")])
+    ev = pb.evaluate(_samples(_pet(False)), proj,
+                     {"00181030": ("BLANK", "")})
+    rows = {r.keyword: r for r in ev.rows if r.absent}
+    assert set(rows) == {"Radiopharmaceutical", "ProtocolName"}
+    assert rows["ProtocolName"].action == "BLANK"
+    assert rows["Radiopharmaceutical"].outcome == "Not in sample"
+    assert rows["Radiopharmaceutical"].files_before == 0
+    keys = [r.key for r in ev.rows]
+    assert keys == sorted(keys)
+
+
+@pytest.mark.parametrize("action,word", [
+    ("REPLACE", "adds"), ("KEEP", "left as they are"),
+    ("REMOVE", "left as they are"), ("PSEUDONYM", "only files that have"),
+])
+def test_rule_scope_wording(action, word):
+    assert word in pb.rule_scope(action)

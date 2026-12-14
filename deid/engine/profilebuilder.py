@@ -265,6 +265,8 @@ class TagResult:
     residual: str = ""       # "" | review | phi (worst over the sample)
     residual_reason: str = ""
     residual_files: int = 0
+    breakdown: str = ""      # per-file outcomes when files differ
+    absent: bool = False     # named by a rule, but in no sample file
 
     @property
     def hex(self) -> str:
@@ -490,9 +492,42 @@ def _aggregate(samples, afters, proj, kept_dates) -> list[TagResult]:
         r.action, r.value = explicit.get(f"{key:08X}", ("DEFAULT", ""))
         if r.outcome == "Changed":
             r.how = _how(key, r.vr, r.action)
+        if c and len(c) > 1:
+            r.breakdown = ", ".join(f"{k.lower()} in {n}"
+                                    for k, n in c.most_common())
         r.residual_files = len(res_files.get(key, ()))
         out.append(r)
+    # Tags a rule names that no sample file has: shown, so a rule (or an
+    # unsaved edit) never silently drops out of sight with the sample.
+    for hx, (action, value) in explicit.items():
+        key = int(hx, 16)
+        if key in rows:
+            continue
+        g, e = key >> 16, key & 0xFFFF
+        try:
+            from pydicom.datadict import dictionary_VR
+            vr = dictionary_VR(key)
+        except Exception:  # noqa: BLE001 - private / unknown
+            vr = ""
+        kw = keyword_for_tag(key) or ""
+        out.append(TagResult(
+            key=key, tag=f"({g:04X},{e:04X})", keyword=kw, vr=vr,
+            cls=tagclass.classify(g, e), phi=phitags.classify(g, e, vr, kw)[0],
+            private=bool(g & 1), nested=False, outcome="Not in sample",
+            action=action, value=value, absent=True))
+    out.sort(key=lambda r: r.key)
     return out
+
+
+def rule_scope(action: str) -> str:
+    """What a per-tag action does to files that lack the tag (plain words)."""
+    if action == "REPLACE":
+        return ("adds the tag with this value to files that don't have it")
+    if action in ("PSEUDONYM", "MORPH"):
+        return "only files that have the tag are changed"
+    if action == "DEFAULT":
+        return "the profile's standard handling applies"
+    return "files without the tag are left as they are"
 
 
 def file_values(sample: Sample, after: dict | None, key: int,
