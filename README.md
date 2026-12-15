@@ -22,7 +22,7 @@ The left rail groups the screens by task (click a header to collapse it):
 | Group | Screen | What it's for | Guide |
 |---|---|---|---|
 | Prepare | **Profiles** | Define a recipe once: tag rules, dates, object types, pixel / OCR, pseudonyms, source, destination. Edit it on the **Rules** tab and check it on real files on **Test on a sample**. | [rules](docs/rules.md) |
-| Run | **De-ID a Copy** | Drop files or a folder, read the preview, press one button. Writes a de-identified **copy**; your originals are not changed; optionally sends it to a destination. Warns before merging different patients into one ID. | [de-identify](docs/de-identify.md) |
+| Run | **De-ID a Copy** | Drop files, a folder or ZIP files, read the preview, press one button. Writes a de-identified **copy**; your originals are not changed; optionally sends it to a destination. Warns before merging different patients into one ID. | [de-identify](docs/de-identify.md) |
 | | **De-ID in Place** | **Overwrites** the files of a huge folder with de-identified versions, study by study, with crash-safe resume. Tags only. | [deid-on-disk](docs/deid-on-disk.md) |
 | | **Q/R De-ID** | Work through a CSV / Excel master list: query, retrieve (C-GET or C-MOVE), de-identify, optionally send, and write the new IDs back. The **No change** profile does a plain bulk retrieve. | [qr-deid](docs/qr-deid.md) |
 | | **Receive & De-ID** | A DICOM listener (C-STORE) and / or watch folder that runs continuously: everything sent to it is de-identified, saved, and optionally forwarded to a research PACS / VNA. | [network](docs/network.md#receive--de-id) |

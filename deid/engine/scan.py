@@ -17,12 +17,10 @@ only counts leave this module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Callable
 
-from pydicom import dcmread
 
-from . import objectrules
+from . import fileops, objectrules
 
 # DICOM keywords that establish a patient's identity. If a project assigns a
 # stable pseudonym to any of these, distinct patients stay distinct.
@@ -91,7 +89,7 @@ def scan_files(files, drop_rules=None,
             break
         res.files += 1
         try:
-            ds = dcmread(str(Path(f)), stop_before_pixels=True, force=True)
+            ds = fileops.read_dataset(f, stop_before_pixels=True, force=True)
         except Exception:  # noqa: BLE001 - count, keep going
             res.unreadable += 1
             continue
@@ -114,6 +112,7 @@ def scan_files(files, drop_rules=None,
                     res.would_quarantine += 1
                 else:
                     res.would_drop += 1
+    fileops.close_zips()
     return res
 
 

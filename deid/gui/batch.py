@@ -347,7 +347,8 @@ class BatchRunner:
             if not csv_path:
                 return
             retry = read_failures_csv(Path(csv_path))
-        existing = [Path(p) for p in retry if Path(p).exists()]
+        from ..engine.fileops import exists
+        existing = [Path(p) for p in retry if exists(p)]
         missing = len(retry) - len(existing)
         if not existing:
             self.panel.log.write("No failed files available to retry.")
