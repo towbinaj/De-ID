@@ -53,6 +53,7 @@ class StoreResult:
     failed: int = 0
     warnings: int = 0
     errors: list = field(default_factory=list)
+    cancelled: bool = False         # stopped early; the rest weren't tried
 
     @property
     def total(self) -> int:
@@ -131,8 +132,10 @@ def _contexts_for_files(files: list, progress: Progress = _noop) -> list:
 
 def c_store(my_aetitle: str, node: Node, files: Iterable[Path],
             progress: Progress = _noop, timeout: int = 30, tls_args=None,
-            on_file: OnFile | None = None) -> StoreResult:
-    """Send DICOM files via C-STORE over one association."""
+            on_file: OnFile | None = None,
+            should_cancel: Callable[[], bool] | None = None) -> StoreResult:
+    """Send DICOM files via C-STORE over one association. ``should_cancel``
+    is checked before each file; on cancel the rest are not tried."""
     files = [Path(f) for f in files]
     result = StoreResult()
     total = len(files)
@@ -161,6 +164,9 @@ def c_store(my_aetitle: str, node: Node, files: Iterable[Path],
         return result
     try:
         for i, f in enumerate(files, 1):
+            if should_cancel and should_cancel():
+                result.cancelled = True
+                break
             ok, code = False, "error"
             try:
                 ds = dcmread(str(f), force=True)
