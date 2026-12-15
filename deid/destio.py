@@ -39,20 +39,36 @@ class ImportResult:
 
 
 # -- export -----------------------------------------------------------------
-def export_csv(nodes: list[Node], path) -> None:
-    """Write destinations to a re-importable CSV (Toolkit-compatible header)."""
+def export_csv(nodes: list[Node], path) -> int:
+    """Write destinations to a re-importable CSV (Toolkit-compatible header).
+    DICOMweb destinations have no place in that layout and are left out;
+    returns how many were."""
+    skipped = 0
     with Path(path).open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         writer.writerow(_CSV_HEADER)
         for n in nodes:
+            if n.is_web:
+                skipped += 1
+                continue
             writer.writerow([n.name, n.aetitle, n.host, n.port,
                              n.calling_aetitle, "PACS / Storage"])
+    return skipped
 
 
-def export_json(nodes: list[Node], path) -> None:
-    """Write destinations as JSON (same shape as destinations.json)."""
-    Path(path).write_text(
-        json.dumps([n.to_dict() for n in nodes], indent=2), encoding="utf-8")
+def export_json(nodes: list[Node], path) -> int:
+    """Write destinations as JSON (same shape as destinations.json). Saved
+    passwords / tokens are left out (they are encrypted for this Windows
+    user only); returns how many destinations had one."""
+    rows, stripped = [], 0
+    for n in nodes:
+        d = n.to_dict()
+        if d.get("secret"):
+            d["secret"] = ""
+            stripped += 1
+        rows.append(d)
+    Path(path).write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    return stripped
 
 
 # -- import -----------------------------------------------------------------
@@ -125,13 +141,20 @@ def import_any(path) -> ImportResult:
     return import_csv_file(path)
 
 
+def _identity(n: Node) -> tuple:
+    """What makes two destinations the same endpoint."""
+    if n.is_web:
+        return ("dicomweb", n.url.rstrip("/").lower())
+    return (n.aetitle.upper(), n.host, int(n.port))
+
+
 def _finalize(nodes: list[Node], skipped: int, source: str) -> ImportResult:
     """Drop nameless rows, dedupe on DICOM identity, collect validation hints."""
-    unique: dict[tuple[str, str, int], Node] = {}
+    unique: dict[tuple, Node] = {}
     for n in nodes:
         if not n.name:
             continue
-        key = (n.aetitle.upper(), n.host, n.port)
+        key = _identity(n)
         unique.setdefault(key, n)
     out = list(unique.values())
     warnings: list[str] = []
@@ -151,16 +174,17 @@ def merge_into_saved(result: ImportResult) -> tuple[int, int]:
     Returns (added, skipped_existing).
     """
     existing = config.load_destinations()
-    keys = {(n.aetitle.upper(), n.host, int(n.port)) for n in existing}
+    keys = {_identity(n) for n in existing}
     names = {n.name for n in existing}
     added = skipped = 0
     for n in result.nodes:
-        key = (n.aetitle.upper(), n.host, int(n.port))
+        key = _identity(n)
         if key in keys:
             skipped += 1
             continue
         if n.name in names:
-            n = Node.from_dict({**n.to_dict(), "name": f"{n.name} ({n.host})"})
+            where = n.address if n.is_web else n.host
+            n = Node.from_dict({**n.to_dict(), "name": f"{n.name} ({where})"})
         existing.append(n)
         keys.add(key)
         names.add(n.name)

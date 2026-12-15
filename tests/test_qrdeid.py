@@ -451,3 +451,20 @@ def test_move_receiver_for_settings():
     s.receiver_allowed_aets = ["OTHER"]
     assert qrdeid.move_receiver_for(s, move_src).allowed_aets == [
         "OTHER", "TESTPACS"]
+
+
+def test_dicomweb_source_and_destination(tmp_path, index):
+    from conftest import dicomweb_server
+    archive = _study("P1", "A1") + _study("P2", "A2", n=3)
+    master = _master(tmp_path / "m.csv", [["A1", "P1", ""], ["A2", "", ""],
+                                          ["NOPE", "", ""]])
+    stowed = []
+    with dicomweb_server(archive) as src, \
+            dicomweb_server([], stowed=stowed) as dest:
+        src.retrieve = "move"          # ignored for DICOMweb (WADO)
+        res, events = _run(_opts(tmp_path, master), _project(), src, index,
+                           dest=dest)
+    assert (res.done, res.not_found, res.failed) == (2, 1, 0), res.message
+    assert len(list((tmp_path / "out").rglob("*.dcm"))) == 5
+    assert len(stowed) == 5
+    assert {str(d.PatientID) for d in stowed} == {"TR_001", "TR_002"}

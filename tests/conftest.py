@@ -212,3 +212,161 @@ def qr_scp(datasets, find_log=None, move_routes=None, move_extra=()):
                    port=server.server_address[1], timeout=20)
     finally:
         server.shutdown()
+
+
+@contextlib.contextmanager
+def dicomweb_server(datasets, *, token: str = "", stowed=None,
+                    log=None, single_part: bool = False):
+    """A throwaway local DICOMweb server (QIDO / WADO / STOW) on 127.0.0.1.
+
+    ``datasets`` is the synthetic archive. QIDO matches exact values (``*``
+    wildcards allowed) at study level; WADO returns a study as
+    multipart/related (or ``single_part``: one application/dicom body, for
+    one-object studies); STOW appends to ``stowed`` and refuses objects whose
+    PatientID is "REJECT". With ``token``, requests need ``Bearer <token>``.
+    Each request's (method, path) goes to ``log``.
+    """
+    import email.parser
+    import email.policy
+    import fnmatch
+    import io as _io
+    import json as _json
+    import threading
+    import uuid as _uuid
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qsl, urlsplit
+    from pydicom import dcmread as _read
+    from pydicom.dataset import Dataset as _DS
+    from deid.model import Node
+
+    stow_store = stowed if stowed is not None else []
+
+    def to_bytes(ds):
+        buf = _io.BytesIO()
+        ds.save_as(buf, enforce_file_format=True)
+        return buf.getvalue()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _auth_ok(self):
+            if not token:
+                return True
+            if self.headers.get("Authorization") == f"Bearer {token}":
+                return True
+            self.send_response(401)
+            self.end_headers()
+            return False
+
+        def do_GET(self):
+            u = urlsplit(self.path)
+            if log is not None:
+                log.append(("GET", u.path))
+            if not self._auth_ok():
+                return
+            parts = u.path.rstrip("/").split("/")
+            if parts[-1] == "studies":
+                q = [(k, v) for k, v in parse_qsl(u.query)
+                     if k not in ("includefield", "limit")]
+                studies = {}
+                for ds in datasets:
+                    if all(fnmatch.fnmatchcase(str(getattr(ds, k, "")), v)
+                           for k, v in q):
+                        studies.setdefault(str(ds.StudyInstanceUID),
+                                           []).append(ds)
+                out = []
+                for uid, objs in studies.items():
+                    d = _DS()
+                    for kw in ("StudyInstanceUID", "PatientID",
+                               "AccessionNumber", "StudyDate"):
+                        setattr(d, kw, getattr(objs[0], kw, ""))
+                    d.NumberOfStudyRelatedInstances = len(objs)
+                    out.append(d.to_json_dict())
+                if not out:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+                body = _json.dumps(out).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/dicom+json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if len(parts) >= 2 and parts[-2] == "studies":
+                objs = [d for d in datasets
+                        if str(d.StudyInstanceUID) == parts[-1]]
+                if not objs:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if single_part:
+                    body = to_bytes(objs[0])
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/dicom")
+                else:
+                    b = "b" + _uuid.uuid4().hex
+                    body = b"".join(
+                        f"--{b}\r\nContent-Type: application/dicom\r\n\r\n"
+                        .encode() + to_bytes(d) + b"\r\n" for d in objs) \
+                        + f"--{b}--\r\n".encode()
+                    self.send_response(200)
+                    self.send_header(
+                        "Content-Type", 'multipart/related; type="application'
+                        f'/dicom"; boundary={b}')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def do_POST(self):
+            u = urlsplit(self.path)
+            if log is not None:
+                log.append(("POST", u.path))
+            if not self._auth_ok():
+                return
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n)
+            msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+                b"Content-Type: " + self.headers["Content-Type"].encode()
+                + b"\r\n\r\n" + raw)
+            ok, failed = [], []
+            for part in msg.iter_parts():
+                ds = _read(_io.BytesIO(part.get_payload(decode=True)))
+                if str(getattr(ds, "PatientID", "")) == "REJECT":
+                    failed.append(ds)
+                else:
+                    stow_store.append(ds)
+                    ok.append(ds)
+            resp = _DS()
+            for name, objs in (("ReferencedSOPSequence", ok),
+                               ("FailedSOPSequence", failed)):
+                items = []
+                for ds in objs:
+                    it = _DS()
+                    it.ReferencedSOPInstanceUID = ds.SOPInstanceUID
+                    if name == "FailedSOPSequence":
+                        it.FailureReason = 0xC000
+                    items.append(it)
+                if items:
+                    setattr(resp, name, items)
+            body = _json.dumps(resp.to_json_dict()).encode()
+            self.send_response(202 if failed else 200)
+            self.send_header("Content-Type", "application/dicom+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        yield Node(name="web", aetitle="", host="", port=0, kind="dicomweb",
+                   url=f"http://127.0.0.1:{server.server_address[1]}"
+                       "/dicom-web", timeout=20)
+    finally:
+        server.shutdown()
+        server.server_close()

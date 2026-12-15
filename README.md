@@ -29,7 +29,7 @@ The left rail groups the screens by task (click a header to collapse it):
 | Check | **PHI Scan** | **Headers:** check a folder de-identified by any tool. It learns the folder's naming scheme and UID root, then flags studies that break them, plus names, dates and IDs left in text. **Burned-in text:** find PHI in the pixels and redact it into corrected copies. | [phi-scan](docs/phi-scan.md), [pixel-phi-scan](docs/pixel-phi-scan.md) |
 | | **Viewer**, **Tag Lister**, **Tag Compare** | View studies in the bundled OHIF viewer; list or diff headers with PHI flags. | [tools](docs/tools.md) |
 | Data | **Pseudonyms** | The local index that keeps each patient's pseudonym stable across runs; search and export it. | [de-identify](docs/de-identify.md#pseudonyms) |
-| Config | **Settings**, **Echo All** | AE title, receiver, destinations (with TLS checks), import from the DICOM Toolkit; C-ECHO every destination. | [network](docs/network.md) |
+| Config | **Settings**, **Echo All** | AE title, receiver, destinations (DICOM with TLS checks, or DICOMweb over HTTPS with sign-in), import from the DICOM Toolkit; test every destination. | [network](docs/network.md) |
 
 Also: a **command line** (`De-ID-cli.exe run --profile … --input … --output …`)
 for Task Scheduler and scripts ([command-line](docs/command-line.md)),

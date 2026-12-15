@@ -86,6 +86,11 @@ source's own) may connect. It shares the port with Receive & De-ID's
 listener, so stop that first (or give it another port). An archive that
 answers "move destination unknown" hasn't registered the AE title yet.
 
+A **DICOMweb** source ([network](network.md#dicomweb-destinations)) needs
+none of this: the lookups are QIDO-RS searches and each study comes back
+over WADO-RS on the same HTTPS connection, so the C-GET / C-MOVE choice is
+ignored. Matching, naming and write-back work the same.
+
 ## Plain bulk Q/R: the No change profile
 
 Pick the built-in **No change (Q/R only)** profile to retrieve the listed

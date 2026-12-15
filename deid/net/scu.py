@@ -37,6 +37,15 @@ Progress = Callable[[str], None]
 OnFile = Callable[[int, int, Path, bool, str], None]
 
 
+def _web(node) -> bool:
+    return bool(getattr(node, "is_web", False))
+
+
+def _dw():
+    from . import dicomweb
+    return dicomweb
+
+
 def _noop(_: str) -> None:
     pass
 
@@ -62,6 +71,8 @@ class StoreResult:
 
 def c_echo(my_aetitle: str, node: Node, timeout: int = 30,
            progress: Progress = _noop, tls_args=None) -> EchoResult:
+    if _web(node):
+        return _dw().echo(node, timeout=timeout)
     ae = AE(ae_title=node.calling(my_aetitle))
     ae.requested_contexts = VerificationPresentationContexts
     ae.acse_timeout = ae.dimse_timeout = timeout
@@ -135,7 +146,11 @@ def c_store(my_aetitle: str, node: Node, files: Iterable[Path],
             on_file: OnFile | None = None,
             should_cancel: Callable[[], bool] | None = None) -> StoreResult:
     """Send DICOM files via C-STORE over one association. ``should_cancel``
-    is checked before each file; on cancel the rest are not tried."""
+    is checked before each file; on cancel the rest are not tried. A
+    DICOMweb node is sent to with STOW-RS instead."""
+    if _web(node):
+        return _dw().store(node, files, timeout=timeout, on_file=on_file,
+                           should_cancel=should_cancel)
     files = [Path(f) for f in files]
     result = StoreResult()
     total = len(files)
@@ -233,6 +248,8 @@ def build_query(level: str, **criteria: str) -> Dataset:
 def c_find(my_aetitle: str, node: Node, identifier: Dataset,
            model: str = "STUDY", timeout: int = 60,
            progress: Progress = _noop, tls_args=None) -> FindResult:
+    if _web(node):                     # QIDO-RS (study level)
+        return _dw().find(node, identifier, timeout=timeout)
     result = FindResult()
     find_model = _FIND_MODELS[model.upper()]
     ae = AE(ae_title=node.calling(my_aetitle))
@@ -289,8 +306,14 @@ def c_get(my_aetitle: str, node: Node, identifier: Dataset, out_dir: Path,
     C-GET streams objects back on the same association, so the archive needs
     no route to this machine. Objects are accepted in any transfer syntax
     (compressed ones are kept as sent). ``on_object(saved, remaining)`` runs
-    after each object; ``should_cancel()`` aborts the association.
+    after each object; ``should_cancel()`` aborts the association. A
+    DICOMweb node retrieves the study with WADO-RS instead.
     """
+    if _web(node):
+        uid = str(getattr(identifier, "StudyInstanceUID", "") or "")
+        return _dw().retrieve_study(node, uid, out_dir, timeout=timeout,
+                                    on_object=on_object,
+                                    should_cancel=should_cancel)
     result = GetResult()
     get_model = _GET_MODELS[model.upper()]
     out_dir = Path(out_dir)

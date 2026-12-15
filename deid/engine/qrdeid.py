@@ -277,7 +277,8 @@ def move_receiver_for(settings, source):
     retrieves with C-GET. Same AE title / port as the inbox (Settings >
     Receiver); callers are limited to the allowlist (plus the archive's own
     AE title) when one is set."""
-    if getattr(source, "retrieve", "get") != "move":
+    if getattr(source, "retrieve", "get") != "move" or \
+            getattr(source, "is_web", False):
         return None
     from ..net.scp import MoveReceiver
     allowed = list(settings.receiver_allowed_aets or [])
@@ -692,7 +693,8 @@ class QrDeidRun:
 
     @property
     def uses_move(self) -> bool:
-        return getattr(self.source, "retrieve", "get") == "move"
+        return (getattr(self.source, "retrieve", "get") == "move"
+                and not getattr(self.source, "is_web", False))
 
     def _retrieve(self, uid: str, stage: Path, on_obj):
         """C-GET, or C-MOVE to :attr:`move_receiver`, one study into
