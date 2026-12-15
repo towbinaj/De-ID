@@ -25,6 +25,10 @@ class Settings:
     # restricts which calling AE titles may associate; empty accepts any peer.
     receiver_bind_host: str = "127.0.0.1"
     receiver_allowed_aets: list = field(default_factory=list)
+    # Q/R De-ID from an archive set to C-MOVE: the same AE title / port
+    # listen only while such a run is going, and only accept the studies it
+    # asked for. The archive is another machine, so all interfaces.
+    move_bind_host: str = "0.0.0.0"
     active_project: str = ""
     # GUI state.
     appearance: str = "System"          # System | Light | Dark

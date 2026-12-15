@@ -385,3 +385,69 @@ def test_copy_unchanged_keeps_duplicate_sop_uids(tmp_path):
     written, failed = qrdeid._copy_unchanged(files, tmp_path / "partial")
     assert failed == 0 and len(set(written)) == 2
     assert len(list((tmp_path / "partial").rglob("*.dcm"))) == 2
+
+
+def test_c_move_source(tmp_path, index):
+    from deid.net.scp import MoveReceiver
+    archive = _study("P1", "A1") + _study("P2", "A2")
+    master = _master(tmp_path / "m.csv", [["A1", "P1", ""], ["A2", "P2", ""]])
+    rcv = MoveReceiver("DEIDMOVE", 0, bind_host="127.0.0.1")
+    rcv.start()                       # port 0: learn the port before the run
+    routes = {"DEIDMOVE": ("127.0.0.1", rcv.bound_port)}
+    try:
+        with qr_scp(archive, move_routes=routes) as src:
+            src.retrieve = "move"
+            res, _ = _run(_opts(tmp_path, master), _project(), src, index,
+                          move_receiver=rcv)
+        assert rcv.listening          # started by the caller, so left running
+    finally:
+        rcv.stop()
+    assert (res.done, res.failed) == (2, 0), res.message
+    assert len(list((tmp_path / "out").rglob("*.dcm"))) == 4
+
+
+def test_c_move_run_starts_and_stops_its_receiver(tmp_path, index):
+    from deid.net.scp import MoveReceiver
+    master = _master(tmp_path / "m.csv", [["A1", "P1", ""]])
+    with qr_scp(_study("P1", "A1"), move_routes={}) as src:
+        src.retrieve = "move"
+        rcv = MoveReceiver("DEIDMOVE", 0, bind_host="127.0.0.1")
+        res, _ = _run(_opts(tmp_path, master), _project(), src, index,
+                      move_receiver=rcv)
+        assert not rcv.listening
+        res2, _ = _run(_opts(tmp_path, master, retry_failed=True), _project(),
+                       src, index)
+    assert res.failed == 1                    # archive doesn't know DEIDMOVE
+    assert "C-MOVE" in res2.message and res2.done == 0
+
+
+def test_c_move_port_in_use(tmp_path, index):
+    from deid.net.scp import MoveReceiver
+    master = _master(tmp_path / "m.csv", [["A1", "P1", ""]])
+    busy = MoveReceiver("BUSY", 0, bind_host="127.0.0.1")
+    busy.start()
+    try:
+        with qr_scp(_study("P1", "A1")) as src:
+            src.retrieve = "move"
+            rcv = MoveReceiver("DEIDMOVE", busy.bound_port,
+                               bind_host="127.0.0.1")
+            res, _ = _run(_opts(tmp_path, master), _project(), src, index,
+                          move_receiver=rcv)
+    finally:
+        busy.stop()
+    assert "port" in res.message and res.done == 0
+
+
+def test_move_receiver_for_settings():
+    from deid.config import Settings
+    s = Settings(receiver_aetitle="DEIDMOVE", receiver_port=11113)
+    get_src = Node("pacs", "TESTPACS", "192.0.2.10", 104)
+    move_src = Node("pacs", "TESTPACS", "192.0.2.10", 104, retrieve="move")
+    assert qrdeid.move_receiver_for(s, get_src) is None
+    rcv = qrdeid.move_receiver_for(s, move_src)
+    assert (rcv.aetitle, rcv.port, rcv.bind_host) == ("DEIDMOVE", 11113,
+                                                      "0.0.0.0")
+    assert rcv.allowed_aets == [] and not rcv.listening
+    s.receiver_allowed_aets = ["OTHER"]
+    assert qrdeid.move_receiver_for(s, move_src).allowed_aets == [
+        "OTHER", "TESTPACS"]

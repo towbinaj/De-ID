@@ -102,8 +102,14 @@ def storage_scp(received=None):
 
 
 @contextlib.contextmanager
-def qr_scp(datasets, find_log=None):
-    """A throwaway local Query/Retrieve SCP (C-FIND + C-GET, both roots).
+def qr_scp(datasets, find_log=None, move_routes=None, move_extra=()):
+    """A throwaway local Query/Retrieve SCP (C-FIND + C-GET + C-MOVE, both
+    roots).
+
+    C-MOVE sends the matching objects (plus ``move_extra``, to test that the
+    receiver refuses what it didn't ask for) to the AE title's address in
+    ``move_routes`` ({AE: (host, port)}, read at move time); an unknown AE
+    gets "move destination unknown".
 
     ``datasets`` is the synthetic "archive" (a list, may be changed while the
     server runs). C-FIND matches exact values or wildcards on the
@@ -116,8 +122,10 @@ def qr_scp(datasets, find_log=None):
     from pynetdicom.sop_class import (
         PatientRootQueryRetrieveInformationModelFind,
         PatientRootQueryRetrieveInformationModelGet,
+        PatientRootQueryRetrieveInformationModelMove,
         StudyRootQueryRetrieveInformationModelFind,
-        StudyRootQueryRetrieveInformationModelGet)
+        StudyRootQueryRetrieveInformationModelGet,
+        StudyRootQueryRetrieveInformationModelMove)
     from deid.model import Node
 
     def matches(ds, ident):
@@ -166,19 +174,39 @@ def qr_scp(datasets, find_log=None):
                 return
             yield 0xFF00, o
 
+    def handle_move(event):
+        route = (move_routes or {}).get(str(event.move_destination).strip())
+        if route is None:
+            yield None, None
+            return
+        yield route[0], route[1]
+        objs = [o for v in studies(event.identifier).values() for o in v]
+        objs += list(move_extra)
+        yield len(objs)
+        for o in objs:
+            if event.is_cancelled:
+                yield 0xFE00, None
+                return
+            yield 0xFF00, o
+
     ae = AE(ae_title="TESTQR")
     for m in (PatientRootQueryRetrieveInformationModelFind,
               StudyRootQueryRetrieveInformationModelFind,
               PatientRootQueryRetrieveInformationModelGet,
-              StudyRootQueryRetrieveInformationModelGet):
+              StudyRootQueryRetrieveInformationModelGet,
+              PatientRootQueryRetrieveInformationModelMove,
+              StudyRootQueryRetrieveInformationModelMove):
         ae.add_supported_context(m)
     for cx in StoragePresentationContexts[:115]:
         ae.add_supported_context(cx.abstract_syntax, ALL_TRANSFER_SYNTAXES,
                                  scu_role=True, scp_role=True)
+    for cx in StoragePresentationContexts[:100]:      # C-MOVE sub-operations
+        ae.add_requested_context(cx.abstract_syntax, ALL_TRANSFER_SYNTAXES)
     server = ae.start_server(
         ("127.0.0.1", 0), block=False,
         evt_handlers=[(evt.EVT_C_FIND, handle_find),
-                      (evt.EVT_C_GET, handle_get)])
+                      (evt.EVT_C_GET, handle_get),
+                      (evt.EVT_C_MOVE, handle_move)])
     try:
         yield Node(name="testqr", aetitle="TESTQR", host="127.0.0.1",
                    port=server.server_address[1], timeout=20)

@@ -39,6 +39,10 @@ class Node:
     tls_verify: bool = True            # verify the peer certificate chain
     tls_verify_hostname: bool = False  # also require the cert to match the host
     tls_ca_file: str = ""              # CA bundle, or the peer cert to pin
+    # How Q/R De-ID retrieves from this node as a source: "get" (C-GET, on the
+    # same association) or "move" (C-MOVE: the archive sends the study to
+    # this computer's receiver AE, which it must have registered).
+    retrieve: str = "get"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -57,6 +61,8 @@ class Node:
             tls_verify=bool(d.get("tls_verify", True)),
             tls_verify_hostname=bool(d.get("tls_verify_hostname", False)),
             tls_ca_file=str(d.get("tls_ca_file", "")).strip(),
+            retrieve=("move" if str(d.get("retrieve", "")).strip().lower()
+                      == "move" else "get"),
         )
 
     def calling(self, default: str) -> str:

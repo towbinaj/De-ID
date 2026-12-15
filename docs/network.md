@@ -6,15 +6,20 @@ Laid out like the DICOM Toolkit's, and everything saves automatically:
 
 - **My AE Title**: the calling AE for queries, retrieves, sends and echoes.
 - Appearance, text size, bug-report email, version and updates.
-- The **C-STORE receiver** (DICOM listener) used by Receive & De-ID (below).
-- **Destinations**, edited in place. TLS certificate checks are under ⚙:
+- The **receiver** (DICOM listener): its AE title and port serve Receive &
+  De-ID (below) and, while a run is going, Q/R De-ID from an archive set to
+  C-MOVE. **C-MOVE listens on** is the address for the latter (all networks
+  by default; see [qr-deid](qr-deid.md#c-get-or-c-move)).
+- **Destinations**, edited in place. **C-GET / C-MOVE** is how Q/R De-ID
+  retrieves from that archive. TLS certificate checks are under ⚙:
   outgoing TLS verifies the peer certificate by default, with optional
   hostname checking and certificate **pinning** per destination.
 
 ## Moving destinations between machines
 
 **Export…** / **Import file…** in Settings write and read destinations as
-CSV or JSON; the CSV matches the DICOM Toolkit's. **Import from DICOM
+CSV or JSON; the CSV matches the DICOM Toolkit's (JSON also keeps the TLS
+and C-GET / C-MOVE settings). **Import from DICOM
 Toolkit…** brings in the Toolkit's destinations, settings and anonymization
 profiles in one step.
 

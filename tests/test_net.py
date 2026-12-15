@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ssl
 
+import pytest
+
 from deid.model import Node
 from deid.net import scu
 from deid.net.scp import InboxSCP
@@ -167,3 +169,98 @@ def test_c_find_unreachable():
                                                     AccessionNumber="A1"),
                      timeout=2)
     assert not res.ok and "rejected" in res.message.lower()
+
+
+# -- C-MOVE ---------------------------------------------------------------
+def _receiver(**kw):
+    from deid.net.scp import MoveReceiver
+    rcv = MoveReceiver("DEIDMOVE", 0, bind_host="127.0.0.1", **kw)
+    rcv.start()
+    return rcv
+
+
+def test_c_move_saves_study_and_refuses_others(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    stray = make_ct(PatientID="P3", StudyInstanceUID="1.2.3.999")
+    routes = {}
+    rcv = _receiver()
+    try:
+        routes["DEIDMOVE"] = ("127.0.0.1", rcv.bound_port)
+        seen = []
+        with qr_scp(arch, move_routes=routes, move_extra=[stray]) as node:
+            res = scu.c_move("DEID", node, scu.build_query(
+                "STUDY", StudyInstanceUID=str(arch[0].StudyInstanceUID)),
+                tmp_path / "got", rcv, timeout=10,
+                on_object=lambda n, r: seen.append(n))
+    finally:
+        rcv.stop()
+    assert res.saved == 3 and seen == [1, 2, 3]
+    assert res.failed == 1 and not res.ok          # the stray was refused
+    assert rcv.refused == 1
+    names = sorted(p.name for p in (tmp_path / "got").iterdir())
+    assert len(names) == 3 and all(n.endswith(".dcm") for n in names)
+    assert not rcv._expected                       # done() released it
+
+
+def test_c_move_ok_without_strays(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    rcv = _receiver()
+    try:
+        routes = {"DEIDMOVE": ("127.0.0.1", rcv.bound_port)}
+        with qr_scp(arch, move_routes=routes) as node:
+            res = scu.c_move("DEID", node, scu.build_query(
+                "STUDY", StudyInstanceUID=str(arch[3].StudyInstanceUID)),
+                tmp_path / "got", rcv, timeout=10)
+    finally:
+        rcv.stop()
+    assert res.ok and res.saved == 1 and rcv.refused == 0
+
+
+def test_c_move_unknown_destination(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    rcv = _receiver()
+    try:
+        with qr_scp(arch, move_routes={}) as node:
+            res = scu.c_move("DEID", node, scu.build_query(
+                "STUDY", StudyInstanceUID=str(arch[0].StudyInstanceUID)),
+                tmp_path / "got", rcv, timeout=10)
+    finally:
+        rcv.stop()
+    assert not res.ok and res.saved == 0
+    assert "DEIDMOVE" in res.message and "register" in res.message
+
+
+def test_move_receiver_rejects_unknown_callers(tmp_path):
+    from conftest import qr_scp
+    arch = _archive()
+    rcv = _receiver(allowed_aets=["SOMEONEELSE"])
+    try:
+        routes = {"DEIDMOVE": ("127.0.0.1", rcv.bound_port)}
+        with qr_scp(arch, move_routes=routes) as node:
+            res = scu.c_move("DEID", node, scu.build_query(
+                "STUDY", StudyInstanceUID=str(arch[0].StudyInstanceUID)),
+                tmp_path / "got", rcv, timeout=10)
+    finally:
+        rcv.stop()
+    assert not res.ok and res.saved == 0
+
+
+def test_move_receiver_one_retrieve_per_study(tmp_path):
+    from deid.net.scp import MoveReceiver
+    rcv = MoveReceiver("X", 0)
+    rcv.expect("1.2.3", tmp_path / "a")
+    with pytest.raises(ValueError):
+        rcv.expect("1.2.3", tmp_path / "b")
+    rcv.done("1.2.3")
+    rcv.expect("1.2.3", tmp_path / "b")
+
+
+def test_node_retrieve_round_trip():
+    n = Node("x", "PACS", "192.0.2.1", 104, retrieve="move")
+    assert Node.from_dict(n.to_dict()).retrieve == "move"
+    assert Node.from_dict({"name": "x", "aetitle": "A", "host": "h",
+                           "port": 1}).retrieve == "get"
+    assert Node.from_dict({**n.to_dict(), "retrieve": "bogus"}).retrieve == "get"

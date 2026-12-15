@@ -671,7 +671,12 @@ class QrDeidView(View):
             index=self.app.pseudonyms, dest=dest, control=self.control,
             on_row=lambda e: self._events.put(("row", e)),
             on_status=lambda s: self._events.put(("status", s)),
-            on_progress=lambda d: self._events.put(("progress", d)))
+            on_progress=lambda d: self._events.put(("progress", d)),
+            move_receiver=qrdeid.move_receiver_for(self.app.settings, src))
+        if run.uses_move:
+            st = self.app.settings
+            self.log.write(f"Retrieving with C-MOVE to {st.receiver_aetitle} "
+                           f"(port {st.receiver_port}).")
         self._run = run
         self.phi_bar.clear()
 

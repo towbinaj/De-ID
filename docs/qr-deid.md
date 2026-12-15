@@ -5,8 +5,8 @@ Subject ID and Study ID columns optional) and a source archive. For each row it:
 
 1. **queries** the archive (C-FIND by accession; the row's MRN, when it has one,
    is checked on the answers);
-2. **retrieves** the study (C-GET, so the archive needs no route back to this
-   machine) into local staging;
+2. **retrieves** the study into local staging, with C-GET (the default: the
+   archive needs no route back to this machine) or C-MOVE (below);
 3. **de-identifies** it with the chosen profile (tags only, no pixel steps);
 4. writes it to the output folder, and optionally **sends** it (C-STORE) to a
    research archive, keeping the output copy;
@@ -63,6 +63,28 @@ at the end of the row**: `DeID Status`, `DeID New Name`, `DeID New MRN`,
 - *Retry failed / not-found rows*.
 - A later run only takes rows that aren't done, so you can **add new subjects
   to the list** and run again.
+
+## C-GET or C-MOVE
+
+Each saved destination has a **C-GET / C-MOVE** choice in Settings, used when
+it is the source here. C-GET brings the study back over the same connection
+and needs nothing set up on the archive. Many PACS only support **C-MOVE**:
+the archive opens its own connection back to this computer and sends the
+study there. For that:
+
+1. Ask the archive's administrator to register the **receiver AE title**
+   (Settings → Receiver, `DEID_SCP` by default) with this computer's address
+   and the receiver **port** (11112 by default).
+2. Set the source to **C-MOVE** in Settings → Destinations.
+3. Allow the port through the Windows firewall if it asks on the first run.
+
+The listener runs only while a Q/R De-ID run is going, on the address in
+**C-MOVE listens on** (all networks by default, since the archive is another
+machine), and accepts **only the studies the run asked for**; anything else
+is refused. With **Allowed callers** set, only those AE titles (plus the
+source's own) may connect. It shares the port with Receive & De-ID's
+listener, so stop that first (or give it another port). An archive that
+answers "move destination unknown" hasn't registered the AE title yet.
 
 ## Plain bulk Q/R: the No change profile
 

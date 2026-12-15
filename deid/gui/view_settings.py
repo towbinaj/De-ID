@@ -21,7 +21,7 @@ from .. import config, paths
 from ..model import Node, validate_aetitle
 from .base import View
 from .theme import SCALE_OPTIONS, apply_scale, scale_name, MUTED
-from .widgets import PAD
+from .widgets import PAD, Tooltip
 
 _RED = "#d9695f"
 _HINT = dict(text_color=MUTED)
@@ -91,6 +91,9 @@ class TlsDialog(ctk.CTkToplevel):
         self.row.changed()
 
 
+_RETRIEVE = {"C-GET": "get", "C-MOVE": "move"}
+
+
 class _DestRow(ctk.CTkFrame):
     """One destination, edited in place (Toolkit-style)."""
 
@@ -118,18 +121,30 @@ class _DestRow(ctk.CTkFrame):
         self.port = entry(3, str(node.port or ""), "Port", 64)
         self.timeout = entry(4, str(node.timeout or ""), "Tmo", 52)
         self.calling = entry(5, node.calling_aetitle, "Calling AE (opt)", 120)
+        # How Q/R De-ID retrieves from this archive.
+        self.retrieve = ctk.CTkOptionMenu(
+            self, values=list(_RETRIEVE), width=88,
+            command=lambda _v: self.changed())
+        self.retrieve.set(next(k for k, v in _RETRIEVE.items()
+                               if v == node.retrieve))
+        self.retrieve.grid(row=0, column=6, padx=2, pady=2)
+        Tooltip(self.retrieve, "How Q/R De-ID pulls studies from this archive."
+                "\nC-GET: over the same connection (simplest).\nC-MOVE: the "
+                "archive sends them back to the receiver AE title (Settings > "
+                "Receiver), which it must have registered with this "
+                "computer's address and port.")
         self.tls = ctk.CTkCheckBox(self, text="TLS", width=48,
                                    command=self.changed)
         if node.tls:
             self.tls.select()
-        self.tls.grid(row=0, column=6, padx=2, pady=2)
+        self.tls.grid(row=0, column=7, padx=2, pady=2)
         self.tls_btn = ctk.CTkButton(self, text="⚙", width=28,
                                      fg_color="gray40", hover_color="gray30",
                                      command=lambda: TlsDialog(self, self))
-        self.tls_btn.grid(row=0, column=7, padx=2)
+        self.tls_btn.grid(row=0, column=8, padx=2)
         ctk.CTkButton(self, text="X", width=28, fg_color="#a33",
                       hover_color="#c44",
-                      command=lambda: on_delete(self)).grid(row=0, column=8,
+                      command=lambda: on_delete(self)).grid(row=0, column=9,
                                                             padx=2)
         self._border = self.aet.cget("border_color")
         for e in (self.aet, self.calling, self.port):
@@ -167,6 +182,7 @@ class _DestRow(ctk.CTkFrame):
                     host=self.host.get().strip(), port=num(self.port, 104),
                     timeout=num(self.timeout, 30), note=self.note,
                     tls=bool(self.tls.get()),
+                    retrieve=_RETRIEVE.get(self.retrieve.get(), "get"),
                     calling_aetitle=self.calling.get().strip(),
                     tls_verify=self.tls_verify,
                     tls_verify_hostname=self.tls_verify_hostname,
@@ -281,7 +297,7 @@ class SettingsView(View):
 
     def _build_receiver(self) -> None:
         s = self.app.settings
-        f = _Form(self.form, 1, "Receiver (C-STORE inbox)")
+        f = _Form(self.form, 1, "Receiver (C-STORE inbox and C-MOVE)")
 
         def field(label, value, width, hint=""):
             c = f.row(label)
@@ -303,6 +319,10 @@ class SettingsView(View):
                                ", ".join(s.receiver_allowed_aets), 260,
                                "calling AE titles, comma-separated; blank = "
                                "any")
+        self.move_bind = field("C-MOVE listens on", s.move_bind_host
+                               or "0.0.0.0", 200,
+                               "Q/R De-ID from a C-MOVE archive only: the "
+                               "archive connects back here")
         f.end()
 
     def _build_destinations(self) -> None:
@@ -634,6 +654,7 @@ class SettingsView(View):
         except ValueError:
             pass
         s.receiver_bind_host = self.recv_bind.get().strip() or "127.0.0.1"
+        s.move_bind_host = self.move_bind.get().strip() or "0.0.0.0"
         s.receiver_allowed_aets = [a.strip() for a in
                                    self.recv_aets.get().split(",")
                                    if a.strip()]
