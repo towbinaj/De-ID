@@ -1,6 +1,6 @@
 """The shared run panel: the Start / Pause / Stop row, progress bar(s) and
 status lines every workflow view uses (De-ID a Copy, De-ID in Place, Q/R De-ID,
-Queue), plus :func:`confirm_preflight`, which shows a :mod:`deid.preflight`
+Receive & De-ID), plus :func:`confirm_preflight`, which shows a :mod:`deid.preflight`
 result the same way everywhere.
 
 The panel owns only presentation. The view keeps its own worker and calls

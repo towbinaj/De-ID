@@ -49,7 +49,7 @@ class View(ctk.CTkFrame):
         if self.description:
             ctk.CTkLabel(header, text=self.description, text_color=MUTED,
                          anchor="w", justify="left",
-                         wraplength=900).pack(anchor="w")
+                         wraplength=760).pack(anchor="w")
         if self.see_also:
             text, key = self.see_also
             link = ctk.CTkLabel(header, text=text, text_color=accent,

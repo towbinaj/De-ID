@@ -89,7 +89,7 @@ hooks or signing unless asked.
 - `deid/engine/` (no GUI):
   - `processing.py` (vendored anonymize / morph / date / pixel engine,
     `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-ID a Copy /
-    Queue), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
+    Receive & De-ID), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
     day-0 anchors in the pseudonym index), `pseudonyms.py`, `objectrules.py`,
     `ctpscript.py`, `sanitize.py`, `scan.py` (header-only preview +
     patient-separation check).
@@ -113,7 +113,7 @@ hooks or signing unless asked.
   runs the swap helper from the freshly extracted exe.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
   `app.NAV_GROUPS` (Prepare: Profiles | Run: De-ID a Copy · De-ID in Place ·
-  Q/R De-ID · Queue | Check: PHI Scan · Viewer · Tag Lister · Tag
+  Q/R De-ID · Receive & De-ID | Check: PHI Scan · Viewer · Tag Lister · Tag
   Compare | Data: Pseudonyms | Config: Settings · Echo All). Group headers
   collapse / expand (`Settings.nav_collapsed`); the group holding the open
   view always stays expanded. The rail scrolls on short windows; build panels lazily; keep heavy work off the
@@ -157,7 +157,7 @@ hooks or signing unless asked.
 - **Pre-run checks live in one place**, `preflight.check(project, workflow,
   scan=None)` → a refusal and/or warnings (no-change profile, Basic Profile
   off with no rules, patients merging, Q/R naming schema). Every run path
-  (De-ID a Copy, De-ID in Place, Q/R De-ID, Queue) calls it and shows it with
+  (De-ID a Copy, De-ID in Place, Q/R De-ID, Receive & De-ID) calls it and shows it with
   `runpanel.confirm_preflight`. Add new pre-run rules there, with tests, not
   in a view.
 - **PHI check** (`engine/phicheck.py`, `gui/phiresults.py`): every run path
@@ -223,6 +223,9 @@ hooks or signing unless asked.
   study is held unchanged; a folder is locked to
   its profile; the index is deleted on completion, with 30-day stale cleanup
   at launch. Pixel steps are never applied.
+- **Receive & De-ID** (formerly Queue; code / key / settings keep `queue`,
+  `QueueController`): C-STORE listener and / or watch folder, runs until
+  stopped.
 - **Viewer:** `Settings.viewer_on_drop` is "pick" (default) or "open".
 
 ## When adding features

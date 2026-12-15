@@ -1,7 +1,7 @@
 """Pre-run checks: one place that decides whether a profile may run, and what
 the user should be warned about first.
 
-Every workflow (De-ID a Copy, De-ID in Place, Q/R De-ID, Queue) calls
+Every workflow (De-ID a Copy, De-ID in Place, Q/R De-ID, Receive & De-ID) calls
 :func:`check` before it starts, and the GUI shows the result the same way
 (``gui/runpanel.confirm_preflight``). A *refusal* stops the run; *warnings*
 need the user's go-ahead. No Tk here, so the rules are unit-tested.
@@ -17,7 +17,7 @@ DEID, ONDISK, QRDEID, QUEUE = "deid", "ondisk", "qrdeid", "queue"
 WORKFLOWS = (DEID, ONDISK, QRDEID, QUEUE)
 
 _LABEL = {DEID: "De-ID a Copy", ONDISK: "De-ID in Place", QRDEID: "Q/R De-ID",
-          QUEUE: "the Queue"}
+          QUEUE: "Receive & De-ID"}
 
 # Issue keys (stable: views and tests match on them).
 NO_CHANGE = "no_change"            # refusal outside Q/R; warning inside
