@@ -11,15 +11,13 @@ first: matching objects are dropped (omitted from the output) or quarantined
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 from typing import Callable
 
-from pydicom import dcmread
 
 from .. import paths
 from ..logging_setup import get_logger
-from . import objectrules
+from . import fileops, objectrules
 from .processing import Processor, ReceiverConfig
 
 log = get_logger("engine.fileproc")
@@ -75,7 +73,7 @@ def _quarantine(src: Path, root: Path) -> None:
     while dest.exists():
         dest = root / f"{src.stem}_{i}{src.suffix}"
         i += 1
-    shutil.copy2(src, dest)
+    fileops.copy_original(src, dest)
 
 
 def _prescan_series(files: list[Path], series_rules) -> dict:
@@ -83,7 +81,7 @@ def _prescan_series(files: list[Path], series_rules) -> dict:
     drop: dict[str, str] = {}
     for f in files:
         try:
-            hdr = dcmread(str(f), stop_before_pixels=True)
+            hdr = fileops.read_dataset(f, stop_before_pixels=True)
         except Exception:  # noqa: BLE001
             continue
         m = objectrules.evaluate(hdr, series_rules)
@@ -101,7 +99,7 @@ def earliest_studies(files) -> dict:
     out: dict = {}
     for f in files:
         try:
-            hdr = dcmread(str(f), stop_before_pixels=True,
+            hdr = fileops.read_dataset(f, stop_before_pixels=True,
                           specific_tags=["PatientID", "StudyDate"])
         except Exception:  # noqa: BLE001
             continue
@@ -151,7 +149,7 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
         if should_cancel and should_cancel():
             break
         try:
-            ds = dcmread(str(f))
+            ds = fileops.read_dataset(f)
             # Decide drop/quarantine: series scope first, then instance scope.
             suid = str(getattr(ds, "SeriesInstanceUID", "") or "")
             action = drop_series.get(suid)
@@ -205,6 +203,7 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
             log.warning("De-id failed for %s: %s", f.name, exc)
             on_item(i, total, f, False, str(exc))
 
+    fileops.close_zips()
     if duplicates:
         log.warning("%d object(s) shared a SOP Instance UID with another in "
                     "this run; each was kept as a separate file.", duplicates)

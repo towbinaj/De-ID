@@ -8,6 +8,13 @@ read the plain-English preview, and press one button. The run uses the
 **active profile**; **Edit rules** jumps to its recipe. Progress, per-folder
 failures and **Retry failed…** are on the same screen.
 
+**ZIP files** work too: drop or add a `.zip` (or a folder holding some) and
+the DICOM inside is read straight from the archive. Nothing is unpacked to
+disk, so no second copy of the originals is left behind. Encrypted entries,
+nested ZIPs, entries over 2 GB and entries with unsafe names (such as
+`../`) are skipped, and the log says how many. While a run reads a ZIP the
+app holds it open; it is released when the run (or the preview) finishes.
+
 Output is laid out as patient / study / series / one file per object, named
 by its new SOP Instance UID. If two objects in a run share a SOP Instance UID
 (a broken or merged source), both are kept: the second as `<uid>_2.dcm`, and

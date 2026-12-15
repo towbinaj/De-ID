@@ -56,7 +56,7 @@ class DeidentifyView(View):
         self.body.grid_columnconfigure(0, weight=1)
 
         # -- Step 1: pick files ---------------------------------------------
-        section(self.body, "1.  Choose files or a folder of DICOM").grid(
+        section(self.body, "1.  Choose files, a folder or ZIP files of DICOM").grid(
             row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
         zone, self.count_lbl = build_drop_zone(
             self.app, self.body, self._on_drop, "De-identify",
@@ -293,40 +293,51 @@ class DeidentifyView(View):
     def _add_files(self) -> None:
         chosen = filedialog.askopenfilenames(
             parent=self,
-            filetypes=[("DICOM", "*.dcm *.dic *.ima"), ("All files", "*.*")])
+            filetypes=[("DICOM or ZIP", "*.dcm *.dic *.ima *.zip"),
+                       ("All files", "*.*")])
         if chosen:
-            self.files.extend(Path(p) for p in chosen)
-            self._after_change()
+            self._add_paths([Path(p) for p in chosen])
 
     def _add_folder(self) -> None:
         folder = filedialog.askdirectory()
         if not folder:
             return
         self.count_lbl.configure(text="Scanning folder...")
-        run_threaded(self, lambda: fileops.find_dicom_files(Path(folder)),
-                     self._folder_done)
+        self._add_paths([Path(folder)])
 
-    def _folder_done(self, found) -> None:
+    def _add_paths(self, chosen: list) -> None:
+        """Add files, folders and ZIP files (read in place, not extracted)."""
+        plain = [p for p in chosen if p.is_file()
+                 and p.suffix.lower() != ".zip"]
+        self.files.extend(plain)
+        rest = [p for p in chosen if p not in plain]
+        if not rest:
+            self._after_change()
+            return
+        self.count_lbl.configure(text="Scanning...")
+
+        def work():
+            out, notes = [], []
+            for d in rest:
+                out.extend(fileops.find_dicom_files(d, zips=True,
+                                                    notes=notes))
+            return out, notes
+
+        run_threaded(self, work, self._folder_done)
+
+    def _folder_done(self, result) -> None:
+        found, notes = result
         self.files.extend(found)
-        self.log.write(f"Added {len(found):,} file(s).")
+        zipped = sum(1 for f in found if fileops.zip_split(f) is not None)
+        self.log.write(f"Added {len(found):,} file(s)" + (
+            f", {zipped:,} of them inside ZIP files (read in place, not "
+            "extracted)" if zipped else "") + ".")
+        for note in notes:
+            self.log.write(note)
         self._after_change()
 
     def _on_drop(self, dropped: list) -> None:
-        chosen = [Path(p) for p in dropped]
-        self.files.extend(p for p in chosen if p.is_file())
-        folders = [p for p in chosen if p.is_dir()]
-        if folders:
-            self.count_lbl.configure(text="Scanning dropped folder(s)...")
-
-            def work():
-                out = []
-                for d in folders:
-                    out.extend(fileops.find_dicom_files(d))
-                return out
-
-            run_threaded(self, work, self._folder_done)
-        else:
-            self._after_change()
+        self._add_paths([Path(p) for p in dropped])
 
     def _pick_out(self) -> None:
         folder = filedialog.askdirectory()

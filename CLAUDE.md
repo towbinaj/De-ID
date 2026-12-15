@@ -123,6 +123,14 @@ hooks or signing unless asked.
   - **De-ID a Copy** (`view_deid.py`, formerly De-identify, key `deid`) replaced the Quick and Run
     views; their old keys alias to it in `app._VIEW_ALIASES`. It keeps
     `BatchRunner` for per-file progress and Retry failed (`requeue`).
+    ZIP input: `fileops.find_dicom_files(..., zips=True)` (opt-in; other
+    views still skip ZIPs) returns paths *through* the archive
+    (`x.zip/IMG/1`); anything that may see them reads with
+    `fileops.read_dataset` / `read_bytes`, checks `fileops.exists`, copies
+    with `copy_original` — never `dcmread(str(p))` / `open`. Members are read
+    into memory (cap `ZIP_MAX_MEMBER`), never extracted; unsafe names,
+    encrypted and nested entries are skipped; `close_zips()` releases the
+    cached handles after discovery, the preview scan and a run.
     "Then send to" (`Settings.deid_send`, picker key `deid_dest`) sends
     `fileproc`'s `written` list with `deid/sendjob.SendJob` after the run, in
     its own strip (not BatchRunner, whose Retry failed re-de-identifies

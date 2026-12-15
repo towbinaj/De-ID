@@ -77,6 +77,7 @@ def test_project_maps_date_mode_and_legacy_flags():
 # Presets, full coverage, day 0, weekday jitter, age cap, times
 # --------------------------------------------------------------------------
 import pytest
+from pydicom import dcmread
 from pydicom.dataset import Dataset
 from pydicom.uid import generate_uid
 
@@ -144,10 +145,10 @@ def test_first_study_is_day_zero_and_gaps_are_kept(tmp_path):
     cfg = _cfg(date_mode="first_study")
     res = fileproc.deidentify_files([later, first], tmp_path / "out", cfg,
                                     lambda *a: None)
-    got = sorted(str(fileproc.dcmread(p).StudyDate) for p in res["written"])
+    got = sorted(str(dcmread(p).StudyDate) for p in res["written"])
     # The EARLIEST study is day 0 even though it was processed second.
     assert got == ["20000101", "20000301"]
-    o = fileproc.dcmread(res["written"][0])
+    o = dcmread(res["written"][0])
     assert (_d(o.StudyDate) - _d(o.PatientBirthDate)).days == (
         _d("20200301") - _d("19800101")).days
 
