@@ -99,3 +99,31 @@ def test_deid_off_does_not_also_warn_about_merging():
 def test_unknown_workflow():
     with pytest.raises(ValueError):
         pf.check(_good(), "nope")
+
+
+# -- OCR on, no engine --------------------------------------------------------
+@pytest.mark.parametrize("wf", [pf.DEID, pf.QUEUE])
+def test_ocr_without_engine_is_warned_where_pixels_run(wf):
+    p = _good(ocr_enabled=True)
+    r = pf.check(p, wf, ocr_available=lambda: False)
+    assert r.has(pf.OCR_MISSING) and r.refusal is None
+    msg = next(i for i in r.warnings if i.key == pf.OCR_MISSING).message
+    assert "NOT be removed" in msg
+    assert not pf.check(p, wf, ocr_available=lambda: True).has(pf.OCR_MISSING)
+
+
+@pytest.mark.parametrize("wf", [pf.ONDISK, pf.QRDEID])
+def test_ocr_warning_skipped_for_tags_only_workflows(wf):
+    p = _good(ocr_enabled=True)
+    assert not pf.check(p, wf, ocr_available=lambda: False).has(pf.OCR_MISSING)
+
+
+def test_ocr_off_never_warns():
+    assert not pf.check(_good(), pf.DEID,
+                        ocr_available=lambda: False).has(pf.OCR_MISSING)
+
+
+def test_ocr_warning_mentions_known_regions_when_on():
+    p = _good(ocr_enabled=True, pixel_regions_enabled=True)
+    msg = pf.check(p, pf.DEID, ocr_available=lambda: False).warnings[0].message
+    assert "Known-region blanking still runs" in msg

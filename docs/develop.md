@@ -22,7 +22,21 @@ releases.
 
 To bundle the Tesseract OCR engine into the build, run
 `python scripts/fetch_tesseract.py` first. It needs a local Tesseract install,
-for example `winget install UB-Mannheim.TesseractOCR`.
+for example `winget install UB-Mannheim.TesseractOCR` (or pass the folder of
+an unpacked installer). It copies `tesseract.exe`, only the DLLs it actually
+loads (read from the import tables by `scripts/pebundle.py`; the training
+tools' DLLs are left out), the English + orientation data and Tesseract's
+license. Files are copied unmodified, so the signed ones stay signed.
+
+`python scripts/check_bundle.py dist/De-ID/_internal` then fails unless every
+bundled component is present (the same list the app checks at run time,
+`deid/components.py`) and the bundled OCR engine reads a test image.
+
+CI builds releases through `.github/actions/bundle` (OHIF, a pinned and
+checksum-verified Tesseract installer, PyInstaller, then the bundle check).
+The **Bundle check** workflow runs that same build, without publishing, on
+any branch push that touches the build scripts, the spec or the workflows,
+and reports the sizes.
 
 Releases are cut by CI from a `[release]` marker in a commit subject on
 `main` (see `CLAUDE.md`). The test suite runs first, on Windows with the

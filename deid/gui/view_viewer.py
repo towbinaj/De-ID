@@ -169,9 +169,14 @@ class ViewerView(View):
         if self._busy:
             return
         if not ohif.available():
-            messagebox.showerror(
-                "Viewer", "The OHIF viewer is not bundled with this build.\n\n"
-                "Developers: run  python scripts/fetch_ohif.py", parent=self)
+            from .. import components, paths as _paths
+            text = components.unavailable_text("OHIF viewer", "fetch_ohif.py")
+            if _paths.is_frozen():
+                if messagebox.askyesno("Viewer", text + "\n\nRepair now?",
+                                       icon="warning", parent=self):
+                    self.app.start_repair()
+            else:
+                messagebox.showerror("Viewer", text, parent=self)
             return
         self._busy = True
         self.status.configure(text="Reading headers…", text_color=MUTED)

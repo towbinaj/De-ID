@@ -98,28 +98,51 @@ def _get(url: str, timeout: int = 15) -> bytes:
         return r.read()
 
 
-def check_latest(timeout: int = 15) -> UpdateInfo | None:
-    """Return UpdateInfo if a newer release exists, else None. Never raises."""
+# Release assets are only ever fetched from GitHub over HTTPS (the API answers
+# with github.com download URLs, which redirect to these asset hosts).
+_GITHUB_HOSTS = {"github.com", "objects.githubusercontent.com",
+                 "release-assets.githubusercontent.com"}
+
+
+def _is_github_https(url) -> bool:
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(str(url or ""))
+    except ValueError:
+        return False
+    return u.scheme == "https" and (u.hostname or "").lower() in _GITHUB_HOSTS
+
+
+def latest_release(timeout: int = 15) -> UpdateInfo | None:
+    """The latest release's ZIP + checksum, whatever its version.
+
+    Used to reinstall the current version when a bundled component is missing
+    (see :func:`missing_components`). ``None`` when offline, or when the release
+    lacks a GitHub-hosted ZIP **and** its ``.sha256``. Never raises.
+    """
     try:
         data = json.loads(_get(_API_LATEST, timeout))
     except Exception as exc:  # noqa: BLE001 - offline / no releases / rate limit
         log.info("Update check skipped: %s", exc)
         return None
     tag = str(data.get("tag_name", "") or "")
-    if not tag or not is_newer(tag, __version__):
+    if not tag:
         return None
     zip_url = sha_url = None
     size = 0
     for a in data.get("assets", []) or []:
         name = str(a.get("name", "") or "")
+        url = a.get("browser_download_url")
+        if not _is_github_https(url):
+            continue
         if name.startswith(ASSET_PREFIX) and name.endswith(ASSET_SUFFIX):
-            zip_url = a.get("browser_download_url")
+            zip_url = url
             size = int(a.get("size", 0) or 0)
         elif name.startswith(ASSET_PREFIX) and name.endswith(
                 ASSET_SUFFIX + ".sha256"):
-            sha_url = a.get("browser_download_url")
-    if not zip_url:
-        log.info("Release %s has no %s*%s asset", tag, ASSET_PREFIX,
+            sha_url = url
+    if not zip_url or not sha_url:
+        log.info("Release %s has no verifiable %s*%s asset", tag, ASSET_PREFIX,
                  ASSET_SUFFIX)
         return None
     return UpdateInfo(version=tag.lstrip("vV"), tag=tag, url=zip_url, size=size,
@@ -127,13 +150,41 @@ def check_latest(timeout: int = 15) -> UpdateInfo | None:
                       notes=str(data.get("body", "") or "")[:4000])
 
 
+def check_latest(timeout: int = 15) -> UpdateInfo | None:
+    """Return UpdateInfo if a newer release exists, else None. Never raises."""
+    info = latest_release(timeout)
+    if info is None or not is_newer(info.tag, __version__):
+        return None
+    return info
+
+
+def missing_components() -> list[str]:
+    """Friendly names of optional bundles absent from THIS installed build.
+
+    Built app only (a source run gets them from the fetch scripts), and only
+    the bundled copies count. Never raises.
+    """
+    from . import components, paths
+    if not paths.is_frozen():
+        return []
+    try:
+        return components.missing(paths.resource_dir())
+    except Exception:  # noqa: BLE001 - detection must never crash the app
+        return []
+
+
 def download(info: UpdateInfo, dest: Path, progress=None,
              timeout: int = 600) -> Path:
-    """Download the release ZIP to ``dest`` and verify its SHA-256 if published.
+    """Download the release ZIP to ``dest`` and verify its published SHA-256.
 
-    On a checksum mismatch the partial file is deleted and ValueError raised.
+    Fails closed: the ZIP and its checksum must both come from GitHub over
+    HTTPS, and a missing / unreadable / mismatched checksum deletes the file
+    and raises ValueError.
     """
     dest = Path(dest)
+    if not _is_github_https(info.url) or not _is_github_https(info.sha256_url):
+        raise ValueError("Update rejected: not a GitHub release with a "
+                         "published checksum.")
     req = urllib.request.Request(info.url, headers=_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
         total = int(r.headers.get("Content-Length", info.size or 0) or 0)
@@ -146,14 +197,15 @@ def download(info: UpdateInfo, dest: Path, progress=None,
             done += len(chunk)
             if progress and total:
                 progress(done / total)
-    if info.sha256_url:
-        try:
-            expected = _get(info.sha256_url, 30).decode().split()[0].strip().lower()
-        except Exception:  # noqa: BLE001 - TLS already protected the transport
-            expected = ""
-        if expected and not verify_sha256(dest, expected):
-            dest.unlink(missing_ok=True)
-            raise ValueError("SHA-256 mismatch - download rejected")
+    try:
+        expected = _get(info.sha256_url, 30).decode().split()[0].strip().lower()
+    except Exception as exc:  # noqa: BLE001
+        dest.unlink(missing_ok=True)
+        raise ValueError(f"Could not read the release checksum ({exc}) - "
+                         "download rejected") from exc
+    if not verify_sha256(dest, expected):
+        dest.unlink(missing_ok=True)
+        raise ValueError("SHA-256 mismatch - download rejected")
     return dest
 
 

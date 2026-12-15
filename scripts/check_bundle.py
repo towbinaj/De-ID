@@ -1,0 +1,64 @@
+"""Fail the build if the packaged app is missing a component, or its bundled
+OCR engine can't read text.
+
+    python scripts/check_bundle.py dist/De-ID/_internal
+
+Uses the same component list the installed app checks at run time
+(``deid/components.py``), then runs the BUNDLED ``tesseract.exe`` through the
+app's own OCR code on a synthetic image. That proves every DLL and data file
+it needs was packaged (``fetch_tesseract.py`` leaves out the DLLs it believes
+are unused).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def check(bundle: Path, *, run_ocr: bool = True) -> list[str]:
+    from deid import components
+    problems = [f"missing: {name}" for name in components.missing(bundle)]
+    if problems or not run_ocr:
+        return problems
+    exe = bundle / "assets" / "tesseract" / "tesseract.exe"
+    os.environ["DEID_TESSERACT"] = str(exe)
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    from deid.engine import ocr
+    if ocr.tesseract_path() != str(exe):
+        return [f"OCR resolved to {ocr.tesseract_path()}, not the bundle"]
+    im = Image.new("L", (900, 160), 255)
+    ImageDraw.Draw(im).text((20, 40), "PATIENT SMITH 12345", fill=0,
+                            font=ImageFont.load_default(size=48))
+    try:
+        words = ocr._ocr_words(np.asarray(im), 0.0)
+    except Exception as exc:  # noqa: BLE001
+        return [f"bundled OCR failed to run: {exc}"]
+    text = " ".join(str(w.get("text", "")) for w in words).upper()
+    if "SMITH" not in text or "12345" not in text:
+        return [f"bundled OCR did not read the test image (got {text!r})"]
+    print(f"Bundled OCR read: {text}")
+    return []
+
+
+def main(argv) -> int:
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    bundle = Path(argv[0])
+    problems = check(bundle)
+    for p in problems:
+        print(f"::error::{p}")
+    if problems:
+        return 1
+    print(f"Bundle complete: {bundle}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -108,7 +108,7 @@ hooks or signing unless asked.
   `pixelscan.py` + `imagefile.py` (PHI Scan → Burned-in text, incl. plain
   JPEG / PNG),
   `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
-  or a list), `updater.py`, `queue.py`, `net/` (`scu.py` echo / find / get /
+  or a list), `updater.py`, `components.py` (bundled components + `missing()`), `queue.py`, `net/` (`scu.py` echo / find / get /
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
@@ -227,6 +227,19 @@ hooks or signing unless asked.
   `QueueController`): C-STORE listener and / or watch folder, runs until
   stopped.
 - **Viewer:** `Settings.viewer_on_drop` is "pick" (default) or "open".
+- **Bundled components / repair:** releases bundle OHIF and a trimmed
+  Tesseract (`.github/actions/bundle`: pinned + SHA-checked UB Mannheim
+  installer, unpacked with 7z; `fetch_tesseract.py` copies only the DLLs
+  `scripts/pebundle.py` finds in the import tables, unmodified because
+  tesseract.exe / libtesseract are Authenticode-signed). `scripts/check_bundle.py`
+  fails the build unless `components.missing()` is empty and the bundled OCR
+  reads a test image; `bundle-check.yml` runs the same on branch pushes that
+  touch the build. At run time `updater.missing_components()` (frozen only,
+  bundled copies only, never PATH) drives the **⚠ Repair components** button,
+  offered only when no newer release exists; it reinstalls
+  `updater.latest_release()`. `download()` fails closed: GitHub HTTPS URLs and
+  a matching published SHA-256 are required. `preflight` warns `OCR_MISSING`
+  when OCR is on and no engine is found (De-ID a Copy, Receive & De-ID).
 
 ## When adding features
 - Add/keep engine tests (synthetic DICOM only — never real studies or a populated

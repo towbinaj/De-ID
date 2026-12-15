@@ -135,6 +135,8 @@ class App(*_APP_BASES):
         # Self-update: clean any leftover folders from a prior swap, then do a
         # quiet background check (built exe only; a no-op from source).
         self._update_info = None
+        self._repair_info = None
+        self._missing_components: list[str] = []
         from .. import updater
         if updater.can_self_update():
             try:
@@ -156,25 +158,40 @@ class App(*_APP_BASES):
                 "Removed %d unused De-ID in Place run folder(s) older than %d days "
                 "(%.1f MB).", removed, ondisk.STALE_DAYS, freed / 1e6)
 
-    # -- self-update -----------------------------------------------------
+    # -- self-update / repair ---------------------------------------------
     def check_for_updates(self, manual: bool = False) -> None:
-        """Background check against GitHub Releases (GET-only, never blocks)."""
+        """Background check against GitHub Releases (GET-only, never blocks).
+
+        With no newer release, a built app also checks that its bundled
+        components are all present; if one is missing (e.g. quarantined by
+        antivirus) it offers to reinstall the current official release.
+        """
         from .. import updater
 
         def work():
             info = updater.check_latest()
+            missing, repair = [], None
+            if info is None and updater.can_self_update():
+                missing = updater.missing_components()
+                if missing:
+                    repair = updater.latest_release()
             try:
-                self.after(0, lambda: self._on_update_result(info, manual))
+                self.after(0, lambda: self._on_update_result(
+                    info, manual, missing, repair))
             except RuntimeError:
                 pass   # window closed before the check returned
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _on_update_result(self, info, manual: bool) -> None:
+    def _on_update_result(self, info, manual: bool, missing=(),
+                          repair=None) -> None:
         from tkinter import messagebox
         from .. import updater
         self._update_info = info
+        self._missing_components = list(missing)
+        self._repair_info = repair
         if info:
+            self.repair_btn.pack_forget()
             self.update_btn.configure(text=f"⬆ Update to v{info.version}")
             self.update_btn.pack(side="right", padx=6)
             if manual and messagebox.askyesno(
@@ -183,6 +200,22 @@ class App(*_APP_BASES):
                     f"(you have {updater.current_version()}).\n\nInstall now? "
                     "The app will restart; your settings are kept."):
                 self.start_update()
+            return
+        if missing and repair:
+            # A normal update already restores every bundle, so repair is
+            # only offered when there is no newer release.
+            self.repair_btn.pack(side="right", padx=6)
+            if manual:
+                self.start_repair()
+            return
+        self.repair_btn.pack_forget()
+        if manual and missing:
+            messagebox.showwarning(
+                "Components missing",
+                "This installation is missing: " + ", ".join(missing) +
+                ".\n\nThe official release could not be reached to repair it "
+                "(offline?). Try again later, or download the latest release "
+                "from the project's GitHub Releases page.")
         elif manual:
             messagebox.showinfo(
                 "Up to date",
@@ -206,13 +239,34 @@ class App(*_APP_BASES):
                 f"Download and install v{info.version}? The app will close and "
                 "reopen on the new version. Your settings are preserved."):
             return
+        self._run_download(info, f"Downloading v{info.version}…")
 
+    def start_repair(self) -> None:
+        """Reinstall the current official release to restore missing bundles."""
+        from tkinter import messagebox
+        from .. import updater
+        info = getattr(self, "_repair_info", None)
+        if not info or not updater.can_self_update():
+            self.check_for_updates(manual=True)
+            return
+        names = ", ".join(self._missing_components) or "components"
+        if not messagebox.askyesno(
+                "Repair components",
+                f"This installation is missing: {names}.\n\n"
+                f"Reinstall the official release (v{info.version}), which "
+                "includes it? This downloads the full app (checksum-verified, "
+                "from GitHub); the app will close and reopen. Your settings, "
+                "profiles and data are kept."):
+            return
+        self._run_download(info, f"Downloading v{info.version} (repair)…")
+
+    def _run_download(self, info, label: str) -> None:
+        from .. import updater
         top = ctk.CTkToplevel(self)
         top.title("Updating")
         top.geometry("360x110")
         top.transient(self)
-        ctk.CTkLabel(top, text=f"Downloading v{info.version}…").pack(
-            pady=(18, 6))
+        ctk.CTkLabel(top, text=label).pack(pady=(18, 6))
         bar = ctk.CTkProgressBar(top, width=300)
         bar.set(0)
         bar.pack(pady=6)
@@ -290,6 +344,13 @@ class App(*_APP_BASES):
             fg_color="#2e8b57", hover_color="#3fa06a",
             font=ctk.CTkFont(size=11, weight="bold"),
             command=self.start_update)
+        # Shown only when a bundled component is missing and no newer release
+        # exists (a normal update restores it anyway).
+        self.repair_btn = ctk.CTkButton(
+            status, text="⚠ Repair components", height=20, width=160,
+            fg_color="#b8860b", hover_color="#c9971c",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self.start_repair)
         self._update_proj_status()
 
     def _register_views(self) -> None:
