@@ -65,7 +65,8 @@ python scripts/fetch_ohif.py            # once: OHIF build for Viewer / scan rev
 .venv\Scripts\pyinstaller De-ID.spec --noconfirm --clean   # build the onedir app
 ```
 The app folder can't be rebuilt while the exe is running — close it first.
-Optional: `scripts/fetch_tesseract.py` stages a bundled OCR engine (git-ignored).
+`scripts/fetch_tesseract.py` stages the bundled OCR engine (git-ignored; needs a
+local Tesseract install or an unpacked installer). Releases always include it.
 
 ## Releases (commit-message driven)
 CI (`.github/workflows/release.yml`) cuts a release only when the **commit subject
@@ -231,7 +232,9 @@ hooks or signing unless asked.
   Tesseract (`.github/actions/bundle`: pinned + SHA-checked UB Mannheim
   installer, unpacked with 7z; `fetch_tesseract.py` copies only the DLLs
   `scripts/pebundle.py` finds in the import tables, unmodified because
-  tesseract.exe / libtesseract are Authenticode-signed). `scripts/check_bundle.py`
+  tesseract.exe / libtesseract are Authenticode-signed). The spec adds them to
+  `a.datas` AFTER Analysis: as Analysis datas PyInstaller scans the DLLs and
+  copies them again into `_internal/` (~100 MB of duplicates). `scripts/check_bundle.py`
   fails the build unless `components.missing()` is empty and the bundled OCR
   reads a test image; `bundle-check.yml` runs the same on branch pushes that
   touch the build. At run time `updater.missing_components()` (frozen only,
