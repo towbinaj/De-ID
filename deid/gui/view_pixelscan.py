@@ -153,7 +153,11 @@ class PixelScanView(View):
     def on_show(self) -> None:
         if not ocr.available():
             self.summary.configure(
-                text="⚠ No Tesseract OCR engine found — scanning unavailable.",
+                text=("⚠ No OCR engine (Tesseract) found — OCR scanning is "
+                      "unavailable; known-region blanking still works. "
+                      + ("Use “⚠ Repair components” in the bottom bar."
+                         if paths.is_frozen() else
+                         "Developers: run python scripts/fetch_tesseract.py.")),
                 text_color="#d9a441")
 
     def _needs_output(self) -> bool:

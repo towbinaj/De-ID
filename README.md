@@ -10,8 +10,9 @@ re-runnable **profiles** instead of one dense form. It runs fully offline.
 
 Get the latest `De-ID-vX.Y.Z.zip` from
 [**Releases**](https://github.com/towbinaj/De-ID/releases), unzip it and run
-`De-ID.exe`; no install. It updates itself, and your settings and pseudonyms
-are kept. Coming from v0.2.0 or earlier? Install v0.3.0 by hand once.
+`De-ID.exe`; no install (the viewer and the OCR engine are included). It
+updates itself, repairs missing components, and keeps your settings and
+pseudonyms. Coming from v0.2.0 or earlier? Install v0.3.0 by hand once.
 → [docs/install.md](docs/install.md)
 
 ## What it does

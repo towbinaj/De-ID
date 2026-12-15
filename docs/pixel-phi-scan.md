@@ -22,9 +22,10 @@ the Pixel PHI Scan.
 
 ## OCR redaction
 
-OCR uses the **Tesseract** engine, run as a subprocess. It is optional and
-skipped cleanly if no engine is found (a build can bundle a copy; see
-[Develop and build](develop.md)).
+OCR uses the **Tesseract** engine, run as a subprocess. Official releases
+bundle it ([where it looks](install.md#ocr-engine-tesseract)). If no engine
+is found, a run whose profile has OCR on warns before it starts (burned-in
+text would not be removed), and this scan offers only known-region blanking.
 Two modes:
 
 - **All text** — redact every piece of detected text.

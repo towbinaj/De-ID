@@ -2,8 +2,9 @@
 can be bundled into the De-ID exe (``De-ID.spec`` walks that folder).
 
 Tesseract has no official portable zip, so this copies an existing Windows
-install (e.g. the UB Mannheim build) - just the executable, its DLLs, and the
-English + OSD traineddata (so the folder stays small). Install Tesseract once:
+install (e.g. the UB Mannheim build) - just the executable, the DLLs it
+actually loads (found from its import tables; the training tools' DLLs are left
+out), and the English + OSD traineddata. Files are copied unmodified. Install Tesseract once:
 
     winget install UB-Mannheim.TesseractOCR      (or: choco install tesseract)
 
@@ -48,29 +49,40 @@ def main() -> int:
               "then re-run this script (or pass the install dir as an argument).",
               file=sys.stderr)
         return 1
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import pebundle
+
     if DEST.exists():
         shutil.rmtree(DEST)
     (DEST / "tessdata").mkdir(parents=True)
-    n = 0
-    for f in src.iterdir():
-        # Only tesseract.exe (not the training tools) + all DLLs it loads.
-        keep = (f.suffix.lower() == ".dll"
-                or f.name.lower() == "tesseract.exe")
-        if f.is_file() and keep:
-            shutil.copy2(f, DEST / f.name)
-            n += 1
+    # tesseract.exe plus only the DLLs it loads (the training tools' DLLs are
+    # left out), copied byte for byte so the signed files stay signed.
+    dlls = pebundle.dll_closure(src, "tesseract.exe")
+    for name in ["tesseract.exe", *dlls]:
+        shutil.copy2(src / name, DEST / name)
+    n = 1 + len(dlls)
     td = src / "tessdata"
-    for name in KEEP_TESSDATA:
+    for name in sorted(KEEP_TESSDATA):
         p = td / name
+        if not p.is_file():
+            print(f"Missing {p}", file=sys.stderr)
+            return 1
+        shutil.copy2(p, DEST / "tessdata" / name)
+        n += 1
+    # Tesseract's own license + authors (third-party notices point here).
+    (DEST / "doc").mkdir()
+    for name in ("LICENSE", "AUTHORS"):
+        p = src / "doc" / name
         if p.is_file():
-            shutil.copy2(p, DEST / "tessdata" / name)
-            n += 1
+            shutil.copy2(p, DEST / "doc" / name)
     for sub in ("configs", "tessconfigs"):      # 'tsv' output config lives here
         s = td / sub
         if s.is_dir():
             shutil.copytree(s, DEST / "tessdata" / sub)
     size = sum(p.stat().st_size for p in DEST.rglob("*") if p.is_file())
-    print(f"Staged {n} file(s) ({size / 1e6:.0f} MB) from {src} -> {DEST}")
+    skipped = sum(1 for p in src.glob("*.dll")) - len(dlls)
+    print(f"Staged {n} file(s) ({size / 1e6:.0f} MB) from {src} -> {DEST}; "
+          f"left out {skipped} DLL(s) tesseract.exe does not load")
     return 0
 
 

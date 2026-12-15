@@ -28,13 +28,20 @@ if os.path.isdir(_regions):
         if _f.endswith(".script"):
             datas.append((os.path.join(_regions, _f), _regions))
 
-# Bundled Tesseract OCR engine (tesseract.exe + DLLs + tessdata), staged by
-# scripts/fetch_tesseract.py; not in git. If absent, OCR falls back to a
-# system-installed / PATH tesseract, and is skipped if none is found. Tesseract
+# Bundled Tesseract OCR engine (tesseract.exe + the DLLs it loads + tessdata),
+# staged by scripts/fetch_tesseract.py; not in git. Release builds always
+# include it (scripts/check_bundle.py fails the build otherwise). If absent,
+# OCR falls back to a system-installed / PATH tesseract; with neither, runs
+# that have OCR on warn first. Tesseract
 # runs as a subprocess, so bundling it is just data files - no native-lib import.
+# Added to a.datas AFTER Analysis (below): passed in as Analysis datas,
+# PyInstaller would scan these DLLs and copy them a second time into
+# _internal/ (about 100 MB of duplicates).
+tesseract_files = []
 for _root, _dirs, _files in os.walk(os.path.join("assets", "tesseract")):
     for _f in _files:
-        datas.append((os.path.join(_root, _f), _root))
+        _src = os.path.join(_root, _f)
+        tesseract_files.append((_src, _src, "DATA"))
 
 # Bundled OHIF viewer build (static web app), staged by scripts/fetch_ohif.py;
 # not in git. If absent, the Pixel PHI Scan's "View" buttons are hidden (OCR-only
@@ -92,6 +99,7 @@ a = Analysis(
     noarchive=False,
 )
 
+a.datas += tesseract_files     # plain copies, no dependency analysis
 pyz = PYZ(a.pure)
 
 exe = EXE(

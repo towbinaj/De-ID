@@ -24,6 +24,11 @@ NO_CHANGE = "no_change"            # refusal outside Q/R; warning inside
 DEID_OFF = "deid_off"              # nothing would be de-identified
 PATIENTS_MERGED = "patients_merged"
 NAMING = "naming"                  # Q/R naming schema missing / invalid
+OCR_MISSING = "ocr_missing"        # OCR redaction on, no OCR engine found
+
+# Workflows that apply the profile's pixel steps (De-ID in Place and Q/R De-ID
+# are tags-only by design).
+PIXEL_WORKFLOWS = (DEID, QUEUE)
 
 
 @dataclass
@@ -61,11 +66,18 @@ def deidentifies(project) -> bool:
                 or project.morph_enabled)
 
 
-def check(project, workflow: str, *, scan=None) -> Preflight:
+def _ocr_available() -> bool:
+    from .engine import ocr
+    return ocr.available()
+
+
+def check(project, workflow: str, *, scan=None,
+          ocr_available=None) -> Preflight:
     """What stands between ``project`` and a ``workflow`` run.
 
     ``scan`` is an optional :class:`engine.scan.ScanResult` header preview
     (De-ID a Copy) used for the patient-separation warning.
+    ``ocr_available`` overrides the OCR-engine lookup (tests).
     """
     if workflow not in WORKFLOWS:
         raise ValueError(f"unknown workflow: {workflow}")
@@ -118,6 +130,20 @@ def check(project, workflow: str, *, scan=None) -> Preflight:
             DEID_OFF, "De-identification is OFF",
             f"“{project.name}” has the DICOM Basic Profile OFF and no tag "
             f"rules. {what}"))
+
+    # -- OCR redaction asked for, but no engine to run it ---------------------
+    # Without this the OCR step finds no text and images go out unredacted.
+    if (workflow in PIXEL_WORKFLOWS and getattr(project, "ocr_enabled", False)
+            and not (ocr_available or _ocr_available)()):
+        regions = getattr(project, "pixel_regions_enabled", False)
+        still = ("Known-region blanking still runs, but text outside those "
+                 "regions is NOT removed." if regions else
+                 "Burned-in text will NOT be removed from the images.")
+        pf.warnings.append(Issue(
+            OCR_MISSING, "OCR engine not found",
+            f"“{project.name}” has OCR redaction on, but no OCR engine "
+            f"(Tesseract) was found on this computer. {still}\n\nContinue "
+            "with tags only, or cancel and install / repair the OCR engine."))
 
     # -- several patients collapsing into one blank identity ------------------
     if scan is not None:

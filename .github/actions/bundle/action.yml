@@ -1,0 +1,43 @@
+name: Build the app with its bundled components
+description: >
+  Stage the OHIF viewer and the Tesseract OCR engine, build the onedir app
+  with PyInstaller, then fail unless every component is in the build and the
+  bundled OCR engine reads a test image. Used by release.yml and
+  bundle-check.yml so both build exactly the same way. Expects Python and
+  requirements.txt to be installed already.
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch OHIF viewer build
+      shell: pwsh
+      run: python scripts/fetch_ohif.py
+
+    - name: Fetch Tesseract OCR engine (pinned, checksum-verified)
+      shell: pwsh
+      env:
+        # Official Windows build (UB Mannheim). To upgrade, change both lines.
+        TESS_URL: https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe
+        TESS_SHA256: c885fff6998e0608ba4bb8ab51436e1c6775c2bafc2559a19b423e18678b60c9
+      run: |
+        $setup = Join-Path $env:RUNNER_TEMP "tesseract-setup.exe"
+        $dir = Join-Path $env:RUNNER_TEMP "tesseract"
+        Invoke-WebRequest -Uri $env:TESS_URL -OutFile $setup
+        $h = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+        if ($h -ne $env:TESS_SHA256) { throw "Tesseract installer checksum mismatch: $h" }
+        # Unpack the installer instead of running it: same files, no admin,
+        # no registry changes on the build machine.
+        7z x -y "-o$dir" $setup | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not unpack the Tesseract installer" }
+        python scripts/fetch_tesseract.py $dir
+        if ($LASTEXITCODE -ne 0) { throw "fetch_tesseract.py failed" }
+
+    - name: Build (onedir)
+      shell: pwsh
+      run: pyinstaller De-ID.spec --noconfirm --clean
+
+    - name: Check the build is complete and OCR works
+      shell: pwsh
+      run: |
+        python scripts/check_bundle.py dist/De-ID/_internal
+        if ($LASTEXITCODE -ne 0) { throw "bundle check failed" }

@@ -64,10 +64,10 @@ def test_check_latest_newer_with_asset(monkeypatch):
         "tag_name": "v99.0.0", "body": "release notes",
         "assets": [
             {"name": "De-ID-v99.0.0.zip", "size": 123,
-             "browser_download_url": "https://example.org/De-ID-v99.0.0.zip"},
+             "browser_download_url": "https://github.com/rel/De-ID-v99.0.0.zip"},
             {"name": "De-ID-v99.0.0.zip.sha256",
              "browser_download_url":
-                 "https://example.org/De-ID-v99.0.0.zip.sha256"},
+                 "https://github.com/rel/De-ID-v99.0.0.zip.sha256"},
         ]}
     monkeypatch.setattr(updater, "_get",
                         lambda url, timeout=15: json.dumps(payload).encode())
@@ -82,10 +82,115 @@ def test_check_latest_newer_with_asset(monkeypatch):
 def test_check_latest_newer_without_zip_asset(monkeypatch):
     payload = {"tag_name": "v99.0.0",
                "assets": [{"name": "notes.txt",
-                           "browser_download_url": "https://example.org/n"}]}
+                           "browser_download_url": "https://github.com/rel/n"}]}
     monkeypatch.setattr(updater, "_get",
                         lambda url, timeout=15: json.dumps(payload).encode())
     assert updater.check_latest() is None
+
+
+def _release(tag="v1.0.0", host="https://github.com/rel/", sha=True):
+    assets = [{"name": f"De-ID-{tag}.zip", "size": 9,
+               "browser_download_url": f"{host}De-ID-{tag}.zip"}]
+    if sha:
+        assets.append({"name": f"De-ID-{tag}.zip.sha256",
+                       "browser_download_url": f"{host}De-ID-{tag}.zip.sha256"})
+    return {"tag_name": tag, "assets": assets}
+
+
+def test_latest_release_ignores_version(monkeypatch):
+    """Repair reinstalls the current release: no newer-version gate here."""
+    for tag in ("v0.0.1", "v" + updater.__version__):
+        payload = _release(tag)
+        monkeypatch.setattr(updater, "_get",
+                            lambda url, timeout=15, p=payload:
+                            json.dumps(p).encode())
+        info = updater.latest_release()
+        assert info is not None and info.tag == tag
+        assert updater.check_latest() is None          # still gated
+
+
+@pytest.mark.parametrize("payload", [
+    _release(sha=False),                                # no checksum
+    _release(host="https://example.org/"),              # not GitHub
+    _release(host="http://github.com/"),                # not HTTPS
+])
+def test_latest_release_requires_verifiable_github_asset(monkeypatch, payload):
+    monkeypatch.setattr(updater, "_get",
+                        lambda url, timeout=15: json.dumps(payload).encode())
+    assert updater.latest_release() is None
+
+
+@pytest.mark.parametrize("url,sha", [
+    ("https://example.org/x.zip", "https://github.com/rel/x.zip.sha256"),
+    ("https://github.com/rel/x.zip", None),
+    ("https://github.com/rel/x.zip", "https://example.org/x.zip.sha256"),
+])
+def test_download_refuses_unverifiable(tmp_path, monkeypatch, url, sha):
+    monkeypatch.setattr(updater.urllib.request, "urlopen",
+                        lambda *a, **k: pytest.fail("must not download"))
+    info = updater.UpdateInfo("9.9.9", "v9.9.9", url, 1, sha, "")
+    with pytest.raises(ValueError):
+        updater.download(info, tmp_path / "x.zip")
+
+
+def test_download_rejects_unreadable_checksum(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater.urllib.request, "urlopen",
+                        lambda req, timeout=600: _FakeResp(b"zip"))
+
+    def boom(url, timeout=30):
+        raise OSError("offline")
+    monkeypatch.setattr(updater, "_get", boom)
+    info = updater.UpdateInfo("9.9.9", "v9.9.9", "https://github.com/rel/x.zip",
+                              3, "https://github.com/rel/x.zip.sha256", "")
+    dest = tmp_path / "x.zip"
+    with pytest.raises(ValueError):
+        updater.download(info, dest)
+    assert not dest.exists()
+
+
+# -- bundled components -----------------------------------------------------
+def _bundle(root, ohif=True, tess=True):
+    if ohif:
+        p = root / "assets" / "ohif-viewer" / "index.html"
+        p.parent.mkdir(parents=True)
+        p.write_text("x")
+    if tess:
+        p = root / "assets" / "tesseract" / "tessdata" / "eng.traineddata"
+        p.parent.mkdir(parents=True)
+        p.write_text("x")
+        (root / "assets" / "tesseract" / "tesseract.exe").write_text("x")
+
+
+def test_components_missing(tmp_path):
+    from deid import components
+    assert components.missing(tmp_path) == ["OHIF viewer",
+                                            "OCR engine (Tesseract)"]
+    _bundle(tmp_path, tess=False)
+    assert components.missing(tmp_path) == ["OCR engine (Tesseract)"]
+    (tmp_path / "assets" / "tesseract").mkdir()
+    (tmp_path / "assets" / "tesseract" / "tesseract.exe").write_text("x")
+    assert components.missing(tmp_path) == ["OCR engine (Tesseract)"]  # no data
+
+
+def test_missing_components_frozen_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "resource_dir", lambda: tmp_path)
+    monkeypatch.setattr(paths, "is_frozen", lambda: False)
+    assert updater.missing_components() == []          # source run: never nag
+    monkeypatch.setattr(paths, "is_frozen", lambda: True)
+    assert updater.missing_components() == ["OHIF viewer",
+                                            "OCR engine (Tesseract)"]
+    _bundle(tmp_path)
+    assert updater.missing_components() == []
+
+
+def test_missing_components_ignores_system_tesseract(tmp_path, monkeypatch):
+    """A PATH / Program Files copy must not hide a lost bundled copy."""
+    from deid.engine import ocr
+    _bundle(tmp_path, tess=False)
+    monkeypatch.setattr(paths, "resource_dir", lambda: tmp_path)
+    monkeypatch.setattr(paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(ocr, "tesseract_path", lambda: "C:/elsewhere/t.exe")
+    assert updater.missing_components() == ["OCR engine (Tesseract)"]
 
 
 # -- checksum ---------------------------------------------------------------
@@ -105,8 +210,8 @@ def test_download_accepts_good_checksum(tmp_path, monkeypatch):
                         lambda req, timeout=600: _FakeResp(bytes(data)))
     monkeypatch.setattr(updater, "_get",
                         lambda url, timeout=30: f"{good}  x.zip".encode())
-    info = updater.UpdateInfo("9.9.9", "v9.9.9", "https://example.org/x.zip",
-                              len(data), "https://example.org/x.zip.sha256", "")
+    info = updater.UpdateInfo("9.9.9", "v9.9.9", "https://github.com/rel/x.zip",
+                              len(data), "https://github.com/rel/x.zip.sha256", "")
     dest = tmp_path / "x.zip"
     out = updater.download(info, dest)
     assert out == dest and dest.read_bytes() == data
@@ -118,8 +223,8 @@ def test_download_rejects_bad_checksum(tmp_path, monkeypatch):
                         lambda req, timeout=600: _FakeResp(bytes(data)))
     monkeypatch.setattr(updater, "_get",
                         lambda url, timeout=30: b"deadbeef  x.zip")
-    info = updater.UpdateInfo("9.9.9", "v9.9.9", "https://example.org/x.zip",
-                              len(data), "https://example.org/x.zip.sha256", "")
+    info = updater.UpdateInfo("9.9.9", "v9.9.9", "https://github.com/rel/x.zip",
+                              len(data), "https://github.com/rel/x.zip.sha256", "")
     dest = tmp_path / "x.zip"
     with pytest.raises(ValueError):
         updater.download(info, dest)

@@ -369,12 +369,19 @@ class RulesView(View):
         self.ocr_mod = place(ctk.CTkEntry(f), "  …limit to modalities")
         from ..engine import ocr as _ocr
         _ok = _ocr.available()
+
+        def _ocr_missing_text():
+            from .. import paths as _paths
+            fix = ("Use “⚠ Repair components” in the bottom bar to restore "
+                   "the bundled engine." if _paths.is_frozen() else
+                   "Install Tesseract, or run scripts/fetch_tesseract.py.")
+            return ("OCR engine NOT found on this computer — with OCR on, "
+                    "burned-in text is NOT removed (runs warn first). " + fix)
         ctk.CTkLabel(
             f, text=("OCR engine available. “PHI matches only” compares OCR'd "
                      "text to this study's own name / ID / accession / dates, so "
                      "scan parameters are kept." if _ok else
-                     "OCR engine NOT found — this option is skipped at run time. "
-                     "The bundled Tesseract ships with the built exe."),
+                     _ocr_missing_text()),
             anchor="w", justify="left", wraplength=560,
             text_color=(("#2e8b57", "#43c59e") if _ok else "#d9a441"),
             font=ctk.CTkFont(size=11)).grid(

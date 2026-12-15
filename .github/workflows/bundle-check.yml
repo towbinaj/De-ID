@@ -1,0 +1,57 @@
+name: Bundle check
+
+# Builds the app the same way a release does (bundled OHIF + Tesseract), and
+# checks the result, WITHOUT publishing anything. Runs on branch pushes that
+# touch the build, so a broken bundle is caught before it reaches main.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'scripts/fetch_*.py'
+      - 'scripts/pebundle.py'
+      - 'scripts/check_bundle.py'
+      - 'deid/components.py'
+      - 'deid/engine/ocr.py'
+      - 'De-ID.spec'
+      - 'requirements.txt'
+      - '.github/actions/bundle/**'
+      - '.github/workflows/bundle-check.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - uses: ./.github/actions/bundle
+
+      - name: Report sizes
+        shell: pwsh
+        run: |
+          $t = (Get-ChildItem dist/De-ID/_internal/assets/tesseract -Recurse -File | Measure-Object Length -Sum).Sum
+          $all = (Get-ChildItem dist/De-ID -Recurse -File | Measure-Object Length -Sum).Sum
+          Compress-Archive -Path dist/De-ID/* -DestinationPath dist/size-check.zip -Force
+          $z = (Get-Item dist/size-check.zip).Length
+          Write-Host ("Tesseract on disk: {0:N0} MB" -f ($t / 1MB))
+          Write-Host ("App folder on disk: {0:N0} MB" -f ($all / 1MB))
+          Write-Host ("Release ZIP: {0:N0} MB" -f ($z / 1MB))
+          Write-Host "Largest files:"
+          Get-ChildItem dist/De-ID -Recurse -File | Sort-Object Length -Descending |
+            Select-Object -First 15 | ForEach-Object {
+              Write-Host ("{0,8:N1} MB  {1}" -f ($_.Length / 1MB),
+                          $_.FullName.Substring((Resolve-Path dist/De-ID).Path.Length)) }
