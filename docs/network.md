@@ -46,7 +46,15 @@ CSV or JSON; the CSV matches the DICOM Toolkit's (JSON also keeps the TLS
 and C-GET / C-MOVE settings, and DICOMweb destinations). The Toolkit's CSV
 has no place for a DICOMweb destination, so CSV export leaves those out and
 says how many. Passwords and tokens are never exported: re-enter them under
-⚙ after importing. **Import from DICOM
+⚙ after importing.
+
+**To move destinations into the DICOM Toolkit, export CSV, not JSON.** JSON
+is De-ID's own full format: the Toolkit doesn't know DICOMweb destinations
+and would read each one as a DICOM destination with a blank AE title and
+host. The Toolkit has no C-GET / C-MOVE setting per destination either (it
+picks by screen), so that choice stays in De-ID.
+
+**Import from DICOM
 Toolkit…** brings in the Toolkit's destinations, settings and anonymization
 profiles in one step.
 
