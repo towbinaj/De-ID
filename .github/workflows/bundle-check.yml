@@ -11,6 +11,8 @@ on:
       - 'scripts/pebundle.py'
       - 'scripts/check_bundle.py'
       - 'deid/components.py'
+      - 'deid/cli.py'
+      - 'main.py'
       - 'deid/engine/ocr.py'
       - 'De-ID.spec'
       - 'requirements.txt'

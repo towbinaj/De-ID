@@ -32,13 +32,17 @@ class LogBox(ctk.CTkTextbox):
         self.configure(state="disabled", wrap="word", font=mono(14))
         self._logger = get_logger(logger_name) if logger_name else None
 
-    def write(self, message: str) -> None:
+    def write(self, message: str, *, log_as: str | None = None) -> None:
+        """Show ``message``; mirror it to the log file, or ``log_as``
+        instead when given (``""`` = screen only). Use ``log_as`` when the
+        screen text names folders / files, which can be PHI."""
         self.configure(state="normal")
         self.insert("end", message + "\n")
         self.see("end")
         self.configure(state="disabled")
-        if self._logger is not None:
-            for line in str(message).splitlines() or [""]:
+        logged = message if log_as is None else log_as
+        if self._logger is not None and logged:
+            for line in str(logged).splitlines() or [""]:
                 if line.strip():
                     self._logger.info(line)
 

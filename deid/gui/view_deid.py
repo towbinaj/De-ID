@@ -332,8 +332,8 @@ class DeidentifyView(View):
         self.log.write(f"Added {len(found):,} file(s)" + (
             f", {zipped:,} of them inside ZIP files (read in place, not "
             "extracted)" if zipped else "") + ".")
-        for note in notes:
-            self.log.write(note)
+        for note in notes:          # "<zip name>: ..." - the name stays on screen
+            self.log.write(note, log_as="A ZIP file: " + note.partition(": ")[2])
         self._after_change()
 
     def _on_drop(self, dropped: list) -> None:

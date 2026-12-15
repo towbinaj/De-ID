@@ -1,6 +1,9 @@
 """Entry point for De-ID.
 
 Normal use: double-click the executable (or ``python main.py``) to open the GUI.
+Unattended use: ``De-ID-cli.exe run ...`` (or ``python main.py run ...``);
+see ``deid/cli.py``. ``De-ID-cli.exe`` is the same program built as a console
+app, so its output shows and scripts can wait for its exit code.
 """
 
 import sys
@@ -77,8 +80,18 @@ def _selfcheck() -> int:
     return 0
 
 
+def _is_cli_exe() -> bool:
+    from pathlib import Path
+    return Path(sys.executable).stem.lower().endswith("-cli") and \
+        getattr(sys, "frozen", False)
+
+
 def main() -> int:
     argv = sys.argv[1:]
+    from deid.cli import VERBS
+    if (argv and argv[0] in VERBS + ("-h", "--help")) or _is_cli_exe():
+        from deid.cli import main as cli_main
+        return cli_main(argv)
     if argv and argv[0] == "selfcheck":
         return _selfcheck()
     # Self-update swap helper: invoked on the freshly-extracted exe. It waits for

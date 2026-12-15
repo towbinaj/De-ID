@@ -31,7 +31,9 @@ The left rail groups the screens by task (click a header to collapse it):
 | Data | **Pseudonyms** | The local index that keeps each patient's pseudonym stable across runs; search and export it. | [de-identify](docs/de-identify.md#pseudonyms) |
 | Config | **Settings**, **Echo All** | AE title, receiver, destinations (with TLS checks), import from the DICOM Toolkit; C-ECHO every destination. | [network](docs/network.md) |
 
-Also: date shifting (fixed DOB, day 0, random shift, reduced precision,
+Also: a **command line** (`De-ID-cli.exe run --profile … --input … --output …`)
+for Task Scheduler and scripts ([command-line](docs/command-line.md)),
+date shifting (fixed DOB, day 0, random shift, reduced precision,
 dummy date),
 object types and custom object rules, a re-identification crosswalk CSV per
 run, CTP script import / export, and an optional structural sanitize for

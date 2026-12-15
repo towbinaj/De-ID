@@ -4,7 +4,9 @@
 
 Get the latest `De-ID-vX.Y.Z.zip` from the
 [Releases](https://github.com/towbinaj/De-ID/releases) page, unzip it and run
-`De-ID.exe`. There is nothing to install. Each release also has a `.sha256`
+`De-ID.exe`. There is nothing to install. (`De-ID-cli.exe` beside it is the
+same program for scripts and Task Scheduler: see
+[command-line](command-line.md).) Each release also has a `.sha256`
 file you can use to verify the zip.
 
 Everything ships in that folder, including the **OHIF viewer** and the
