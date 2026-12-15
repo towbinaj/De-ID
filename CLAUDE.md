@@ -123,6 +123,10 @@ hooks or signing unless asked.
   - **De-ID a Copy** (`view_deid.py`, formerly De-identify, key `deid`) replaced the Quick and Run
     views; their old keys alias to it in `app._VIEW_ALIASES`. It keeps
     `BatchRunner` for per-file progress and Retry failed (`requeue`).
+    "Then send to" (`Settings.deid_send`, picker key `deid_dest`) sends
+    `fileproc`'s `written` list with `deid/sendjob.SendJob` after the run, in
+    its own strip (not BatchRunner, whose Retry failed re-de-identifies
+    inputs); it asks first when the PHI check found leaks.
   - **Profiles** (`view_projects.py`, key `projects`): a profile bar (picker =
     the active profile, New / Duplicate / Rename / Delete / Import / Export)
     over a `CTkTabview` with **Rules** (`RulesView`) and **Test on a sample**

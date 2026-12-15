@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ssl
+from pathlib import Path
 
 import pytest
 
@@ -264,3 +265,38 @@ def test_node_retrieve_round_trip():
     assert Node.from_dict({"name": "x", "aetitle": "A", "host": "h",
                            "port": 1}).retrieve == "get"
     assert Node.from_dict({**n.to_dict(), "retrieve": "bogus"}).retrieve == "get"
+
+
+def test_c_store_cancel_stops_before_the_rest(tmp_path):
+    files = [save(make_ct(), tmp_path / f"{i}.dcm") for i in range(3)]
+    calls = []
+    with storage_scp() as (node, received):
+        res = scu.c_store("DEID", node, files, timeout=10,
+                          should_cancel=lambda: len(calls) >= 1,
+                          on_file=lambda *a: calls.append(a))
+    assert res.cancelled and res.sent == 1 and len(received) == 1
+
+
+def test_send_job_progress_and_retry(tmp_path):
+    from deid.sendjob import SendJob
+    files = [save(make_ct(), tmp_path / f"{i}.dcm") for i in range(3)]
+    bad = tmp_path / "bad.dcm"
+    bad.write_bytes(b"not dicom")
+    with storage_scp() as (node, received):
+        job = SendJob("DEID", node, files + [bad])
+        res = job.run()
+        assert job.progress() == (4, 4, 1)
+        assert res.sent == 3 and len(received) == 3
+        assert job.to_retry() == [bad]
+        stopped = SendJob("DEID", node, files)
+        res = stopped.run(should_cancel=lambda: True)
+    assert res.cancelled and res.sent == 0
+    assert stopped.to_retry() == [Path(f) for f in files]   # never tried
+
+
+def test_send_job_unreachable(tmp_path):
+    from deid.sendjob import SendJob
+    files = [save(make_ct(), tmp_path / "a.dcm")]
+    job = SendJob("DEID", Node("x", "NOBODY", "127.0.0.1", 1, timeout=2), files)
+    res = job.run()
+    assert res.sent == 0 and job.to_retry() == [Path(files[0])]

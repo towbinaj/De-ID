@@ -46,6 +46,8 @@ class Settings:
     viewer_on_drop: str = "pick"
     # Remembered picker selections, keyed by picker name (filled in later).
     last_destinations: dict = field(default_factory=dict)
+    # De-ID a Copy: "Then send to" the chosen destination after a run.
+    deid_send: bool = False
 
     @classmethod
     def load(cls) -> "Settings":

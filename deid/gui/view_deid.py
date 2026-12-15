@@ -28,7 +28,8 @@ from .batch import BatchRunner
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
-from .widgets import LogBox, PAD, build_drop_zone, run_threaded, section
+from .widgets import (DestinationPicker, LogBox, PAD, build_drop_zone,
+                      run_threaded, section)
 
 _OK = "#5cb85c"
 _WARN = "#d9a441"
@@ -143,13 +144,24 @@ class DeidentifyView(View):
         ctk.CTkButton(outrow, text="Change output...", width=140,
                       fg_color="gray40", command=self._pick_out).grid(
             row=0, column=1, padx=(PAD, 0))
+        # Optional: send the de-identified copy on (C-STORE) when done.
+        sendrow = ctk.CTkFrame(runbar, fg_color="transparent")
+        sendrow.grid(row=1, column=0, sticky="ew", pady=(4, 0))
+        self.send_var = ctk.BooleanVar(value=bool(self.app.settings.deid_send))
+        ctk.CTkCheckBox(sendrow, text="Then send to", variable=self.send_var,
+                        command=self._toggle_send).pack(side="left",
+                                                        anchor="n")
+        self.dest = DestinationPicker(sendrow, self.app, label="",
+                                      remember_key="deid_dest")
+        self.dest.pack(side="left", padx=(PAD, 0))
+        self._toggle_send(save=False)
 
         # Progress lives in the BatchRunner below: buttons only here.
         self.panel = RunPanel(runbar, on_start=self._run, on_stop=self._cancel,
                               start_text="De-identify", stop_text="Cancel",
                               bars=(), status=False, big=True,
                               start_width=200)
-        self.panel.grid(row=1, column=0, sticky="ew", pady=(PAD, 2))
+        self.panel.grid(row=2, column=0, sticky="ew", pady=(PAD, 2))
         self.save_cw_btn = ctk.CTkButton(
             self.panel.extra, text="Save re-id key…", width=140,
             fg_color="gray40",
@@ -158,15 +170,33 @@ class DeidentifyView(View):
         self.save_cw_btn.pack_forget()
 
         self.phi_bar = PhiCheckBar(runbar)
-        self.phi_bar.grid(row=2, column=0, sticky="ew")
+        self.phi_bar.grid(row=3, column=0, sticky="ew")
+
+        # Send progress (shown only while / after sending).
+        self.send_fr = ctk.CTkFrame(runbar, fg_color="transparent")
+        self.send_fr.grid(row=4, column=0, sticky="ew", pady=(2, 0))
+        self.send_fr.grid_columnconfigure(1, weight=1)
+        self.send_bar = ctk.CTkProgressBar(self.send_fr, width=220)
+        self.send_bar.set(0)
+        self.send_bar.grid(row=0, column=0, sticky="w")
+        self.send_lbl = ctk.CTkLabel(self.send_fr, text="", anchor="w")
+        self.send_lbl.grid(row=0, column=1, sticky="ew", padx=PAD)
+        self.resend_btn = ctk.CTkButton(
+            self.send_fr, text="Send again", width=110, fg_color="gray40",
+            command=self._resend)
+        self.resend_btn.grid(row=0, column=2, sticky="e")
+        self.resend_btn.grid_remove()
+        self.send_fr.grid_remove()
+        self._send_job = None
+        self._send_cancel = False
 
         self.log = LogBox(runbar, logger_name="deid", height=70)
-        self.log.grid(row=3, column=0, sticky="ew", pady=(2, 2))
+        self.log.grid(row=5, column=0, sticky="ew", pady=(2, 2))
 
         self.runner = BatchRunner(self, verb="written")
-        self.runner.build(runbar).grid(row=4, column=0, sticky="nsew",
+        self.runner.build(runbar).grid(row=6, column=0, sticky="nsew",
                                        pady=(0, PAD))
-        runbar.grid_rowconfigure(4, weight=1)
+        runbar.grid_rowconfigure(6, weight=1)
 
         self._refresh()
 
@@ -392,7 +422,118 @@ class DeidentifyView(View):
 
     # -- run -------------------------------------------------------------
     def _cancel(self) -> None:
+        if self._send_job is not None:
+            self._send_cancel = True
+            self.log.write("Stopping the send after the current file…")
+            return
         self.runner.cancel()
+
+    # -- send to a destination ------------------------------------------------
+    def _toggle_send(self, save: bool = True) -> None:
+        on = bool(self.send_var.get())
+        self.dest.combo.configure(state="normal" if on else "disabled")
+        if save and self.app.settings.deid_send != on:
+            self.app.settings.deid_send = on
+            self.app.settings.save()
+
+    def on_destinations_changed(self) -> None:
+        self.dest.refresh()
+
+    def _send_node(self):
+        return self.dest.get_node() if self.send_var.get() else None
+
+    def _send_after_run(self, written: list) -> None:
+        """End of a run: send this run's output if "Then send to" is on."""
+        node = self._send_node()
+        if node is None or not written:
+            return
+        ck = getattr(self, "_checker", None)
+        if ck is not None and ck.leaks and not messagebox.askyesno(
+                "Send anyway?",
+                f"The PHI check flagged {ck.leaks:,} possible leak(s) in this "
+                f"run's output. Review them (PHI check results) before "
+                f"sending.\n\nSend {len(written):,} file(s) to {node.name} "
+                f"anyway?", icon="warning", parent=self):
+            self.log.write("Not sent: the PHI check flagged possible leaks. "
+                           "Use Send again once reviewed.")
+            self._last_unsent = list(written)
+            self.send_fr.grid()
+            self.send_lbl.configure(text=f"Not sent ({len(written):,} "
+                                    "file(s) waiting).")
+            self.resend_btn.grid()
+            return
+        self._start_send(node, written)
+
+    def _start_send(self, node, files: list) -> None:
+        from ..sendjob import SendJob
+        job = SendJob(self.app.settings.my_aetitle, node, files)
+        self._send_job = job
+        self._send_cancel = False
+        self._last_unsent = []
+        self.send_fr.grid()
+        self.resend_btn.grid_remove()
+        self.send_bar.set(0)
+        self.send_lbl.configure(text=f"Sending to {node.name}…")
+        self.log.write(f"--- Sending {len(files):,} file(s) to {node.name} ---")
+        self.panel.set_running(True)
+        self.panel.set_start_enabled(False)
+
+        def tick():
+            if self._send_job is not job:
+                return
+            done, total, failed = job.progress()
+            self.send_bar.set(done / total if total else 0)
+            self.send_lbl.configure(
+                text=f"Sending to {node.name}: {done:,} / {total:,}"
+                + (f", {failed:,} failed" if failed else ""))
+            self.after(300, tick)
+
+        def finished(res):
+            self._send_job = None
+            self.panel.set_running(False)
+            self._update_button()
+            self._last_unsent = job.to_retry()
+            self.send_bar.set(1 if not self._last_unsent else
+                              res.sent / max(1, len(job.files)))
+            if res.cancelled:
+                text = (f"Send stopped: {res.sent:,} sent, "
+                        f"{len(self._last_unsent):,} not sent.")
+            elif self._last_unsent:
+                text = (f"Sent {res.sent:,}, {len(self._last_unsent):,} "
+                        f"failed.")
+            else:
+                text = f"Sent all {res.sent:,} file(s) to {node.name}."
+            self.send_lbl.configure(text=text)
+            self.log.write(text)
+            if self._last_unsent:
+                self.resend_btn.grid()
+
+        def failed(exc, _tb):
+            self._send_job = None
+            self.panel.set_running(False)
+            self._update_button()
+            self._last_unsent = job.to_retry()
+            self.send_lbl.configure(text=f"Send failed: {type(exc).__name__}")
+            self.log.write(f"Send failed: {type(exc).__name__}")
+            self.resend_btn.grid()
+
+        run_threaded(self, lambda: job.run(lambda: self._send_cancel),
+                     finished, failed)
+        self.after(300, tick)
+
+    def _resend(self) -> None:
+        files = [f for f in getattr(self, "_last_unsent", []) if
+                 Path(f).exists()]
+        node = self._send_node()
+        if node is None:
+            messagebox.showinfo("Send again", "Tick “Then send to” and choose "
+                                "a destination.", parent=self)
+            return
+        if not files:
+            self.log.write("Nothing left to send.")
+            self.resend_btn.grid_remove()
+            return
+        self._start_send(node, files)
 
     def _run(self) -> None:
         if not self.files:
@@ -401,10 +542,16 @@ class DeidentifyView(View):
         if not confirm_preflight(self, preflight.check(
                 p, preflight.DEID, scan=self._scan)):
             return
+        if self.send_var.get() and self.dest.get_node() is None:
+            messagebox.showinfo(self.title, "Choose where to send (add "
+                                "destinations in Settings), or untick "
+                                "“Then send to”.", parent=self)
+            return
         if not self.out_dir:
             self._pick_out()
             if not self.out_dir:
                 return
+        self.send_fr.grid_remove()
 
         cfg = p.to_receiver_config()
         pseudonymizer = p.build_pseudonymizer(self.app.pseudonyms)
@@ -452,6 +599,8 @@ class DeidentifyView(View):
             report_phi_check(self, getattr(self, "_checker", None),
                              getattr(self, "_run_project",
                                      self.app.active_project).name)
+            if not self.runner.cancelled:
+                self._send_after_run(res.get("written") or [])
         pv = self.app.views.get("pseudonyms")
         if pv is not None:
             pv.on_project_changed()
