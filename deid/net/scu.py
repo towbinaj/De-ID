@@ -1,5 +1,5 @@
 """DICOM SCU operations used by De-ID: C-ECHO, C-STORE (export), and
-C-FIND / C-GET (Q/R De-ID).
+C-FIND / C-GET / C-MOVE (Q/R De-ID).
 
 Lean subset of the DICOM Toolkit's SCU: enough to test a destination, to
 C-STORE de-identified output to a research PACS/VNA, and to query and retrieve
@@ -23,8 +23,10 @@ from pynetdicom.presentation import (StoragePresentationContexts,
 from pynetdicom.sop_class import (
     PatientRootQueryRetrieveInformationModelFind,
     PatientRootQueryRetrieveInformationModelGet,
+    PatientRootQueryRetrieveInformationModelMove,
     StudyRootQueryRetrieveInformationModelFind,
-    StudyRootQueryRetrieveInformationModelGet, register_uid)
+    StudyRootQueryRetrieveInformationModelGet,
+    StudyRootQueryRetrieveInformationModelMove, register_uid)
 
 from ..logging_setup import get_logger
 from ..model import Node
@@ -199,6 +201,10 @@ _GET_MODELS = {
     "PATIENT": PatientRootQueryRetrieveInformationModelGet,
     "STUDY": StudyRootQueryRetrieveInformationModelGet,
 }
+_MOVE_MODELS = {
+    "PATIENT": PatientRootQueryRetrieveInformationModelMove,
+    "STUDY": StudyRootQueryRetrieveInformationModelMove,
+}
 
 
 @dataclass
@@ -345,4 +351,83 @@ def c_get(my_aetitle: str, node: Node, identifier: Dataset, out_dir: Path,
     finally:
         if assoc.is_established:
             assoc.release()
+    return result
+
+
+def c_move(my_aetitle: str, node: Node, identifier: Dataset, out_dir: Path,
+           receiver, model: str = "STUDY", timeout: int = 300,
+           progress: Progress = _noop, tls_args=None, on_object=None,
+           should_cancel: Callable[[], bool] | None = None) -> GetResult:
+    """Retrieve one study with C-MOVE into ``out_dir``.
+
+    The archive C-STOREs the study to ``receiver`` (a running
+    :class:`net.scp.MoveReceiver`), addressed by its AE title, which the
+    archive must have registered with this computer's address and port. The
+    receiver only accepts the StudyInstanceUID in ``identifier``. Same result
+    shape and callbacks as :func:`c_get`.
+    """
+    result = GetResult()
+    move_model = _MOVE_MODELS[model.upper()]
+    study = str(getattr(identifier, "StudyInstanceUID", "") or "")
+    if not study:
+        result.message = "C-MOVE needs a StudyInstanceUID."
+        return result
+    state = {"remaining": 0}
+
+    def got(n):
+        if on_object:
+            on_object(n, state["remaining"])
+
+    try:
+        rec = receiver.expect(study, out_dir, got)
+    except ValueError as exc:
+        result.message = str(exc).capitalize() + "."
+        return result
+    try:
+        ae = AE(ae_title=node.calling(my_aetitle))
+        ae.add_requested_context(move_model)
+        ae.acse_timeout = ae.dimse_timeout = ae.network_timeout = timeout
+        assoc = ae.associate(node.host, node.port, ae_title=node.aetitle,
+                             tls_args=tls_args)
+        if not assoc.is_established:
+            result.message = "Association rejected / aborted / failed."
+            return result
+        final = None
+        try:
+            for status, _ds in assoc.send_c_move(identifier, receiver.aetitle,
+                                                 move_model):
+                if should_cancel and should_cancel():
+                    result.cancelled = True
+                    assoc.abort()
+                    result.message = "Cancelled."
+                    return result
+                if not status:
+                    result.message = "No response (timeout or abort)."
+                    break
+                final = status.Status
+                for attr, key in (
+                        ("NumberOfCompletedSuboperations", "completed"),
+                        ("NumberOfFailedSuboperations", "failed"),
+                        ("NumberOfWarningSuboperations", "warning")):
+                    if attr in status:
+                        setattr(result, key, int(getattr(status, attr) or 0))
+                if "NumberOfRemainingSuboperations" in status:
+                    state["remaining"] = int(
+                        status.NumberOfRemainingSuboperations or 0)
+        finally:
+            if assoc.is_established:
+                assoc.release()
+        result.saved = rec["saved"]
+        result.saved_files = list(rec["files"])
+        if final == 0xA801:
+            result.message = (f"The archive does not know the AE title "
+                              f"'{receiver.aetitle}' (move destination "
+                              "unknown) - ask its administrator to register "
+                              "it with this computer's address and port.")
+        result.ok = final in (0x0000, 0xB000) and not result.failed
+        if not result.message:
+            result.message = (f"Saved {result.saved} object(s) (completed "
+                              f"{result.completed}, failed {result.failed}).")
+    finally:
+        receiver.done(study)
     return result

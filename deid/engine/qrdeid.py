@@ -272,6 +272,23 @@ def workflow_project(project):
 # --------------------------------------------------------------------------
 # The run
 # --------------------------------------------------------------------------
+def move_receiver_for(settings, source):
+    """The C-MOVE listener for a Q/R run from ``source``, or None when it
+    retrieves with C-GET. Same AE title / port as the inbox (Settings >
+    Receiver); callers are limited to the allowlist (plus the archive's own
+    AE title) when one is set."""
+    if getattr(source, "retrieve", "get") != "move":
+        return None
+    from ..net.scp import MoveReceiver
+    allowed = list(settings.receiver_allowed_aets or [])
+    if allowed and source.aetitle and source.aetitle not in allowed:
+        allowed.append(source.aetitle)
+    return MoveReceiver(settings.receiver_aetitle or "DEID_SCP",
+                        settings.receiver_port,
+                        bind_host=settings.move_bind_host or "0.0.0.0",
+                        allowed_aets=allowed)
+
+
 class QrDeidRun:
     """One pass over a master list. ``run()`` blocks; call it on a thread."""
 
@@ -280,7 +297,7 @@ class QrDeidRun:
                  on_row: Callable[[RowEvent], None] | None = None,
                  on_status: Callable[[str], None] | None = None,
                  on_progress: Callable[[dict], None] | None = None,
-                 scu_module=None):
+                 scu_module=None, move_receiver=None):
         from ..net import scu as _scu
         self.opts = opts
         self.passthrough = bool(getattr(project, "no_change", False))
@@ -294,6 +311,9 @@ class QrDeidRun:
         self.on_status = on_status or (lambda s: None)
         self.on_progress = on_progress or (lambda d: None)
         self.scu = scu_module or _scu
+        # C-MOVE sources: the archive sends each study to this listener
+        # (net.scp.MoveReceiver), started for the run if it isn't already.
+        self.move_receiver = move_receiver
         self.result = QrDeidResult()
         self._lock = threading.Lock()          # result counters, crosswalk
         self._io_lock = threading.Lock()       # master file + pending.json
@@ -589,12 +609,7 @@ class QrDeidRun:
 
             got = None
             for attempt in (1, 2):
-                got = self.scu.c_get(
-                    self.my_ae, self.source,
-                    self.scu.build_query("STUDY", StudyInstanceUID=st.uid),
-                    stage, timeout=self.opts.get_timeout,
-                    tls_args=self._tls(self.source), on_object=on_obj,
-                    should_cancel=lambda: self.ctl.stopped)
+                got = self._retrieve(st.uid, stage, on_obj)
                 if got.cancelled or self.ctl.stopped:
                     raise Stopped()
                 if got.ok and got.saved:
@@ -675,6 +690,42 @@ class QrDeidRun:
             raise _RowFailed(f"send failed ({sent.failed} of {sent.total}); "
                              f"the {what} is in the output folder")
 
+    @property
+    def uses_move(self) -> bool:
+        return getattr(self.source, "retrieve", "get") == "move"
+
+    def _retrieve(self, uid: str, stage: Path, on_obj):
+        """C-GET, or C-MOVE to :attr:`move_receiver`, one study into
+        ``stage``."""
+        query = self.scu.build_query("STUDY", StudyInstanceUID=uid)
+        common = dict(timeout=self.opts.get_timeout,
+                      tls_args=self._tls(self.source), on_object=on_obj,
+                      should_cancel=lambda: self.ctl.stopped)
+        if self.uses_move:
+            return self.scu.c_move(self.my_ae, self.source, query, stage,
+                                   self.move_receiver, **common)
+        return self.scu.c_get(self.my_ae, self.source, query, stage, **common)
+
+    def _start_receiver(self) -> tuple[bool, str]:
+        """For a C-MOVE source, make sure the receiver is listening.
+        Returns (started_here, error)."""
+        if not self.uses_move:
+            return False, ""
+        rcv = self.move_receiver
+        if rcv is None:
+            return False, ("This archive retrieves with C-MOVE but no "
+                           "receiver is set up.")
+        if rcv.listening:
+            return False, ""
+        try:
+            rcv.start()
+        except OSError:
+            return False, (f"Could not listen on port {rcv.port} for C-MOVE "
+                           "- is Receive & De-ID (or another DICOM listener) "
+                           "using it? Stop it or change the receiver port in "
+                           "Settings.")
+        return True, ""
+
     # -- main loop -----------------------------------------------------------
     def run(self) -> QrDeidResult:
         o, r = self.opts, self.result
@@ -682,6 +733,17 @@ class QrDeidRun:
         if problems:
             r.message = "Naming schema: " + " ".join(problems)
             return r
+        started, err = self._start_receiver()
+        if err:
+            r.message = err
+            return r
+        try:
+            return self._run(o, r)
+        finally:
+            if started:
+                self.move_receiver.stop()
+
+    def _run(self, o, r) -> QrDeidResult:
         shutil.rmtree(self.staging, ignore_errors=True)   # crash leftovers
         shutil.rmtree(self.partial, ignore_errors=True)
         # Results left over from a run that couldn't write them.

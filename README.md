@@ -24,7 +24,7 @@ The left rail groups the screens by task (click a header to collapse it):
 | Prepare | **Profiles** | Define a recipe once: tag rules, dates, object types, pixel / OCR, pseudonyms, source, destination. Edit it on the **Rules** tab and check it on real files on **Test on a sample**. | [rules](docs/rules.md) |
 | Run | **De-ID a Copy** | Drop files or a folder, read the preview, press one button. Writes a de-identified **copy**; your originals are not changed. Warns before merging different patients into one ID. | [de-identify](docs/de-identify.md) |
 | | **De-ID in Place** | **Overwrites** the files of a huge folder with de-identified versions, study by study, with crash-safe resume. Tags only. | [deid-on-disk](docs/deid-on-disk.md) |
-| | **Q/R De-ID** | Work through a CSV / Excel master list: query, retrieve, de-identify, optionally send, and write the new IDs back. The **No change** profile does a plain bulk retrieve. | [qr-deid](docs/qr-deid.md) |
+| | **Q/R De-ID** | Work through a CSV / Excel master list: query, retrieve (C-GET or C-MOVE), de-identify, optionally send, and write the new IDs back. The **No change** profile does a plain bulk retrieve. | [qr-deid](docs/qr-deid.md) |
 | | **Receive & De-ID** | A DICOM listener (C-STORE) and / or watch folder that runs continuously: everything sent to it is de-identified, saved, and optionally forwarded to a research PACS / VNA. | [network](docs/network.md#receive--de-id) |
 | Check | **PHI Scan** | **Headers:** check a folder de-identified by any tool. It learns the folder's naming scheme and UID root, then flags studies that break them, plus names, dates and IDs left in text. **Burned-in text:** find PHI in the pixels and redact it into corrected copies. | [phi-scan](docs/phi-scan.md), [pixel-phi-scan](docs/pixel-phi-scan.md) |
 | | **Viewer**, **Tag Lister**, **Tag Compare** | View studies in the bundled OHIF viewer; list or diff headers with PHI flags. | [tools](docs/tools.md) |
@@ -63,7 +63,8 @@ report it privately; never attach patient data.
 
 ## Develop
 
-Run from source, test and build: [docs/develop.md](docs/develop.md).
+Run from source, test and build: [docs/develop.md](docs/develop.md). Planned
+features: [docs/roadmap.md](docs/roadmap.md).
 
 ## License
 

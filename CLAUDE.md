@@ -14,7 +14,8 @@ packaged with PyInstaller. Runs fully offline.
 
 What each feature does for the user is in `README.md` (a one-screen overview
 with a table per nav group) and `docs/` (install, de-identify, rules,
-phi-scan, pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop). This file holds what the code
+phi-scan, pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop,
+roadmap = agreed future features with their design notes). This file holds what the code
 alone won't tell you.
 
 ## Terminology
@@ -212,6 +213,15 @@ hooks or signing unless asked.
   (`has_header=False`, guessed by `masterlist.looks_like_data`) get `Column A…`
   names and one header row on first write; Excel zero-padded formats read via
   `masterlist.cell_text`.
+- **Q/R retrieve:** `Node.retrieve` is "get" (default) or "move". C-MOVE
+  (`scu.c_move`) goes to a `net.scp.MoveReceiver` built by
+  `qrdeid.move_receiver_for(settings, source)`: receiver AE / port,
+  `Settings.move_bind_host` (0.0.0.0 — the one listener that isn't loopback
+  by default, so it only runs during a Q/R run and accepts only the
+  StudyInstanceUIDs registered with `expect()`; others get 0xA700).
+  `QrDeidRun` starts it if not listening and stops only what it started.
+  pynetdicom sets SO_REUSEADDR, which on Windows lets two listeners share a
+  port, so `scp._check_port_free` probes with SO_EXCLUSIVEADDRUSE first.
 - **No-change profile** (`Project.no_change`, built-in `NO_CHANGE_NAME`,
   `ProjectStore.ensure_no_change()` at launch): plain bulk Q/R with no naming,
   no de-id and no object filters; files are copied byte-for-byte
