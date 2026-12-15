@@ -7,7 +7,8 @@ Uses the same component list the installed app checks at run time
 (``deid/components.py``), then runs the BUNDLED ``tesseract.exe`` through the
 app's own OCR code on a synthetic image. That proves every DLL and data file
 it needs was packaged (``fetch_tesseract.py`` leaves out the DLLs it believes
-are unused).
+are unused). When the console twin ``De-ID-cli.exe`` sits next to the
+``_internal`` folder it must start and answer ``profiles`` (exit 0).
 """
 
 from __future__ import annotations
@@ -46,12 +47,35 @@ def check(bundle: Path, *, run_ocr: bool = True) -> list[str]:
     return []
 
 
+def check_cli(bundle: Path) -> list[str]:
+    """Run ``De-ID-cli.exe profiles`` beside the bundle with a throwaway
+    data folder. Skipped when there is no such exe (non-Windows builds)."""
+    exe = bundle.parent / "De-ID-cli.exe"
+    if not exe.is_file():
+        return []
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as data:
+        env = dict(os.environ, DEID_DATA=data)
+        try:
+            proc = subprocess.run([str(exe), "profiles"], env=env,
+                                  capture_output=True, text=True,
+                                  timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return [f"De-ID-cli.exe did not run: {exc}"]
+    if proc.returncode != 0:
+        return [f"De-ID-cli.exe profiles exited {proc.returncode}: "
+                f"{(proc.stdout + proc.stderr).strip()[-400:]}"]
+    print(f"De-ID-cli.exe profiles: {proc.stdout.strip()!r}")
+    return []
+
+
 def main(argv) -> int:
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2
     bundle = Path(argv[0])
-    problems = check(bundle)
+    problems = check(bundle) + check_cli(bundle)
     for p in problems:
         print(f"::error::{p}")
     if problems:

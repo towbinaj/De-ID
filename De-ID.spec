@@ -117,8 +117,27 @@ exe = EXE(
     icon=_icon if os.path.exists(_icon) else None,
 )
 
+# The same program as a console app, for scripts / Task Scheduler
+# (``De-ID-cli.exe run ...``): its output shows, and callers wait for its exit
+# code (a windowed exe returns to the prompt at once). main.py routes it to
+# deid/cli.py by its name.
+exe_cli = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="De-ID-cli",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=True,
+    icon=_icon if os.path.exists(_icon) else None,
+)
+
 coll = COLLECT(
     exe,
+    exe_cli,
     a.binaries,
     a.datas,
     strip=False,

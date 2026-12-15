@@ -14,7 +14,7 @@ packaged with PyInstaller. Runs fully offline.
 
 What each feature does for the user is in `README.md` (a one-screen overview
 with a table per nav group) and `docs/` (install, de-identify, rules,
-phi-scan, pixel-phi-scan, deid-on-disk, qr-deid, network, tools, develop,
+phi-scan, pixel-phi-scan, deid-on-disk, qr-deid, network, tools, command-line, develop,
 roadmap = agreed future features with their design notes). This file holds what the code
 alone won't tell you.
 
@@ -36,7 +36,8 @@ any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
   `crosswalks/` (re-id CSVs), `pixelscan/` (reports list burned-in text),
   `phicheck/` + `headerscan/` (PHI check / scan reports hold values),
   `ondisk/<run id>/` (header index; paths can be PHI), `qrdeid/` (per-list
-  staging + `pending.json`, master-list `backups/`). The built app keeps it
+  staging + `pending.json`, master-list `backups/`), `cli/` (command-line
+  `--skip-done` hashes). The built app keeps it
   **outside** the program folder (`%LOCALAPPDATA%\De-ID`) so a self-update,
   which replaces the whole program folder, never touches it; source runs use a
   portable `De-ID-data/`; `DEID_DATA` overrides. None of it is ever written
@@ -114,7 +115,14 @@ hooks or signing unless asked.
   `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
   or a list), `updater.py`, `components.py` (bundled components + `missing()`), `queue.py`, `net/` (`scu.py` echo / find / get /
   store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
-  runs the swap helper from the freshly extracted exe.
+  runs the swap helper from the freshly extracted exe, and routes
+  `run` / `profiles` / `destinations` / `help` (and any start of
+  `De-ID-cli.exe`, the spec's console twin of the same program) to
+  `deid/cli.py`: the unattended De-ID a Copy. It never asks: preflight
+  warnings, PHI leaks before a send, etc. stop it with an exit code unless a
+  flag says go (0 ok, 1 failures, 2 not started, 3 leaks). Console / log /
+  `--report` get counts only; `--skip-done` keeps sha256 fingerprints in
+  `cli/`. `check_bundle.py` runs `De-ID-cli.exe profiles` in CI.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
   `app.NAV_GROUPS` (Prepare: Profiles | Run: De-ID a Copy · De-ID in Place ·
   Q/R De-ID · Receive & De-ID | Check: PHI Scan · Viewer · Tag Lister · Tag
