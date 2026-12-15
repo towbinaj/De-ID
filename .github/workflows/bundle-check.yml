@@ -50,3 +50,8 @@ jobs:
           Write-Host ("Tesseract on disk: {0:N0} MB" -f ($t / 1MB))
           Write-Host ("App folder on disk: {0:N0} MB" -f ($all / 1MB))
           Write-Host ("Release ZIP: {0:N0} MB" -f ($z / 1MB))
+          Write-Host "Largest files:"
+          Get-ChildItem dist/De-ID -Recurse -File | Sort-Object Length -Descending |
+            Select-Object -First 15 | ForEach-Object {
+              Write-Host ("{0,8:N1} MB  {1}" -f ($_.Length / 1MB),
+                          $_.FullName.Substring((Resolve-Path dist/De-ID).Path.Length)) }
