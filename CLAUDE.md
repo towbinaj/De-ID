@@ -42,7 +42,9 @@ any user-facing text; "Basic Profile" means the DICOM PS3.15 profile.
   portable `De-ID-data/`; `DEID_DATA` overrides. None of it is ever written
   into a de-identified output folder or mirrored to the log.
 - **Tag values can be PHI: stream them to the UI, never to the log.** Logs get
-  counts. Q/R UI events carry row numbers + new IDs only. The De-ID in Place log
+  counts. Folder and file names can be PHI too: `LogBox.write(msg,
+  log_as=...)` shows names on screen but logs a counts-only line (`""` =
+  screen only); BatchRunner's per-folder lines log "Folder N". Q/R UI events carry row numbers + new IDs only. The De-ID in Place log
   in the target folder holds no original identifiers (new UIDs, one-way hashes).
 - **Self-update is GET-only** (`updater.py`): it reads the GitHub Releases API
   and downloads the published ZIP + `.sha256` over HTTPS and nothing else — no

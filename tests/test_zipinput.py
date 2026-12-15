@@ -139,3 +139,15 @@ def test_quarantine_copies_member_bytes(tmp_path):
                                     quarantine_root=tmp_path / "qr")
     assert res["quarantined"] == 1
     assert (tmp_path / "qr" / "1").read_bytes() == data
+
+
+def test_failed_file_name_never_reaches_the_log(tmp_path, caplog):
+    bad = tmp_path / "SMITH_JOHN_MRN123.dcm"
+    bad.write_bytes(b"\0" * 128 + b"DICM" + b"garbage")
+    with caplog.at_level("WARNING"):
+        res = fileproc.deidentify_files([bad], tmp_path / "out",
+                                        ReceiverConfig(basic_profile=True),
+                                        lambda *a: None)
+    assert res["failed"] == 1
+    assert "SMITH" not in caplog.text and "could not be de-identified" in \
+        caplog.text

@@ -147,7 +147,8 @@ class BatchRunner:
             with self._lock:
                 if self._stats:
                     self._stats["done"] = True
-            self.panel.log.write(f"[ERROR] {exc}")
+            self.panel.log.write(f"[ERROR] {exc}",
+                                 log_as=f"[ERROR] {type(exc).__name__}")
             self._finalize()
 
         run_threaded(self.panel, worker, _done, _err)
@@ -207,7 +208,7 @@ class BatchRunner:
             self._vbuf = []
 
         for ln in vlines[-800:]:   # batched verbose flush (never per-item)
-            self.panel.log.write(ln)
+            self.panel.log.write(ln, log_as="")    # file names: screen only
 
         now = time.monotonic()
         frac = i / total if total else 0
@@ -254,8 +255,10 @@ class BatchRunner:
                 self._logged_folders.add(fo)
                 oc, fcnt = folders[fo]
                 mark = "OK " if fcnt == 0 else "!! "
-                self.panel.log.write(f"{mark}{Path(fo).name}: {self.verb} "
-                                     f"{oc}, failed {fcnt}")
+                n = len(self._logged_folders)
+                # Folder names can be patient names: counts only.
+                self.panel.log.write(f"{mark}Folder {n}: {self.verb} {oc}, "
+                                     f"failed {fcnt}")
                 if self._report_writer:
                     self._report_writer.writerow(
                         [fo, oc, fcnt,

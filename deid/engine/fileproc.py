@@ -200,7 +200,9 @@ def deidentify_files(files: list[Path], out_dir: str | Path,
                 }
         except Exception as exc:  # noqa: BLE001 - report, keep going
             failed += 1
-            log.warning("De-id failed for %s: %s", f.name, exc)
+            # No file name or message in the log: either can hold PHI.
+            log.warning("A file could not be de-identified (%s).",
+                        type(exc).__name__)
             on_item(i, total, f, False, str(exc))
 
     fileops.close_zips()
