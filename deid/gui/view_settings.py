@@ -94,8 +94,111 @@ class TlsDialog(ctk.CTkToplevel):
 _RETRIEVE = {"C-GET": "get", "C-MOVE": "move"}
 
 
+_KINDS = {"DICOM": "dimse", "DICOMweb": "dicomweb"}
+
+
+class WebDialog(ctk.CTkToplevel):
+    """A DICOMweb destination's sign-in and certificate checks."""
+
+    _AUTH = {"No sign-in": "none", "User name + password": "basic",
+             "Token (Bearer)": "bearer"}
+
+    def __init__(self, master, row: "_DestRow"):
+        super().__init__(master)
+        self.row = row
+        self.title("DICOMweb options")
+        self.geometry("470x430")
+        self.transient(master.winfo_toplevel())
+        self.grab_set()
+        name = row.name.get().strip() or "destination"
+        ctk.CTkLabel(self, text=f"DICOMweb for {name}",
+                     font=ctk.CTkFont(weight="bold")).pack(
+            anchor="w", padx=PAD, pady=(PAD, 4))
+        self.auth = ctk.CTkOptionMenu(self, values=list(self._AUTH),
+                                      command=lambda _v: self._sync())
+        self.auth.set(next(k for k, v in self._AUTH.items()
+                           if v == row.auth))
+        self.auth.pack(anchor="w", padx=PAD, pady=2)
+        self.user = ctk.CTkEntry(self, placeholder_text="User name",
+                                 width=300)
+        if row.username:
+            self.user.insert(0, row.username)
+        self.user.pack(anchor="w", padx=PAD, pady=2)
+        self.secret = ctk.CTkEntry(
+            self, show="•", width=300,
+            placeholder_text=("(saved - leave blank to keep)" if row.secret
+                              else "Password / token"))
+        self.secret.pack(anchor="w", padx=PAD, pady=2)
+        ctk.CTkLabel(self, text="Saved encrypted for your Windows account "
+                     "on this computer; never shown or exported.",
+                     text_color=MUTED, font=ctk.CTkFont(size=11),
+                     wraplength=400, justify="left").pack(
+            anchor="w", padx=PAD)
+        ctk.CTkLabel(self, text="HTTPS certificate",
+                     font=ctk.CTkFont(weight="bold")).pack(
+            anchor="w", padx=PAD, pady=(10, 2))
+        self.verify = ctk.CTkCheckBox(self, text="Verify the server's "
+                                      "certificate (recommended)")
+        if row.tls_verify:
+            self.verify.select()
+        self.verify.pack(anchor="w", padx=PAD, pady=2)
+        self.hostname = ctk.CTkCheckBox(self, text="Also check it matches "
+                                        "the server name")
+        if row.tls_verify_hostname:
+            self.hostname.select()
+        self.hostname.pack(anchor="w", padx=PAD, pady=2)
+        carow = ctk.CTkFrame(self, fg_color="transparent")
+        carow.pack(fill="x", padx=PAD, pady=(4, 0))
+        self.ca = ctk.CTkEntry(carow, placeholder_text="CA / pinned "
+                               "certificate file (optional)")
+        if row.tls_ca_file:
+            self.ca.insert(0, row.tls_ca_file)
+        self.ca.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(carow, text="…", width=36,
+                      command=self._pick_ca).pack(side="left", padx=(6, 0))
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(fill="x", padx=PAD, pady=PAD)
+        ctk.CTkButton(bar, text="OK", width=90, command=self._ok).pack(
+            side="left")
+        ctk.CTkButton(bar, text="Cancel", width=90, fg_color="gray40",
+                      command=self.destroy).pack(side="left", padx=PAD)
+        self._sync()
+
+    def _sync(self) -> None:
+        mode = self._AUTH[self.auth.get()]
+        self.user.configure(state="normal" if mode == "basic"
+                            else "disabled")
+        self.secret.configure(state="disabled" if mode == "none"
+                              else "normal")
+
+    _pick_ca = TlsDialog._pick_ca
+
+    def _ok(self) -> None:
+        from ..secretstore import protect
+        r = self.row
+        r.auth = self._AUTH[self.auth.get()]
+        r.username = self.user.get().strip() if r.auth == "basic" else ""
+        typed = self.secret.get()
+        if r.auth == "none":
+            r.secret = ""
+        elif typed:
+            try:
+                r.secret = protect(typed)
+            except OSError:
+                messagebox.showerror(
+                    "DICOMweb", "Windows could not encrypt the password / "
+                    "token, so it was not saved.", parent=self)
+                return
+        r.tls_verify = bool(self.verify.get())
+        r.tls_verify_hostname = bool(self.hostname.get())
+        r.tls_ca_file = self.ca.get().strip()
+        self.destroy()
+        r.changed()
+
+
 class _DestRow(ctk.CTkFrame):
-    """One destination, edited in place (Toolkit-style)."""
+    """One destination, edited in place (Toolkit-style). A DICOM one has an
+    AE title / host / port; a DICOMweb one a URL (sign-in under ⚙)."""
 
     def __init__(self, master, node: Node, on_delete, on_change):
         super().__init__(master, fg_color="transparent")
@@ -104,7 +207,14 @@ class _DestRow(ctk.CTkFrame):
         self.tls_verify_hostname = node.tls_verify_hostname
         self.tls_ca_file = node.tls_ca_file
         self.note = node.note
-        self.grid_columnconfigure((0, 1, 2), weight=1)
+        self.auth, self.username = node.auth, node.username
+        self.secret = node.secret
+        self.grid_columnconfigure((1, 2, 3), weight=1)
+
+        self.kind = ctk.CTkOptionMenu(self, values=list(_KINDS), width=100,
+                                      command=lambda _v: self._kind_changed())
+        self.kind.set("DICOMweb" if node.is_web else "DICOM")
+        self.kind.grid(row=0, column=0, padx=2, pady=2)
 
         def entry(col, value, placeholder, width=None, **grid):
             e = ctk.CTkEntry(self, placeholder_text=placeholder,
@@ -115,19 +225,21 @@ class _DestRow(ctk.CTkFrame):
             e.bind("<FocusOut>", lambda _e: self.changed())
             return e
 
-        self.name = entry(0, node.name, "Name", sticky="ew")
-        self.aet = entry(1, node.aetitle, "AE Title", sticky="ew")
-        self.host = entry(2, node.host, "Host", sticky="ew")
-        self.port = entry(3, str(node.port or ""), "Port", 64)
-        self.timeout = entry(4, str(node.timeout or ""), "Tmo", 52)
-        self.calling = entry(5, node.calling_aetitle, "Calling AE (opt)", 120)
+        self.name = entry(1, node.name, "Name", sticky="ew")
+        self.aet = entry(2, node.aetitle, "AE Title", sticky="ew")
+        self.host = entry(3, node.host, "Host", sticky="ew")
+        self.port = entry(4, str(node.port or ""), "Port", 64)
+        self.url = entry(2, node.url, "https://server/dicom-web",
+                         sticky="ew", columnspan=3)
+        self.timeout = entry(5, str(node.timeout or ""), "Tmo", 52)
+        self.calling = entry(6, node.calling_aetitle, "Calling AE (opt)", 120)
         # How Q/R De-ID retrieves from this archive.
         self.retrieve = ctk.CTkOptionMenu(
             self, values=list(_RETRIEVE), width=88,
             command=lambda _v: self.changed())
         self.retrieve.set(next(k for k, v in _RETRIEVE.items()
                                if v == node.retrieve))
-        self.retrieve.grid(row=0, column=6, padx=2, pady=2)
+        self.retrieve.grid(row=0, column=7, padx=2, pady=2)
         Tooltip(self.retrieve, "How Q/R De-ID pulls studies from this archive."
                 "\nC-GET: over the same connection (simplest).\nC-MOVE: the "
                 "archive sends them back to the receiver AE title (Settings > "
@@ -137,24 +249,55 @@ class _DestRow(ctk.CTkFrame):
                                    command=self.changed)
         if node.tls:
             self.tls.select()
-        self.tls.grid(row=0, column=7, padx=2, pady=2)
+        self.tls.grid(row=0, column=8, padx=2, pady=2)
         self.tls_btn = ctk.CTkButton(self, text="⚙", width=28,
                                      fg_color="gray40", hover_color="gray30",
-                                     command=lambda: TlsDialog(self, self))
-        self.tls_btn.grid(row=0, column=8, padx=2)
+                                     command=self._open_options)
+        self.tls_btn.grid(row=0, column=9, padx=2)
         ctk.CTkButton(self, text="X", width=28, fg_color="#a33",
                       hover_color="#c44",
-                      command=lambda: on_delete(self)).grid(row=0, column=9,
+                      command=lambda: on_delete(self)).grid(row=0, column=10,
                                                             padx=2)
         self._border = self.aet.cget("border_color")
-        for e in (self.aet, self.calling, self.port):
+        for e in (self.aet, self.calling, self.port, self.url):
             e.bind("<KeyRelease>", lambda _e: self.validate())
+        self._show_kind()
         self.validate()
 
+    @property
+    def is_web(self) -> bool:
+        return _KINDS.get(self.kind.get()) == "dicomweb"
+
+    def _show_kind(self) -> None:
+        web = self.is_web
+        for w in (self.aet, self.host, self.port, self.calling,
+                  self.retrieve, self.tls):
+            (w.grid_remove if web else w.grid)()
+        (self.url.grid if web else self.url.grid_remove)()
+
+    def _kind_changed(self) -> None:
+        if self.is_web and not self.url.get().strip():
+            # A new DICOMweb destination: HTTPS checks the server name, as
+            # a browser does.
+            self.tls_verify_hostname = True
+        self._show_kind()
+        self.changed()
+
+    def _open_options(self) -> None:
+        (WebDialog if self.is_web else TlsDialog)(self, self)
+
     def is_blank(self) -> bool:
+        if self.is_web:
+            return not self.url.get().strip()
         return not self.aet.get().strip() and not self.host.get().strip()
 
     def validate(self) -> None:
+        if self.is_web:
+            url = self.url.get().strip().lower()
+            self.url.configure(border_color=self._border if url.startswith(
+                ("https://", "http://")) else _RED)
+            self.tls_btn.configure(state="normal")
+            return
         self.aet.configure(border_color=_RED if validate_aetitle(
             self.aet.get().strip()) else self._border)
         self.calling.configure(border_color=_RED if validate_aetitle(
@@ -178,15 +321,22 @@ class _DestRow(ctk.CTkFrame):
             except ValueError:
                 return default
         aet = self.aet.get().strip()
-        return Node(name=self.name.get().strip() or aet, aetitle=aet,
-                    host=self.host.get().strip(), port=num(self.port, 104),
+        web = self.is_web
+        url = self.url.get().strip()
+        return Node(name=self.name.get().strip() or (url if web else aet),
+                    aetitle=aet, host=self.host.get().strip(),
+                    port=num(self.port, 104),
                     timeout=num(self.timeout, 30), note=self.note,
                     tls=bool(self.tls.get()),
                     retrieve=_RETRIEVE.get(self.retrieve.get(), "get"),
                     calling_aetitle=self.calling.get().strip(),
                     tls_verify=self.tls_verify,
                     tls_verify_hostname=self.tls_verify_hostname,
-                    tls_ca_file=self.tls_ca_file)
+                    tls_ca_file=self.tls_ca_file,
+                    kind="dicomweb" if web else "dimse", url=url,
+                    auth=self.auth if web else "none",
+                    username=self.username if web else "",
+                    secret=self.secret if web else "")
 
 
 class _Form:
@@ -348,7 +498,8 @@ class SettingsView(View):
         self.rows_frame.grid(row=2, column=0, sticky="ew", padx=PAD - 2)
         self.rows_frame.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(box, text="Edit in place — ⚙ sets a TLS destination's "
-                     f"certificate checks. Stored locally in "
+                     "certificate checks, or a DICOMweb destination's sign-in."
+                     f" Stored locally in "
                      f"{paths.destinations_path()}", anchor="w", justify="left",
                      wraplength=900,
                      **_HINT).grid(row=3, column=0, sticky="w", padx=PAD,
@@ -516,16 +667,26 @@ class SettingsView(View):
             initialfile="destinations.csv", parent=self)
         if not path:
             return
+        note = ""
         try:
             if path.lower().endswith(".json"):
-                destio.export_json(nodes, path)
+                n = destio.export_json(nodes, path)
+                if n:
+                    note = (f"\n\n{n} saved password(s) / token(s) were left "
+                            "out; enter them again (⚙) after importing.")
+                count = len(nodes)
             else:
-                destio.export_csv(nodes, path)
+                n = destio.export_csv(nodes, path)
+                count = len(nodes) - n
+                if n:
+                    note = (f"\n\n{n} DICOMweb destination(s) were left out "
+                            "(the CSV layout has no place for them); export "
+                            "as JSON to include them.")
         except OSError as exc:
             messagebox.showerror("Export failed", str(exc), parent=self)
             return
         messagebox.showinfo(
-            "Export", f"Exported {len(nodes)} destination(s) to:\n{path}",
+            "Export", f"Exported {count} destination(s) to:\n{path}{note}",
             parent=self)
 
     def _import_file(self) -> None:

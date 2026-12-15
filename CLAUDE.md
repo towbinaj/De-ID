@@ -114,7 +114,8 @@ hooks or signing unless asked.
   JPEG / PNG),
   `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
   or a list), `updater.py`, `components.py` (bundled components + `missing()`), `queue.py`, `net/` (`scu.py` echo / find / get /
-  store, `scp.py` inbox, `tls.py` contexts). `main.py` also has the `apply-update` CLI verb that
+  store, `scp.py` inbox, `tls.py` contexts, `dicomweb.py` QIDO / WADO / STOW),
+  `secretstore.py` (DPAPI for DICOMweb passwords / tokens). `main.py` also has the `apply-update` CLI verb that
   runs the swap helper from the freshly extracted exe, and routes
   `run` / `profiles` / `destinations` / `help` (and any start of
   `De-ID-cli.exe`, the spec's console twin of the same program) to
@@ -244,6 +245,16 @@ hooks or signing unless asked.
   `QrDeidRun` starts it if not listening and stops only what it started.
   pynetdicom sets SO_REUSEADDR, which on Windows lets two listeners share a
   port, so `scp._check_port_free` probes with SO_EXCLUSIVEADDRUSE first.
+- **DICOMweb:** `Node.kind` "dimse" | "dicomweb" (`url`, `auth` none / basic /
+  bearer, `username`, `secret`). Callers never branch: `scu.c_echo` /
+  `c_find` / `c_get` / `c_store` dispatch web nodes to `net/dicomweb.py`
+  (urllib only; streaming multipart parser, STOW in batches). Use
+  `Node.address` for display: it never carries credentials. `secret` is
+  `secretstore.protect`ed (DPAPI on Windows, raising rather than storing
+  weaker); never log it, show it or export it (JSON export blanks it; the
+  Toolkit CSV skips web nodes). Errors name the HTTP status, never the URL —
+  QIDO query strings hold the IDs searched for. C-MOVE never applies to a web
+  source. `destio._identity` dedups web nodes by URL.
 - **No-change profile** (`Project.no_change`, built-in `NO_CHANGE_NAME`,
   `ProjectStore.ensure_no_change()` at launch): plain bulk Q/R with no naming,
   no de-id and no object filters; files are copied byte-for-byte

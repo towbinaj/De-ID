@@ -23,7 +23,7 @@ the run's summary says how many.
 ### Then send to a destination
 
 Tick **Then send to** and pick a saved destination (Settings → Destinations)
-to C-STORE the run's de-identified files there once it finishes; the copy
+to C-STORE (or, for a DICOMweb destination, STOW-RS) the run's de-identified files there once it finishes; the copy
 stays in the output folder. Only this run's written files go: dropped and
 quarantined objects never do. If the PHI check flagged possible leaks you're
 asked first, so you can review before anything leaves the machine. A bar

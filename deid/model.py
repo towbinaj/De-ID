@@ -43,6 +43,19 @@ class Node:
     # same association) or "move" (C-MOVE: the archive sends the study to
     # this computer's receiver AE, which it must have registered).
     retrieve: str = "get"
+    # "dimse" (classic DICOM: AE title / host / port) or "dicomweb" (HTTP:
+    # QIDO-RS to query, WADO-RS to retrieve, STOW-RS to send, at ``url``).
+    kind: str = "dimse"
+    url: str = ""                      # DICOMweb base, e.g. .../dicom-web
+    auth: str = "none"                 # none | basic | bearer
+    username: str = ""
+    # Password / token, protected for this Windows user (deid.secretstore);
+    # never shown, logged or exported.
+    secret: str = ""
+
+    @property
+    def is_web(self) -> bool:
+        return self.kind == "dicomweb"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -63,6 +76,14 @@ class Node:
             tls_ca_file=str(d.get("tls_ca_file", "")).strip(),
             retrieve=("move" if str(d.get("retrieve", "")).strip().lower()
                       == "move" else "get"),
+            kind=("dicomweb" if str(d.get("kind", "")).strip().lower()
+                  == "dicomweb" else "dimse"),
+            url=str(d.get("url", "") or "").strip(),
+            auth=(str(d.get("auth", "") or "").strip().lower()
+                  if str(d.get("auth", "") or "").strip().lower()
+                  in ("basic", "bearer") else "none"),
+            username=str(d.get("username", "") or "").strip(),
+            secret=str(d.get("secret", "") or ""),
         )
 
     def calling(self, default: str) -> str:
@@ -72,6 +93,13 @@ class Node:
         problems: list[str] = []
         if not self.name:
             problems.append("Name is empty.")
+        if self.is_web:
+            if not self.url.lower().startswith(("https://", "http://")):
+                problems.append("The DICOMweb URL must start with https://.")
+            if self.auth in ("basic", "bearer") and not self.secret:
+                problems.append("Sign-in is on but no password / token is "
+                                "saved (⚙).")
+            return problems
         ae_problem = validate_aetitle(self.aetitle)
         if ae_problem:
             problems.append(f"AE Title '{self.aetitle}': {ae_problem}.")
@@ -92,5 +120,16 @@ class Node:
         return problems
 
     @property
+    def address(self) -> str:
+        """Where it is, for display: ``AE@host:port`` or the URL's server
+        and path (never credentials)."""
+        if self.is_web:
+            from urllib.parse import urlsplit
+            u = urlsplit(self.url)
+            return f"{u.scheme}://{u.hostname or ''}" + (
+                f":{u.port}" if u.port else "") + u.path
+        return f"{self.aetitle}@{self.host}:{self.port}"
+
+    @property
     def label(self) -> str:
-        return f"{self.name}  ({self.aetitle}@{self.host}:{self.port})"
+        return f"{self.name}  ({self.address})"

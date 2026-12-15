@@ -15,18 +15,45 @@ Laid out like the DICOM Toolkit's, and everything saves automatically:
   outgoing TLS verifies the peer certificate by default, with optional
   hostname checking and certificate **pinning** per destination.
 
+### DICOMweb destinations
+
+Set a destination's first menu to **DICOMweb** for an archive, VNA or cloud
+store reached over HTTPS instead of DIMSE. It takes the **service root URL**
+(e.g. `https://pacs.example.org/dicom-web`) in place of AE title, host and
+port, and works everywhere a DICOM destination does:
+
+| Used as | DIMSE | DICOMweb |
+|---|---|---|
+| Echo All | C-ECHO | a one-result QIDO search |
+| Q/R De-ID source | C-FIND, then C-GET / C-MOVE | QIDO-RS, then WADO-RS |
+| Send (De-ID a Copy, Q/R De-ID, Receive & De-ID) | C-STORE | STOW-RS, in batches |
+
+Under ⚙ choose the sign-in (**none**, **user name + password**, or a
+**Bearer token**) and the HTTPS certificate checks (verify, match the server
+name, optional CA / pinned certificate file). The password or token is
+saved **encrypted for your Windows account** on this computer (DPAPI), is
+never shown again (leave the box blank to keep it), never written to the log
+and never exported. Errors name the HTTP status only, never the URL, since
+search URLs carry the IDs being searched for. C-MOVE does not apply: WADO-RS
+always returns the study on the same connection. A plain `http://` URL works
+(e.g. a local test server) but sends everything, sign-in included,
+unencrypted.
+
 ## Moving destinations between machines
 
 **Export…** / **Import file…** in Settings write and read destinations as
 CSV or JSON; the CSV matches the DICOM Toolkit's (JSON also keeps the TLS
-and C-GET / C-MOVE settings). **Import from DICOM
+and C-GET / C-MOVE settings, and DICOMweb destinations). The Toolkit's CSV
+has no place for a DICOMweb destination, so CSV export leaves those out and
+says how many. Passwords and tokens are never exported: re-enter them under
+⚙ after importing. **Import from DICOM
 Toolkit…** brings in the Toolkit's destinations, settings and anonymization
 profiles in one step.
 
 ## Echo All
 
-One click C-ECHOes every saved destination in parallel and lists each as
-OK / FAIL with its latency.
+One click C-ECHOes every saved destination in parallel (a DICOMweb one gets
+a one-result search) and lists each as OK / FAIL with its latency.
 
 ## Receive & De-ID
 

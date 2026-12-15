@@ -83,7 +83,7 @@ class EchoAllView(View):
     # -- results ---------------------------------------------------------
     @staticmethod
     def _key(node) -> str:
-        return f"{node.aetitle}@{node.host}:{node.port}"
+        return node.address
 
     def _sync_results(self) -> None:
         """Rebuild the results from the destinations, keeping prior statuses."""
@@ -118,8 +118,10 @@ class EchoAllView(View):
             tag = ("ea_ok" if r["ok"] is True
                    else "ea_fail" if r["ok"] is False else None)
             rows.append((key, {
-                "name": node.name, "ae": node.aetitle,
-                "host": f"{node.host}:{node.port}",
+                "name": node.name,
+                "ae": "DICOMweb" if node.is_web else node.aetitle,
+                "host": (node.address if node.is_web
+                         else f"{node.host}:{node.port}"),
                 "tls": "yes" if node.tls else "",
                 "status": r["status"],
                 "lat": f"{r['ms']} ms" if r["ms"] is not None else "—"},

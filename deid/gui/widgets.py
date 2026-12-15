@@ -252,7 +252,9 @@ class DestinationPicker(ctk.CTkFrame):
     def _on_select(self, choice: str) -> None:
         node = self.get_node()
         if node:
-            self.detail.configure(text=f"{node.aetitle} @ {node.host}:{node.port}")
+            self.detail.configure(text=("DICOMweb · " + node.address)
+                                  if node.is_web else
+                                  f"{node.aetitle} @ {node.host}:{node.port}")
             if self.remember_key:
                 self.app.remember_destination(self.remember_key, node.name)
 
