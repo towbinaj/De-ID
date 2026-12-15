@@ -81,7 +81,7 @@ class QueueController:
         self.running = True
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
-        self._emit("status", f"Queue started (inbox {self.inbox_dir}).")
+        self._emit("status", f"Receiving started (inbox {self.inbox_dir}).")
 
     def stop(self) -> None:
         self._stop.set()
@@ -92,7 +92,7 @@ class QueueController:
             self._thread.join(timeout=5)
             self._thread = None
         self.running = False
-        self._emit("status", "Queue stopped.")
+        self._emit("status", "Receiving stopped.")
 
     # -- intake ----------------------------------------------------------
     def _enqueue(self, path) -> None:

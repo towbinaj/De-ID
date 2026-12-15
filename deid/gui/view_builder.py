@@ -776,7 +776,7 @@ class ProfileBuilderView(View):
                 "Save updated profile?",
                 f"Save your {self._n_changes()} change(s) into “{name}”? Every "
                 f"future run using “{name}” (De-ID a Copy, De-ID in Place, Q/R "
-                f"De-ID, the Queue) will use them.{self._residual_warning()}",
+                f"De-ID, Receive & De-ID) will use them.{self._residual_warning()}",
                 icon="warning", parent=self):
             return
         self._commit(self._result_project(name),

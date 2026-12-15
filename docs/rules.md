@@ -74,7 +74,7 @@ Types are recognized by:
 
 Each object belongs to one type, checked in the order listed (e.g. a flagged SC
 counts as burned-in, a flagged dose screen as a dose report). This applies to
-every run path: De-ID a Copy, De-ID in Place, Queue and Q/R De-ID.
+every run path: De-ID a Copy, De-ID in Place, Q/R De-ID and Receive & De-ID.
 
 ## Custom object rules
 

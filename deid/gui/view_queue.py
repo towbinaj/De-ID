@@ -24,9 +24,14 @@ from .widgets import DestinationPicker, LogBox, PAD
 
 class QueueView(View):
     key = "queue"
-    title = "Queue"
-    description = ("Receive → auto-de-identify (active profile) → export. "
-                  "A running inbox for frequent work.")
+    title = "Receive & De-ID"
+    description = ("Runs until stopped: everything sent to its DICOM listener "
+                   "or watch folder is de-identified, saved, and optionally "
+                   "forwarded to a research PACS.")
+    see_also = ("Pulling studies from a PACS by a list instead? Use "
+                "Q/R De-ID →", "qrdeid")
+    nav_tip = ("A DICOM listener and / or watch folder: everything sent to "
+               "it is de-identified automatically and saved or forwarded.")
 
     def build(self) -> None:
         self.controller: QueueController | None = None
@@ -42,7 +47,7 @@ class QueueView(View):
 
         r = 0
         self.scp_enabled = ctk.CTkCheckBox(
-            cfgf, text="Receive by C-STORE (inbox SCP)")
+            cfgf, text="Listen for DICOM (C-STORE)")
         self.scp_enabled.select()
         self.scp_enabled.grid(row=r, column=0, columnspan=2, sticky="w",
                               padx=PAD, pady=(PAD, 2))
@@ -84,7 +89,7 @@ class QueueView(View):
 
         # A service, not a batch: no progress bar, a live status line.
         self.panel = RunPanel(self.body, on_start=self._start,
-                              on_stop=self._stop, start_text="Start queue",
+                              on_stop=self._stop, start_text="Start receiving",
                               bars=())
         self.panel.grid(row=1, column=0, rowspan=2, sticky="ew", padx=PAD,
                         pady=(0, 2))

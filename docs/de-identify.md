@@ -40,7 +40,7 @@ patients separate out of the box, using per-patient pseudonyms.
 
 ## Checks before every run
 
-De-ID a Copy, De-ID in Place, Q/R De-ID and the Queue run the same pre-run
+De-ID a Copy, De-ID in Place, Q/R De-ID and Receive & De-ID run the same pre-run
 checks. They ask before going ahead when:
 
 - a profile would not de-identify (Basic Profile off and no tag rules);
@@ -52,7 +52,7 @@ profile anywhere but Q/R De-ID, or Q/R De-ID without a usable naming schema.
 
 ## PHI check after every run
 
-De-ID a Copy, De-ID in Place, Q/R De-ID and the Queue check every file they
+De-ID a Copy, De-ID in Place, Q/R De-ID and Receive & De-ID check every file they
 write against **its own original**, read in the same pass just before it
 was changed. The result shows under the run: **✓ PHI check passed**, or how
 many files have leaks or need review, with **PHI check details…**.
