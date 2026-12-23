@@ -94,7 +94,10 @@ hooks or signing unless asked.
 - `deid/engine/` (no GUI):
   - `processing.py` (vendored anonymize / morph / date / pixel engine,
     `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-ID a Copy /
-    Receive & De-ID), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
+    Receive & De-ID), `fileops.py` (file discovery: `os.scandir` walk, no
+    per-file stat; `check_dicom` times the first preamble checks and uses a
+    thread pool only when opens are slow, i.e. a network share; progress /
+    stop callbacks report counts only), `dates.py` (date modes, age cap,
     day-0 anchors in the pseudonym index), `pseudonyms.py`, `objectrules.py`,
     `ctpscript.py`, `sanitize.py`, `scan.py` (header-only preview +
     patient-separation check).
@@ -212,7 +215,8 @@ hooks or signing unless asked.
   appended and becomes a confirmable pattern); `marker_warning()` under half;
   values in the local pseudonym index (`known_values()`) are the only leaks
   and are never skipped. `scan()` reads once; `judge()` re-runs on every
-  choice. Reports go to `headerscan/`.
+  choice. `HeaderScan.find_files` in Quick mode opens only the three
+  sampled files per folder (all files only in a folder with non-DICOM ones). Reports go to `headerscan/`.
 - **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
   Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,

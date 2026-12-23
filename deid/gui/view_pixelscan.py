@@ -8,6 +8,7 @@ changed. Findings are PHI: shown here, written to a local report, never logged.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -226,8 +227,18 @@ class PixelScanView(View):
         if not folder:
             return
         self.count_lbl.configure(text="Scanning folder…")
-        run_threaded(self, lambda: fileops.find_dicom_files(Path(folder)),
-                     self._folder_done)
+        last = [0.0]
+
+        def found(done, total):
+            now = time.monotonic()
+            if now - last[0] < 0.2:
+                return
+            last[0] = now
+            text = (f"Scanning folder… {total:,} files listed" if done == 0
+                    else f"Scanning folder… {done:,} / {total:,} checked")
+            self.after(0, lambda: self.count_lbl.configure(text=text))
+        run_threaded(self, lambda: fileops.find_dicom_files(
+            Path(folder), on_progress=found), self._folder_done)
 
     def _folder_done(self, found) -> None:
         self.files.extend(found)

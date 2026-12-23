@@ -80,7 +80,13 @@ without reading the folder again.
 - Headers only, never pixels, read in parallel. Pause and Stop work as in the
   other run screens; a stopped scan shows partial results.
 - **Quick** reads the first, middle and last file of each folder. A folder
-  is usually one series, whose headers barely differ.
+  is usually one series, whose headers barely differ. Finding the files is
+  quick too: only those three per folder are opened (every file in a
+  folder that also holds non-DICOM files).
+- Before reading, the scan lists the folder and checks which files are
+  DICOM, showing the count as it goes. On a network share, where every file
+  costs a round trip to the server, these checks run in parallel; on a
+  local disk they don't need to.
 - The tables keep the first findings when there are very many, but the
   counts stay exact.
 

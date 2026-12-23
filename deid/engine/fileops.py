@@ -11,9 +11,12 @@ ask for it (``find_dicom_files(..., zips=True)``) ever get these paths.
 from __future__ import annotations
 
 import io
+import os
 import re
 import threading
+import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -43,9 +46,89 @@ def looks_like_dicom(p: Path) -> bool:
 
 _SIDECARS = (".json", ".log", ".csv", ".txt")
 
+# Preamble checks run on this many threads: each is one open + 132-byte read,
+# which on a network share is mostly waiting for the server.
+DISCOVERY_WORKERS = 16
+_CHUNK = 1024                 # files per batch (progress + stop granularity)
+_PROBE = 64                   # files timed one at a time first
+_SLOW_OPEN = 0.0005           # seconds per check above which threads pay
+
+
+def iter_files(root: Path, should_stop=None):
+    """Every file under ``root``, folder by folder, as ``(folder, [paths])``.
+
+    Uses ``os.scandir``, whose entries already say file or folder (on
+    Windows, from the directory listing itself), so no extra per-file stat:
+    on a network share that is one round trip per file saved. Symlinked
+    folders are not followed (no loops). Unreadable folders are skipped.
+    """
+    stack = [Path(root)]
+    while stack:
+        if should_stop is not None and should_stop():
+            return
+        folder = stack.pop()
+        files, subdirs = [], []
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            subdirs.append(Path(e.path))
+                        elif e.is_file():
+                            files.append(Path(e.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+        if files:
+            yield folder, files
+        stack.extend(sorted(subdirs, reverse=True))   # visit in name order
+
+
+def _candidate(p: Path) -> bool:
+    """Worth a preamble check: not a ZIP and not one of our sidecars."""
+    return p.suffix.lower() not in _SIDECARS + (".zip",)
+
+
+def check_dicom(paths: list, *, should_stop=None, on_checked=None,
+                workers: int = DISCOVERY_WORKERS) -> list:
+    """``looks_like_dicom`` for each path, in order. ``on_checked(n)`` after
+    each batch of ``n``; stops early (returning False for the rest) when
+    ``should_stop()``.
+
+    The first files are checked one at a time and timed: on a local disk
+    (well under a millisecond each) threads only add overhead, so it carries
+    on that way; when each open is slow (a network share, where the time is
+    spent waiting on the server) the rest go to a thread pool.
+    """
+    out: list = []
+    probe = min(len(paths), _PROBE)
+    t0 = time.perf_counter()
+    out.extend(looks_like_dicom(p) for p in paths[:probe])
+    slow = probe and (time.perf_counter() - t0) / probe > _SLOW_OPEN
+    if probe and on_checked is not None:
+        on_checked(probe)
+    ex = (ThreadPoolExecutor(max_workers=workers)
+          if slow and workers > 1 else None)
+    try:
+        for i in range(probe, len(paths), _CHUNK):
+            if should_stop is not None and should_stop():
+                out.extend([False] * (len(paths) - len(out)))
+                break
+            batch = paths[i:i + _CHUNK]
+            out.extend(ex.map(looks_like_dicom, batch) if ex
+                       else map(looks_like_dicom, batch))
+            if on_checked is not None:
+                on_checked(len(batch))
+    finally:
+        if ex is not None:
+            ex.shutdown()
+    return out
+
 
 def find_dicom_files(root: Path, *, zips: bool = False,
-                     notes: list | None = None) -> list[Path]:
+                     notes: list | None = None, on_progress=None,
+                     should_stop=None) -> list[Path]:
     """Recursively collect files under ``root`` that have a DICOM preamble.
 
     Skips our own sidecar files (``.json`` / ``.log`` / ``.csv``). Part-10 files
@@ -55,22 +138,37 @@ def find_dicom_files(root: Path, *, zips: bool = False,
     included as paths through the archive (see the module docstring);
     otherwise ZIPs are skipped. ``notes`` collects what was left out of a ZIP
     and why (no patient data: names of the ZIP files and counts).
+
+    ``on_progress(checked, listed)`` reports counts (never names) while it
+    works; ``should_stop()`` ends it early with what was found so far.
     """
-    out: list[Path] = []
     root = Path(root)
     if root.is_file():
         if is_zip(root):
             return zip_members(root, notes) if zips else []
         return [root] if looks_like_dicom(root) else []
-    for p in root.rglob("*"):
-        if not p.is_file():
-            continue
-        suffix = p.suffix.lower()
-        if suffix == ".zip":
-            if zips and is_zip(p):
-                out.extend(zip_members(p, notes))
-        elif suffix not in _SIDECARS and looks_like_dicom(p):
-            out.append(p)
+    listed: list[Path] = []
+    for _folder, files in iter_files(root, should_stop):
+        listed.extend(files)
+        if on_progress is not None:
+            on_progress(0, len(listed))
+    to_check = [p for p in listed if _candidate(p)]
+    checked = [0]
+
+    def tick(n: int) -> None:
+        checked[0] += n
+        if on_progress is not None:
+            on_progress(checked[0], len(to_check))
+
+    ok = dict(zip(to_check, check_dicom(to_check, should_stop=should_stop,
+                                        on_checked=tick)))
+    out: list[Path] = []
+    for p in listed:
+        if p in ok:
+            if ok[p]:
+                out.append(p)
+        elif zips and p.suffix.lower() == ".zip" and is_zip(p):
+            out.extend(zip_members(p, notes))
     close_zips()
     return out
 

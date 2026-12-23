@@ -14,12 +14,13 @@ never to the log (which gets :meth:`HeaderScan.summary`, counts only).
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 from tkinter import filedialog
 
 import customtkinter as ctk
 
-from ..engine import fileops, headerscan as hs
+from ..engine import headerscan as hs
 from ..engine.ondisk import RunControl
 from ..logging_setup import get_logger
 from .base import View
@@ -250,7 +251,21 @@ class HeaderScanView(View):
               control: RunControl) -> None:
         try:
             sc.known = self.app.pseudonyms.known_values()
-            files = fileops.find_dicom_files(folder)
+            unit = "folders sampled" if sc.quick else "files checked"
+
+            last = [0.0]
+
+            def found(done, total):
+                now = time.monotonic()
+                if now - last[0] < 0.2 and done != total:
+                    return                       # don't flood the Tk queue
+                last[0] = now
+                text = (f"{total:,} files listed" if done == 0
+                        else f"{done:,} / {total:,} {unit}")
+                self.after(0, lambda: self.panel.set_detail(text))
+            files = hs.HeaderScan.find_files(
+                folder, sc.quick, on_progress=found,
+                should_stop=lambda: control.stopped)
             n = len(hs.HeaderScan.select_files(files, sc.quick))
             self.after(0, lambda: self.panel.set_status(
                 f"Reading {n:,} file(s)…"))
