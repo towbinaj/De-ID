@@ -418,3 +418,17 @@ def test_excel_cells():
     assert excel_cell("=HYPERLINK(1)") == "'=HYPERLINK(1)"
     assert excel_cell("@SUM(A1)") == "'@SUM(A1)"
     assert excel_cell("TR_001") == "TR_001" and excel_cell(None) == ""
+
+
+def test_skip_dates_hides_date_tags_only(tmp_path):
+    base = _folder(tmp_path, n=6, extra=lambda i, k: {
+        "PatientBirthDate": f"19{50 + i}0612",
+        **({"StudyDescription": "CALL 555-123-4567"} if i == 2 else {})})
+    sc = _scan(base)
+    reasons = {r["reason"] for r in sc.by_tag()}
+    assert "a birth date" in reasons
+    sc.skip_dates = True
+    sc.judge()                               # no re-read needed
+    reasons = {r["reason"] for r in sc.by_tag()}
+    assert not reasons & set(hs.DATE_REASONS)
+    assert "contains a phone number" in reasons   # text is still checked

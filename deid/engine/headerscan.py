@@ -84,6 +84,8 @@ _TEXT_PATTERNS = [
         r"\d{1,2}(?:ST|ND|RD|TH)?,?\s+(?:19|20)\d{2}\b", re.IGNORECASE)),
     ("a long number", re.compile(r"(?<![\d.])\d{7,}(?![\d.])")),
 ]
+# Reasons given to date-typed (DA / DT) tags; Skip dates hides these.
+DATE_REASONS = ("a birth date", "a real-looking date")
 _DUMMY_DATES = {"", "00010101", "19000101", "18000101", "19010101"}
 
 _MIN_KNOWN = 4              # shorter originals ("1") match by chance
@@ -473,6 +475,9 @@ class HeaderScan:
         self.choices: dict[str, bool] = {}     # field -> expected?
         self.skip_tags: set[str] = set()       # "(gggg,eeee)"
         self.skip_uids = False
+        # Date-typed tags (a birth date, and others with flag_dates) are
+        # judged fine for this scan: shifted / morphed dates look real.
+        self.skip_dates = False
         self.started = datetime.now()          # names the report pair
 
     # -- reading ---------------------------------------------------------
@@ -737,6 +742,8 @@ class HeaderScan:
             for (lvl, tag, kw, why), n in st.content.items():
                 if tag in self.skip_tags and lvl != LEAK:
                     continue             # a definite leak is never hidden
+                if self.skip_dates and why in DATE_REASONS and lvl != LEAK:
+                    continue             # dates the user knows are fine
                 ex = next((r for r in st.rows if r.tag == tag
                            and r.reason == why), None)
                 out.append(Finding(lvl, tag, kw, why + (

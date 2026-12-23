@@ -228,9 +228,10 @@ hooks or signing unless asked.
   `by_tag()` is counts only (tested: no values); `tag_findings()` /
   `write_tag_csv()` add the study, Patient ID and value per row (PHI: the
   By tag Study column and its user-saved Export CSV only, never the log).
-  A real-looking DOB is always REVIEW (no originals: a shifted DOB looks
-  real); `flag_dates` ("Also flag other dates") adds every other DA / DT.
-  Users accept DOBs by skipping (0010,0030).
+  A real-looking DOB is REVIEW (no originals: a shifted / morphed DOB looks
+  real); the UI's **Skip dates** (`skip_dates`, judge-time, not persisted)
+  hides `DATE_REASONS` findings for that scan, never leaks or dates inside
+  text. `flag_dates` (every other DA / DT) is engine-only now.
   `scan()` reads on a spawn `ProcessPoolExecutor` (`default_workers()`, from
   `PROCESS_MIN` files, `CHUNK_FILES` per task, `known` sent once via the
   initializer): header parsing is GIL-bound, so threads were *slower* than
