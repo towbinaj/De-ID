@@ -14,6 +14,7 @@ on:
       - 'deid/cli.py'
       - 'main.py'
       - 'deid/engine/ocr.py'
+      - 'deid/engine/headerscan.py'
       - 'De-ID.spec'
       - 'requirements.txt'
       - '.github/actions/bundle/**'

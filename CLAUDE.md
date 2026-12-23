@@ -226,6 +226,17 @@ hooks or signing unless asked.
   `by_tag()` is counts only (tested: no values); `tag_findings()` /
   `write_tag_csv()` add the study, Patient ID and value per row (PHI: the
   By tag Study column and its user-saved Export CSV only, never the log).
+  `scan()` reads on a spawn `ProcessPoolExecutor` (`default_workers()`, from
+  `PROCESS_MIN` files, `CHUNK_FILES` per task, `known` sent once via the
+  initializer): header parsing is GIL-bound, so threads were *slower* than
+  one thread. Small folders and a failed pool read in-process. This needs
+  `multiprocessing.freeze_support()` first thing in `main.py`'s `__main__`
+  (else each worker re-launches the app); `main.py selfcheck-pool` runs a
+  pooled scan, and `check_bundle.py` runs it in both built exes.
+- **Report CSVs for people** (PHI Scan, Burned-in text, PHI check) write data
+  rows through `engine/csvtext.excel_row`: `="…"` for cells Excel would turn
+  into numbers (tags, leading-zero / 16+ digit IDs, digit lists) and a `'`
+  before formula-like values. Never use it on CSVs the app reads back.
 - **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
   Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,

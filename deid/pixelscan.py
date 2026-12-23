@@ -36,6 +36,7 @@ from pydicom import dcmread
 
 from . import paths, imagefile
 from .engine import ocr, phimatch, fileops, pixelregions
+from .engine.csvtext import excel_row
 from .engine.processing import neutralize_preamble
 from .logging_setup import get_logger
 
@@ -515,10 +516,10 @@ def write_overview_csv(studies: list[StudyReport], path) -> int:
         w = csv.writer(fh)
         w.writerow(_OVERVIEW_COLS)
         for st in studies:
-            w.writerow([st.study_uid, st.accession, st.patient_id,
-                        st.modalities, st.n_series, st.n_instances, st.n_phi,
-                        st.n_suspects, st.n_redacted, st.n_region_redacted,
-                        st.status])
+            w.writerow(excel_row([
+                st.study_uid, st.accession, st.patient_id, st.modalities,
+                st.n_series, st.n_instances, st.n_phi, st.n_suspects,
+                st.n_redacted, st.n_region_redacted, st.status]))
     return len(studies)
 
 
@@ -540,13 +541,13 @@ def write_findings_csv(studies: list[StudyReport], path,
                         is_phi = f["category"] in PHI_CATEGORIES
                         key = adjudication_key(st.study_uid, se.series_uid,
                                                f["category"], f["text"])
-                        w.writerow([
+                        w.writerow(excel_row([
                             st.study_uid, st.accession, se.series_number,
                             se.series_desc, inst.sop, inst.modality,
                             f["category"], f["text"], f"{f['conf']:.0f}",
                             f"{x0},{y0},{x1},{y1}",
                             "yes" if (is_phi and inst.redacted) else "",
-                            inst.out_path, adj.get(key, "")])
+                            inst.out_path, adj.get(key, "")]))
                         n += 1
     return n
 

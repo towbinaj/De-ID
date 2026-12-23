@@ -376,3 +376,45 @@ def test_by_tag_export_names_study_and_value(tmp_path):
     assert sc.write_tag_csv(out, {one}) == sum(r["key"] == one for r in rows)
     # the counts-only roll-up still carries no values
     assert "555" not in repr(sc.by_tag())
+
+
+def test_worker_processes_match_one_process(tmp_path, monkeypatch):
+    base = _folder(tmp_path, n=6, files=4, pid=lambda i: (
+        "12345678" if i == 3 else f"TR_{i:03d}"),
+        extra=lambda i, k: ({"StudyDescription": "CALL 555-123-4567"}
+                            if i == 5 else {}))
+    serial = _scan(base, workers=1)
+    monkeypatch.setattr(hs, "PROCESS_MIN", 1)
+    monkeypatch.setattr(hs, "CHUNK_FILES", 3)
+    pooled = _scan(base, workers=2)
+    assert pooled.files_read == serial.files_read == 24
+    assert pooled.summary() == serial.summary()
+    assert sorted(map(repr, pooled.by_tag())) == \
+        sorted(map(repr, serial.by_tag()))
+
+
+def test_pool_failure_falls_back(tmp_path, monkeypatch):
+    base = _folder(tmp_path, n=5, files=2)
+    monkeypatch.setattr(hs, "PROCESS_MIN", 1)
+
+    class Broken:
+        def __init__(self, *a, **k):
+            raise OSError("no processes here")
+    import concurrent.futures as cf
+    monkeypatch.setattr(cf, "ProcessPoolExecutor", Broken)
+    sc = _scan(base, workers=2)
+    assert sc.files_read == 10 and not sc.stopped
+
+
+def test_excel_cells():
+    from deid.engine.csvtext import excel_cell
+    assert excel_cell("(0008,0018)") == '="(0008,0018)"'
+    assert excel_cell("(0019,109E)") == '="(0019,109E)"'
+    assert excel_cell("000123") == '="000123"'
+    assert excel_cell("1234567890123456") == '="1234567890123456"'
+    assert excel_cell("10,20,30,40") == '="10,20,30,40"'
+    assert excel_cell("12345678") == "12345678"
+    assert excel_cell("-12.5") == "-12.5"
+    assert excel_cell("=HYPERLINK(1)") == "'=HYPERLINK(1)"
+    assert excel_cell("@SUM(A1)") == "'@SUM(A1)"
+    assert excel_cell("TR_001") == "TR_001" and excel_cell(None) == ""

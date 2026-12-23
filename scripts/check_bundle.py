@@ -70,12 +70,40 @@ def check_cli(bundle: Path) -> list[str]:
     return []
 
 
+def check_pool(bundle: Path) -> list[str]:
+    """Run ``selfcheck-pool`` in both exes: a PHI scan on worker processes,
+    which start the exe again. A missing ``freeze_support`` would open new
+    copies of the app instead; the timeout catches that. Windows only."""
+    import subprocess
+    import tempfile
+    problems = []
+    for name in ("De-ID-cli.exe", "De-ID.exe"):
+        exe = bundle.parent / name
+        if not exe.is_file():
+            continue
+        with tempfile.TemporaryDirectory() as data:
+            env = dict(os.environ, DEID_DATA=data)
+            try:
+                proc = subprocess.run([str(exe), "selfcheck-pool"], env=env,
+                                      capture_output=True, text=True,
+                                      timeout=180)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                problems.append(f"{name} selfcheck-pool did not finish: {exc}")
+                continue
+        if proc.returncode != 0:
+            problems.append(f"{name} selfcheck-pool exited {proc.returncode}: "
+                            f"{(proc.stdout + proc.stderr).strip()[-400:]}")
+        else:
+            print(f"{name} selfcheck-pool: {proc.stdout.strip() or 'OK'}")
+    return problems
+
+
 def main(argv) -> int:
     if len(argv) != 1:
         print(__doc__, file=sys.stderr)
         return 2
     bundle = Path(argv[0])
-    problems = check(bundle) + check_cli(bundle)
+    problems = check(bundle) + check_cli(bundle) + check_pool(bundle)
     for p in problems:
         print(f"::error::{p}")
     if problems:

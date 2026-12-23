@@ -84,8 +84,10 @@ without reading the folder again.
 
 ## Big folders
 
-- Headers only, never pixels, read in parallel. Pause and Stop work as in the
-  other run screens; a stopped scan shows partial results.
+- Headers only, never pixels. A big folder (200+ files) is read on several
+  worker processes (one fewer than the processor cores, up to 8), so the cores
+  work at once. Pause and Stop work as in the other run screens; a stopped
+  scan shows partial results.
 - **Quick** reads the first, middle and last file of each folder. A folder
   is usually one series, whose headers barely differ. Finding the files is
   quick too: only those three per folder are opened (every file in a
@@ -102,7 +104,11 @@ without reading the folder again.
 Two CSVs are written to the local data folder's `headerscan/` folder:
 `phiscan-<time>-overview.csv` (one row per study) and `-findings.csv` (every
 finding with its value). They hold PHI, so they never go next to the scanned
-files or into the log. The log gets counts only. Re-judging rewrites the same
+files or into the log. Every report CSV is written to open cleanly in Excel:
+tags such as `(0008,0018)`, IDs with leading zeros and other cells Excel
+would turn into numbers are written as `="…"` (shown as the exact text), and
+a value that starts with `=`, `+`, `-` or `@` gets a leading `'` so it is
+never run as a formula. The log gets counts only. Re-judging rewrites the same
 pair. **Open reports** shows the folder.
 
 ## Limits
