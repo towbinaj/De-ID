@@ -86,8 +86,41 @@ def _is_cli_exe() -> bool:
         getattr(sys, "frozen", False)
 
 
+def _selfcheck_pool() -> int:
+    """Build check: a PHI scan on worker processes inside the packaged exe
+    (each worker starts the exe again, which ``freeze_support`` must catch).
+    Exit 0 only if the workers really read every file."""
+    import tempfile
+    from pathlib import Path
+    from pydicom.dataset import Dataset, FileMetaDataset
+    from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+    from deid.engine import headerscan as hs
+    n = 40
+    with tempfile.TemporaryDirectory() as d:
+        for i in range(n):
+            ds = Dataset()
+            ds.PatientID, ds.PatientName = f"TR_{i % 4:03d}", "TRIAL^TEST"
+            ds.StudyInstanceUID = f"2.25.{1000 + i % 4}"
+            ds.SeriesInstanceUID = f"2.25.{2000 + i % 4}"
+            ds.SOPClassUID, ds.SOPInstanceUID = CTImageStorage, generate_uid()
+            ds.file_meta = FileMetaDataset()
+            ds.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+            ds.file_meta.MediaStorageSOPClassUID = CTImageStorage
+            ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
+            ds.save_as(Path(d) / f"{i:03d}.dcm", enforce_file_format=True)
+        hs.PROCESS_MIN, hs.CHUNK_FILES = 1, 5
+        sc = hs.HeaderScan(workers=2)
+        sc.scan(sorted(Path(d).glob("*.dcm")), Path(d))
+    ok = sc.parallel and sc.files_read == n
+    if sys.stdout is not None:
+        print(f"pool: parallel={sc.parallel} read={sc.files_read}/{n}")
+    return 0 if ok else 1
+
+
 def main() -> int:
     argv = sys.argv[1:]
+    if argv and argv[0] == "selfcheck-pool":
+        return _selfcheck_pool()
     from deid.cli import VERBS
     if (argv and argv[0] in VERBS + ("-h", "--help")) or _is_cli_exe():
         from deid.cli import main as cli_main
@@ -107,4 +140,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # First, before anything else: in the packaged app a worker process (the
+    # PHI scan reads headers on several) starts this same exe, and this hands
+    # it to multiprocessing instead of opening the app again.
+    import multiprocessing
+    multiprocessing.freeze_support()
     sys.exit(main())

@@ -36,6 +36,8 @@ Everything here holds PHI (values, paths): screen and LOCAL data folder only
 from __future__ import annotations
 
 import csv
+import multiprocessing
+import os
 import re
 import threading
 from collections import Counter, defaultdict
@@ -49,6 +51,7 @@ from pydicom import dcmread
 from .. import paths
 from ..logging_setup import get_logger
 from . import fileops, phitags
+from .csvtext import excel_row
 
 log = get_logger("engine.headerscan")
 
@@ -81,6 +84,8 @@ _TEXT_PATTERNS = [
         r"\d{1,2}(?:ST|ND|RD|TH)?,?\s+(?:19|20)\d{2}\b", re.IGNORECASE)),
     ("a long number", re.compile(r"(?<![\d.])\d{7,}(?![\d.])")),
 ]
+# Reasons given to date-typed (DA / DT) tags; Skip dates hides these.
+DATE_REASONS = ("a birth date", "a real-looking date")
 _DUMMY_DATES = {"", "00010101", "19000101", "18000101", "19010101"}
 
 _MIN_KNOWN = 4              # shorter originals ("1") match by chance
@@ -417,16 +422,46 @@ class StudyResult:
 _COUNT_SUFFIX = re.compile(r" \(\d+ (?:files|UIDs)\)$")
 
 
+# Reading: a folder of at least PROCESS_MIN files is read on worker
+# processes, CHUNK_FILES per task.
+PROCESS_MIN = 200
+CHUNK_FILES = 32
+
+
+def default_workers() -> int:
+    """One process per core, leaving one for the app, at most 8."""
+    return max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+def _read_items(items: list, known: dict | None, flag_dates: bool) -> list:
+    return [read_file(Path(p), rel, known, flag_dates) for p, rel in items]
+
+
+_WORKER: dict = {}
+
+
+def _init_worker(known: dict | None, flag_dates: bool) -> None:
+    """Runs once in each worker process: the known values arrive once."""
+    _WORKER["known"] = known
+    _WORKER["flag_dates"] = flag_dates
+
+
+def _read_chunk(items: list) -> list:
+    return _read_items(items, _WORKER.get("known"),
+                       _WORKER.get("flag_dates", False))
+
+
 class HeaderScan:
     """Read a folder once, then :meth:`judge` as often as the choices
     change."""
 
     def __init__(self, *, known: dict | None = None, quick: bool = False,
-                 flag_dates: bool = False, workers: int = 8):
+                 flag_dates: bool = False, workers: int | None = None):
         self.known = known or {}
         self.quick = quick
         self.flag_dates = flag_dates
-        self.workers = max(1, workers)
+        self.workers = max(1, workers if workers is not None
+                           else default_workers())
         self.studies: dict[str, StudyResult] = {}
         self.files_read = 0
         self.files_skipped = 0
@@ -434,11 +469,15 @@ class HeaderScan:
         self.rows_stored = 0
         self.truncated = False
         self.stopped = False
+        self.parallel = False        # the last scan used worker processes
         self._lock = threading.Lock()
         self.patterns: dict[str, Pattern] = {}
         self.choices: dict[str, bool] = {}     # field -> expected?
         self.skip_tags: set[str] = set()       # "(gggg,eeee)"
         self.skip_uids = False
+        # Date-typed tags (a birth date, and others with flag_dates) are
+        # judged fine for this scan: shifted / morphed dates look real.
+        self.skip_dates = False
         self.started = datetime.now()          # names the report pair
 
     # -- reading ---------------------------------------------------------
@@ -503,9 +542,14 @@ class HeaderScan:
 
     def scan(self, files: list, base: Path | None = None, *,
              control=None, on_progress=None) -> None:
+        """Read the files' headers (see :meth:`select_files`).
+
+        A big folder is read on a pool of worker *processes*: parsing a
+        header is Python work, so threads only take turns on one core (8
+        threads read about a third as fast as 1). Small folders, and the
+        rest of a run whose pool fails, are read in this process."""
         files = self.select_files([Path(f) for f in files], self.quick)
         self.files_total = len(files)
-        done = [0]
 
         def rel(p: Path) -> str:
             if base is not None:
@@ -515,36 +559,77 @@ class HeaderScan:
                     pass
             return p.name
 
-        def one(p: Path):
-            if control is not None:
-                if control.stopped:
-                    return
-                control.checkpoint()
-            info = read_file(p, rel(p), self.known, self.flag_dates)
-            with self._lock:
+        items = [(str(p), rel(p)) for p in files]
+        done = [0]
+
+        def take(infos: list) -> None:
+            for info in infos:
                 done[0] += 1
                 if info is None:
                     self.files_skipped += 1
                 else:
                     self._add(info)
-                n = done[0]
-            if on_progress is not None and (n % 25 == 0 or n == len(files)):
-                on_progress(n, len(files))
+            if on_progress is not None:
+                on_progress(done[0], len(items))
 
         from .ondisk import Stopped
         try:
-            with ThreadPoolExecutor(max_workers=self.workers,
-                                    thread_name_prefix="headerscan") as pool:
-                for fut in [pool.submit(one, p) for p in files]:
-                    try:
-                        fut.result()
-                    except Stopped:
-                        self.stopped = True
+            rest = items
+            if self.workers > 1 and len(items) >= PROCESS_MIN:
+                rest = self._scan_pool(items, control, take)
+            for i in range(0, len(rest), CHUNK_FILES):
+                if control is not None:
+                    control.checkpoint()        # pause / Stopped
+                take(_read_items(rest[i:i + CHUNK_FILES], self.known,
+                                 self.flag_dates))
         except Stopped:
             self.stopped = True
         if control is not None and control.stopped:
             self.stopped = True
         self.detect()
+
+    def _scan_pool(self, items: list, control, take) -> list:
+        """Read ``items`` on worker processes, a few chunks in flight at a
+        time (so Pause / Stop act within a chunk). Returns the items still
+        to read if the pool could not run (then read in this process)."""
+        from concurrent.futures import (FIRST_COMPLETED, ProcessPoolExecutor,
+                                        wait)
+        from concurrent.futures.process import BrokenProcessPool
+        chunks = [items[i:i + CHUNK_FILES]
+                  for i in range(0, len(items), CHUNK_FILES)]
+        finished: set = set()
+        workers = min(self.workers, len(chunks))
+        try:
+            ctx = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(
+                    max_workers=workers, mp_context=ctx,
+                    initializer=_init_worker,
+                    initargs=(self.known, self.flag_dates)) as ex:
+                pending: dict = {}
+                nxt = 0
+                try:
+                    while nxt < len(chunks) or pending:
+                        if control is not None:
+                            control.checkpoint()     # pause / Stopped
+                        while nxt < len(chunks) and len(pending) < workers * 2:
+                            pending[ex.submit(_read_chunk, chunks[nxt])] = nxt
+                            nxt += 1
+                        ready, _ = wait(pending, return_when=FIRST_COMPLETED)
+                        for fut in ready:
+                            idx = pending.pop(fut)
+                            take(fut.result())
+                            finished.add(idx)
+                finally:
+                    for fut in pending:
+                        fut.cancel()
+        except (BrokenProcessPool, OSError, RuntimeError) as exc:
+            log.warning("PHI scan: parallel reading unavailable (%s); "
+                        "reading the rest in one process.",
+                        type(exc).__name__)
+            return [it for i, ch in enumerate(chunks) if i not in finished
+                    for it in ch]
+        self.parallel = True
+        return []
 
     def _add(self, info: _FileInfo) -> None:
         self.files_read += 1
@@ -657,6 +742,8 @@ class HeaderScan:
             for (lvl, tag, kw, why), n in st.content.items():
                 if tag in self.skip_tags and lvl != LEAK:
                     continue             # a definite leak is never hidden
+                if self.skip_dates and why in DATE_REASONS and lvl != LEAK:
+                    continue             # dates the user knows are fine
                 ex = next((r for r in st.rows if r.tag == tag
                            and r.reason == why), None)
                 out.append(Finding(lvl, tag, kw, why + (
@@ -759,9 +846,10 @@ class HeaderScan:
             for r in self.tag_findings():
                 if keys is not None and r["key"] not in keys:
                     continue
-                w.writerow([LEVEL_LABELS[r["level"]], r["tag"], r["keyword"],
-                            r["reason"], r["patient_id"], r["study_uid"],
-                            r["value"], r["file"]])
+                w.writerow(excel_row([
+                    LEVEL_LABELS[r["level"]], r["tag"], r["keyword"],
+                    r["reason"], r["patient_id"], r["study_uid"], r["value"],
+                    r["file"]]))
                 n += 1
         return n
 
@@ -780,18 +868,19 @@ class HeaderScan:
                         "series", "leaks", "to_review", "marked_files"])
             for st in sorted(self.studies.values(),
                              key=lambda s: -_RANK[s.status]):
-                w.writerow([LEVEL_LABELS[st.status], st.uid,
-                            st.ids.get("PatientID", ""), st.files,
-                            len(st.series), st.counts[LEAK],
-                            st.counts[REVIEW], st.marked])
+                w.writerow(excel_row([
+                    LEVEL_LABELS[st.status], st.uid,
+                    st.ids.get("PatientID", ""), st.files, len(st.series),
+                    st.counts[LEAK], st.counts[REVIEW], st.marked]))
         with open(fd, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["level", "study_uid", "tag", "keyword", "reason",
                         "value", "file"])
             for st in self.studies.values():
                 for f in st.findings:
-                    w.writerow([LEVEL_LABELS[f.level], st.uid, f.tag,
-                                f.keyword, f.reason, f.value, f.file])
+                    w.writerow(excel_row([
+                        LEVEL_LABELS[f.level], st.uid, f.tag, f.keyword,
+                        f.reason, f.value, f.file]))
         return ov, fd
 
 

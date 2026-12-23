@@ -41,6 +41,7 @@ from pathlib import Path
 
 from .. import paths
 from . import phimatch, phitags
+from .csvtext import excel_row
 from .anon_profiles import AnonRule
 
 LEAK, REVIEW, KEPT = "leak", "review", "kept"
@@ -456,8 +457,9 @@ class RunCheck:
                         "value"])
             for r in self.rows:
                 f = r.finding
-                w.writerow([LEVEL_LABELS[f.level], r.file, f.tag, f.keyword,
-                            f.where, f.reason, f.value])
+                w.writerow(excel_row([
+                    LEVEL_LABELS[f.level], r.file, f.tag, f.keyword, f.where,
+                    f.reason, f.value]))
         return path
 
 

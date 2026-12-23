@@ -55,7 +55,13 @@ doesn't fit:
   - a real-looking birth date;
   - IDs that differ between files of one study.
 
-  Dates elsewhere are reported only with **Flag every real date**.
+  A real-looking birth date is reported because a real one is PHI; a
+  blank or dummy date (`19000101`, `00010101` and the like) passes. A
+  shifted or morphed date looks just as real, and the scan has no originals
+  to tell them apart, so when you know a folder's dates are fine tick
+  **Skip dates**: no date tag is reported for that scan (dates written
+  inside descriptions and other text are still checked). It isn't
+  remembered, so the next scan checks dates again.
 - **The de-identification marker.** The status line counts how many files
   say *Patient Identity Removed = YES*, and warns when fewer than half do:
   most tools set it, so its absence suggests files that were never
@@ -65,13 +71,15 @@ doesn't fit:
 
 - **Studies:** one row per study, worst first: **Leak**, **Needs review** or
   **Pass**, with its first reason. Select a study to see each finding with
-  its value, tag and file.
+  its value, tag and file; **Skip selected tags** under it works as on By
+  tag.
 - **Naming patterns:** what was learned per field, how many studies fit it,
   and your verdict.
 - **By tag:** every finding across the folder, with how many studies have
   it and which (the study's Patient ID, or its UID if it has none; "+N more"
   when several). Select tags you know are fine and press **Skip selected
-  tags**. The skip list is remembered. **Export CSV…** saves the rows shown
+  tags**. The skip list is remembered and applies to every scan (a leak
+  is never hidden); **Clear skipped tags** empties it. **Export CSV…** saves the rows shown
   (after the filter box) with one line per study: result, tag, keyword,
   reason, Patient ID, Study UID, the tag's **value** and the file. It holds
   PHI, so you're asked first; it suggests the local `headerscan/` folder.
@@ -79,13 +87,15 @@ doesn't fit:
 Long text in any of these tables runs past the edge: scroll sideways with
 the bar under the table to read it.
 
-Confirming a pattern, skipping a tag or ticking Skip UIDs re-judges at once,
-without reading the folder again.
+Confirming a pattern, skipping a tag or ticking Skip UIDs / Skip dates
+re-judges at once, without reading the folder again.
 
 ## Big folders
 
-- Headers only, never pixels, read in parallel. Pause and Stop work as in the
-  other run screens; a stopped scan shows partial results.
+- Headers only, never pixels. A big folder (200+ files) is read on several
+  worker processes (one fewer than the processor cores, up to 8), so the cores
+  work at once. Pause and Stop work as in the other run screens; a stopped
+  scan shows partial results.
 - **Quick** reads the first, middle and last file of each folder. A folder
   is usually one series, whose headers barely differ. Finding the files is
   quick too: only those three per folder are opened (every file in a
@@ -102,7 +112,11 @@ without reading the folder again.
 Two CSVs are written to the local data folder's `headerscan/` folder:
 `phiscan-<time>-overview.csv` (one row per study) and `-findings.csv` (every
 finding with its value). They hold PHI, so they never go next to the scanned
-files or into the log. The log gets counts only. Re-judging rewrites the same
+files or into the log. Every report CSV is written to open cleanly in Excel:
+tags such as `(0008,0018)`, IDs with leading zeros and other cells Excel
+would turn into numbers are written as `="…"` (shown as the exact text), and
+a value that starts with `=`, `+`, `-` or `@` gets a leading `'` so it is
+never run as a formula. The log gets counts only. Re-judging rewrites the same
 pair. **Open reports** shows the folder.
 
 ## Limits

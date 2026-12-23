@@ -29,7 +29,7 @@ from .phiresults import LEAK_COLOR, PASS_COLOR, REVIEW_COLOR, open_folder
 from .runpanel import RunPanel
 from .table import SortableTable
 from .theme import MUTED
-from .widgets import PAD
+from .widgets import PAD, Tooltip
 
 log = get_logger("gui.headerscan")
 
@@ -77,8 +77,16 @@ class HeaderScanView(View):
         self.quick_cb = ctk.CTkCheckBox(
             opt, text="Quick (first, middle and last file of each folder)")
         self.quick_cb.pack(side="left")
-        self.dates_cb = ctk.CTkCheckBox(opt, text="Flag every real date")
+        self.dates_cb = ctk.CTkCheckBox(opt, text="Skip dates",
+                                        command=self._rejudge)
         self.dates_cb.pack(side="left", padx=(PAD * 2, 0))
+        Tooltip(self.dates_cb, (
+            "Birth dates and other date tags are checked because a real "
+            "one is PHI - but a shifted or morphed date looks just as real. "
+            "Tick this when you know this folder's dates are fine: no date "
+            "tag is reported. Dates written inside descriptions and other "
+            "text are still checked. Not remembered: each scan starts with "
+            "dates checked."))
         self.uids_cb = ctk.CTkCheckBox(opt, text="Skip UIDs",
                                        command=self._toggle_uids)
         self.uids_cb.pack(side="left", padx=(PAD * 2, 0))
@@ -141,6 +149,16 @@ class HeaderScanView(View):
             ("reason", "Why", 300, "str"), ("file", "File", 260, "str")],
             height=6, filter_box=False, selection_bar=False, hscroll=True)
         self.detail.grid(row=3, column=0, sticky="nsew")
+        dbtn = ctk.CTkFrame(t, fg_color="transparent")
+        dbtn.grid(row=4, column=0, sticky="w", pady=(6, 0))
+        ctk.CTkButton(dbtn, text="Skip selected tags", width=150,
+                      command=lambda: self._skip_tags(
+                          {self.detail.tree.set(i, "tag")
+                           for i in self.detail.selected_ids()})).pack(
+            side="left")
+        ctk.CTkLabel(dbtn, text="Hides these tags' findings in every scan "
+                     "(not leaks). Clear them on By tag.",
+                     text_color=MUTED).pack(side="left", padx=PAD)
         self.detail.stretch_column("reason")
         for tbl in (self.studies, self.detail):
             for lvl, color in _LEVEL_COLOR.items():
@@ -238,8 +256,7 @@ class HeaderScanView(View):
         if self.folder is None or self.panel.running:
             return
         self.control = RunControl()
-        sc = hs.HeaderScan(quick=bool(self.quick_cb.get()),
-                           flag_dates=bool(self.dates_cb.get()))
+        sc = hs.HeaderScan(quick=bool(self.quick_cb.get()))
         self._apply_choices(sc)
         self.scan = sc
         self.reports = None
@@ -314,6 +331,7 @@ class HeaderScanView(View):
     def _apply_choices(self, sc: hs.HeaderScan) -> None:
         sc.skip_tags = set(self.app.settings.phiscan_skip_tags)
         sc.skip_uids = bool(self.uids_cb.get())
+        sc.skip_dates = bool(self.dates_cb.get())
 
     def _rejudge(self) -> None:
         sc = self.scan
@@ -371,7 +389,11 @@ class HeaderScanView(View):
                             parent=self)
 
     def _skip_selected(self) -> None:
-        sel = {rid.split("|", 2)[1] for rid in self.tags.selected_ids()}
+        self._skip_tags({rid.split("|", 2)[1]
+                         for rid in self.tags.selected_ids()})
+
+    def _skip_tags(self, sel: set) -> None:
+        sel = {t for t in sel if t}       # field-level findings have no tag
         if not sel:
             return
         s = self.app.settings
@@ -416,11 +438,13 @@ class HeaderScanView(View):
         if sc.truncated:
             detail += " Very many findings: the tables show the first ones; " \
                       "counts are exact."
-        if self.app.settings.phiscan_skip_tags or sc.skip_uids:
+        if self.app.settings.phiscan_skip_tags or sc.skip_uids \
+                or sc.skip_dates:
             n = len(self.app.settings.phiscan_skip_tags)
-            detail += "  Skipping " + " and ".join(
+            detail += "  Skipping " + ", ".join(
                 x for x in ((f"{n} tag(s)" if n else ""),
-                            ("UIDs" if sc.skip_uids else "")) if x) + "."
+                            ("UIDs" if sc.skip_uids else ""),
+                            ("dates" if sc.skip_dates else "")) if x) + "."
         if self.reports:
             detail += f"  Reports: {self.reports[0].name} (+ findings)"
         self.panel.set_detail(detail, REVIEW_COLOR if warn else None)
