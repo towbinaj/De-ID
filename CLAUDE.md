@@ -94,7 +94,10 @@ hooks or signing unless asked.
 - `deid/engine/` (no GUI):
   - `processing.py` (vendored anonymize / morph / date / pixel engine,
     `Processor`), `anon_profiles.py`, `fileproc.py` (batch loop behind De-ID a Copy /
-    Receive & De-ID), `fileops.py` (file discovery), `dates.py` (date modes, age cap,
+    Receive & De-ID), `fileops.py` (file discovery: `os.scandir` walk, no
+    per-file stat; `check_dicom` times the first preamble checks and uses a
+    thread pool only when opens are slow, i.e. a network share; progress /
+    stop callbacks report counts only), `dates.py` (date modes, age cap,
     day-0 anchors in the pseudonym index), `pseudonyms.py`, `objectrules.py`,
     `ctpscript.py`, `sanitize.py`, `scan.py` (header-only preview +
     patient-separation check).
@@ -166,9 +169,15 @@ hooks or signing unless asked.
   multi-select, per-row styles via `tag_style` (a colour or a `(light, dark)`
   pair), `set_visible_columns`, `add_row` for streamed rows; `set_rows` keeps
   selection + scroll). Rows are `(row_id, {col: text}, tag)`;
-  `table.restyle_all()` after an appearance / text-size change.
+  `table.restyle_all()` after an appearance / text-size change. With
+  `hscroll=True`, `_fit_columns` widens each column to its widest text
+  (first `FIT_ROWS` rows) and gives `stretch_column`s that as `minwidth`: a
+  stretching column otherwise squeezes to the table's width, cutting text
+  off with nothing for the scrollbar to scroll.
 - Settings (`view_settings.py`) mirrors the Toolkit: `_Form` label | control
-  rows, destinations as in-place `_DestRow`s autosaved on focus-out, TLS checks
+  rows, destinations as in-place `_DestRow`s autosaved on focus-out (+ PACS /
+  VNA inserts the new row at the top, as the Toolkit does; the saved list
+  reloads sorted by name), TLS checks
   in `TlsDialog`. Echo All (`view_echoall.py`) is the Toolkit's C-ECHO table.
 - Packaging is **onedir** by design (faster launch/close, room for bundled
   Tesseract / OHIF), unlike the Toolkit's onefile.
@@ -212,7 +221,11 @@ hooks or signing unless asked.
   appended and becomes a confirmable pattern); `marker_warning()` under half;
   values in the local pseudonym index (`known_values()`) are the only leaks
   and are never skipped. `scan()` reads once; `judge()` re-runs on every
-  choice. Reports go to `headerscan/`.
+  choice. `HeaderScan.find_files` in Quick mode opens only the three
+  sampled files per folder (all files only in a folder with non-DICOM ones). Reports go to `headerscan/`.
+  `by_tag()` is counts only (tested: no values); `tag_findings()` /
+  `write_tag_csv()` add the study, Patient ID and value per row (PHI: the
+  By tag Study column and its user-saved Export CSV only, never the log).
 - **Test on a sample** (`profilebuilder.py`, `view_builder.py`; formerly
   Profile Builder) runs `Processor(isolated_uids=True)` (private UID map)
   with a `:memory:` pseudonym index and no pixel steps. Edits map onto `rules`,

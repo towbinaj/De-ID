@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 import weakref
-from tkinter import ttk
+from tkinter import font as tkfont, ttk
 from typing import Callable
 
 import customtkinter as ctk
@@ -38,6 +38,12 @@ _NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
 Column = tuple
 
 _TABLES: "weakref.WeakSet[SortableTable]" = weakref.WeakSet()
+
+# With a horizontal scrollbar, columns are widened to fit their text. The
+# widest of this many shown rows is measured (font.measure per cell), and a
+# column never grows past FIT_MAX_PX.
+FIT_ROWS = 2000
+FIT_MAX_PX = 4000
 
 
 def restyle_all() -> None:
@@ -65,6 +71,8 @@ class SortableTable(ctk.CTkFrame):
         self._on_select = on_select
         self._predicate: Callable | None = None
         self._tag_specs: dict[str, dict] = {}
+        self._hscroll = hscroll
+        self._stretch: set = set()
 
         self.grid_columnconfigure(0, weight=1)
         top_row = 0
@@ -123,7 +131,45 @@ class SortableTable(ctk.CTkFrame):
 
     # -- configuration ---------------------------------------------------
     def stretch_column(self, col_id: str, stretch: bool = True) -> None:
+        """Let a column take up spare width. With a horizontal scrollbar it
+        still never shrinks below its text (see :meth:`_fit_columns`), so
+        long text overflows into the scrollbar instead of being cut off."""
         self.tree.column(col_id, stretch=stretch)
+        (self._stretch.add if stretch else self._stretch.discard)(col_id)
+
+    def _fit_columns(self, rows=None, *, grow_only: bool = False) -> None:
+        """With a horizontal scrollbar: make each column at least as wide as
+        its heading and widest text. A stretching column otherwise squeezes
+        to the table's width and the scrollbar has nothing to scroll."""
+        if not self._hscroll:
+            return
+        try:
+            style = ttk.Style(self)
+            body = tkfont.Font(font=style.lookup("Treeview", "font")
+                               or "TkDefaultFont")
+            head = tkfont.Font(font=style.lookup("Treeview.Heading", "font")
+                               or "TkHeadingFont")
+        except Exception:  # noqa: BLE001 - fonts not ready: keep widths
+            return
+        if rows is None:
+            rows = [r[1] for r in self._rows[:FIT_ROWS]]
+        for c in self._columns:
+            cid, width = c[0], c[2]
+            need = head.measure(c[1] + "  ▲") + 16
+            for vals in rows:
+                text = str(vals.get(cid, ""))
+                if text:
+                    need = max(need, body.measure(text) + 16)
+            need = min(max(need, width), FIT_MAX_PX)
+            if grow_only:                  # one streamed row: never narrower
+                need = max(need, int(self.tree.column(cid, "minwidth")))
+            if cid in self._stretch:
+                # A stretching column may grow to fill, never shrink below.
+                self.tree.column(cid, minwidth=need)
+                if int(self.tree.column(cid, "width")) < need:
+                    self.tree.column(cid, width=need)
+            elif int(self.tree.column(cid, "width")) < need:
+                self.tree.column(cid, width=need)
 
     def set_visible_columns(self, col_ids: list) -> None:
         """Show only these columns (in order); the rest stay defined but
@@ -183,6 +229,8 @@ class SortableTable(ctk.CTkFrame):
         if self._passes(row[0], values):
             self.tree.insert("", 0 if top else "end", iid=row[0],
                              values=self._values(values), tags=row[2])
+            if len(self._rows) <= FIT_ROWS:
+                self._fit_columns([values], grow_only=True)
         self._update_count()
 
     def clear(self) -> None:
@@ -255,6 +303,7 @@ class SortableTable(ctk.CTkFrame):
             if keep:
                 self.tree.selection_set(keep)
             self.tree.yview_moveto(top)
+        self._fit_columns([r[1] for r in view[:FIT_ROWS]])
         self._update_count()
 
     # -- selection -------------------------------------------------------
@@ -300,3 +349,4 @@ class SortableTable(ctk.CTkFrame):
         style_treeview(self)
         for tag in self._tag_specs:
             self._apply_tag(tag)
+        self._fit_columns()                # the text size may have changed

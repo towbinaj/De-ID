@@ -48,7 +48,7 @@ from pydicom import dcmread
 
 from .. import paths
 from ..logging_setup import get_logger
-from . import phitags
+from . import fileops, phitags
 
 log = get_logger("engine.headerscan")
 
@@ -414,6 +414,9 @@ class StudyResult:
         return self.ids.get("PatientID") or self.uid
 
 
+_COUNT_SUFFIX = re.compile(r" \(\d+ (?:files|UIDs)\)$")
+
+
 class HeaderScan:
     """Read a folder once, then :meth:`judge` as often as the choices
     change."""
@@ -453,6 +456,49 @@ class HeaderScan:
             fs = sorted(by_dir[d])
             picks = {0, len(fs) // 2, len(fs) - 1}
             out.extend(fs[i] for i in sorted(picks))
+        return out
+
+    @classmethod
+    def find_files(cls, folder: Path, quick: bool, *, should_stop=None,
+                   on_progress=None) -> list[Path]:
+        """The files to scan under ``folder``. A full scan checks every
+        file's DICOM preamble (``fileops.find_dicom_files``). Quick mode only
+        needs three files per folder (first, middle, last), so it opens just
+        those; in a folder holding only DICOM files they are exactly what
+        ``select_files`` would pick. If any of them isn't DICOM, every file in
+        that folder is checked and the three picked from the DICOM ones.
+        ``on_progress(done, total)``: files listed while listing (done 0),
+        then folders sampled (quick) or files checked (full). Counts only."""
+        folder = Path(folder)
+        if not quick or folder.is_file():
+            return fileops.find_dicom_files(folder, on_progress=on_progress,
+                                            should_stop=should_stop)
+        groups, listed = [], 0
+        for _d, files in fileops.iter_files(folder, should_stop):
+            files = sorted(f for f in files if fileops._candidate(f))
+            listed += len(files)
+            if files:
+                groups.append(files)
+            if on_progress is not None:
+                on_progress(0, listed)
+        groups.sort(key=lambda fs: fs[0].parent)
+
+        def sample(fs: list[Path]) -> list[Path]:
+            if should_stop is not None and should_stop():
+                return []
+            picks = cls.select_files(fs, True)
+            if all(fileops.looks_like_dicom(f) for f in picks):
+                return picks
+            return cls.select_files(
+                [f for f in fs if fileops.looks_like_dicom(f)], True)
+
+        out: list[Path] = []
+        with ThreadPoolExecutor(fileops.DISCOVERY_WORKERS) as ex:
+            for i, picks in enumerate(ex.map(sample, groups), 1):
+                out.extend(picks)
+                if on_progress is not None and (i % 50 == 0
+                                                or i == len(groups)):
+                    on_progress(i, len(groups))
         return out
 
     def scan(self, files: list, base: Path | None = None, *,
@@ -666,8 +712,7 @@ class HeaderScan:
         for st in self.studies.values():
             seen = set()
             for f in st.findings:
-                why = re.sub(r" \(\d+ (?:files|UIDs)\)$", "", f.reason)
-                k = (f.level, f.tag, why)
+                k = self.tag_key(f.level, f.tag, f.reason)
                 kws[k] = f.keyword
                 if k not in seen:
                     seen.add(k)
@@ -676,6 +721,49 @@ class HeaderScan:
                  "reason": why, "studies": n}
                 for (lvl, tag, why), n in sorted(
                     agg.items(), key=lambda kv: (-_RANK[kv[0][0]], -kv[1]))]
+
+    @staticmethod
+    def tag_key(level: str, tag: str, reason: str) -> tuple:
+        """How :meth:`by_tag` groups a finding: its per-study count
+        suffix ("(3 files)") dropped."""
+        return level, tag, _COUNT_SUFFIX.sub("", reason)
+
+    def tag_findings(self) -> list[dict]:
+        """Every judged finding with its study, one row per (finding, study),
+        in :meth:`by_tag` order. Holds PHI (patient IDs, values, file
+        paths): the screen and a CSV the user saves only, never the log."""
+        rank = {k: i for i, k in enumerate(
+            (r["level"], r["tag"], r["reason"]) for r in self.by_tag())}
+        out = []
+        for st in self.studies.values():
+            for f in st.findings:
+                key = self.tag_key(f.level, f.tag, f.reason)
+                out.append({"key": key, "level": f.level, "tag": f.tag,
+                            "keyword": f.keyword, "reason": f.reason,
+                            "study": st.label,
+                            "patient_id": st.ids.get("PatientID", ""),
+                            "study_uid": st.uid, "value": f.value,
+                            "file": f.file})
+        out.sort(key=lambda r: (rank.get(r["key"], len(rank)), r["study"]))
+        return out
+
+    def write_tag_csv(self, path, keys=None) -> int:
+        """The By tag findings, one row per study, with the tag value, to
+        ``path`` (a file the user chose). ``keys``: only these
+        :meth:`tag_key` groups (e.g. the rows shown). Returns rows written."""
+        n = 0
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["result", "tag", "keyword", "reason", "patient_id",
+                        "study_uid", "value", "file"])
+            for r in self.tag_findings():
+                if keys is not None and r["key"] not in keys:
+                    continue
+                w.writerow([LEVEL_LABELS[r["level"]], r["tag"], r["keyword"],
+                            r["reason"], r["patient_id"], r["study_uid"],
+                            r["value"], r["file"]])
+                n += 1
+        return n
 
     def write_reports(self, when: datetime | None = None) -> tuple[Path, Path]:
         """Overview (one row per study) and findings CSVs in the LOCAL

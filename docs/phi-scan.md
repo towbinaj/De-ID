@@ -69,8 +69,15 @@ doesn't fit:
 - **Naming patterns:** what was learned per field, how many studies fit it,
   and your verdict.
 - **By tag:** every finding across the folder, with how many studies have
-  it. Select tags you know are fine and press **Skip selected tags**. The
-  skip list is remembered.
+  it and which (the study's Patient ID, or its UID if it has none; "+N more"
+  when several). Select tags you know are fine and press **Skip selected
+  tags**. The skip list is remembered. **Export CSV…** saves the rows shown
+  (after the filter box) with one line per study: result, tag, keyword,
+  reason, Patient ID, Study UID, the tag's **value** and the file. It holds
+  PHI, so you're asked first; it suggests the local `headerscan/` folder.
+
+Long text in any of these tables runs past the edge: scroll sideways with
+the bar under the table to read it.
 
 Confirming a pattern, skipping a tag or ticking Skip UIDs re-judges at once,
 without reading the folder again.
@@ -80,7 +87,13 @@ without reading the folder again.
 - Headers only, never pixels, read in parallel. Pause and Stop work as in the
   other run screens; a stopped scan shows partial results.
 - **Quick** reads the first, middle and last file of each folder. A folder
-  is usually one series, whose headers barely differ.
+  is usually one series, whose headers barely differ. Finding the files is
+  quick too: only those three per folder are opened (every file in a
+  folder that also holds non-DICOM files).
+- Before reading, the scan lists the folder and checks which files are
+  DICOM, showing the count as it goes. On a network share, where every file
+  costs a round trip to the server, these checks run in parallel; on a
+  local disk they don't need to.
 - The tables keep the first findings when there are very many, but the
   counts stay exact.
 

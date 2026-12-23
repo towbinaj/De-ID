@@ -559,11 +559,15 @@ class SettingsView(View):
                             f"folder(s) ({freed / 1e6:.1f} MB).", parent=self)
 
     # -- destinations (edited in place, autosaved) ------------------------
-    def _new_row(self, node: Node) -> _DestRow:
+    def _new_row(self, node: Node, *, top: bool = False) -> _DestRow:
         row = _DestRow(self.rows_frame, node, on_delete=self._delete_row,
                        on_change=self._save_dests)
-        self._rows.append(row)
-        row.grid(row=len(self._rows) - 1, column=0, sticky="ew", pady=1)
+        if top:                          # a new destination: first, in view
+            self._rows.insert(0, row)
+            self._regrid()
+        else:
+            self._rows.append(row)
+            row.grid(row=len(self._rows) - 1, column=0, sticky="ew", pady=1)
         return row
 
     def _load_rows(self) -> None:
@@ -594,7 +598,8 @@ class SettingsView(View):
         if self._empty is not None:
             self._empty.destroy()
             self._empty = None
-        row = self._new_row(Node(name="", aetitle="", host="", port=104))
+        row = self._new_row(Node(name="", aetitle="", host="", port=104),
+                            top=True)
         row.name.focus_set()
         self._flash("Added a blank row — fill it in (it saves once it has "
                     "an AE title or host)")

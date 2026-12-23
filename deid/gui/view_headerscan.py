@@ -14,12 +14,14 @@ never to the log (which gets :meth:`HeaderScan.summary`, counts only).
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from ..engine import fileops, headerscan as hs
+from .. import paths
+from ..engine import headerscan as hs
 from ..engine.ondisk import RunControl
 from ..logging_setup import get_logger
 from .base import View
@@ -186,9 +188,12 @@ class HeaderScanView(View):
             row=0, column=0, sticky="ew", pady=(0, 4))
         self.tags = SortableTable(t, [
             ("level", "Result", 110, "str"), ("tag", "Tag", 110, "str"),
-            ("keyword", "Keyword", 180, "str"), ("reason", "Why", 360, "str"),
-            ("studies", "Studies", 70, "num")],
-            height=8, selectmode="extended", selection_bar=False)
+            ("keyword", "Keyword", 180, "str"),
+            ("studies", "Studies", 70, "num"),
+            ("study", "Study (Patient ID or UID)", 200, "str"),
+            ("reason", "Why", 360, "str")],
+            height=8, selectmode="extended", selection_bar=False,
+            hscroll=True)
         self.tags.grid(row=1, column=0, sticky="nsew")
         self.tags.stretch_column("reason")
         for lvl, color in _LEVEL_COLOR.items():
@@ -200,6 +205,9 @@ class HeaderScanView(View):
         ctk.CTkButton(btns, text="Clear skipped tags", width=150,
                       fg_color="gray40", hover_color="gray30",
                       command=self._clear_skips).pack(side="left",
+                                                      padx=(PAD, 0))
+        ctk.CTkButton(btns, text="Export CSV…", width=120,
+                      command=self._export_tags).pack(side="left",
                                                       padx=(PAD, 0))
         self.skip_lbl = ctk.CTkLabel(btns, text="", anchor="w",
                                      text_color=MUTED)
@@ -250,7 +258,21 @@ class HeaderScanView(View):
               control: RunControl) -> None:
         try:
             sc.known = self.app.pseudonyms.known_values()
-            files = fileops.find_dicom_files(folder)
+            unit = "folders sampled" if sc.quick else "files checked"
+
+            last = [0.0]
+
+            def found(done, total):
+                now = time.monotonic()
+                if now - last[0] < 0.2 and done != total:
+                    return                       # don't flood the Tk queue
+                last[0] = now
+                text = (f"{total:,} files listed" if done == 0
+                        else f"{done:,} / {total:,} {unit}")
+                self.after(0, lambda: self.panel.set_detail(text))
+            files = hs.HeaderScan.find_files(
+                folder, sc.quick, on_progress=found,
+                should_stop=lambda: control.stopped)
             n = len(hs.HeaderScan.select_files(files, sc.quick))
             self.after(0, lambda: self.panel.set_status(
                 f"Reading {n:,} file(s)…"))
@@ -314,6 +336,39 @@ class HeaderScanView(View):
         for field in self.patterns.selected_ids():
             sc.choices[field] = ok
         self._rejudge()
+
+    def _export_tags(self) -> None:
+        """The By tag findings, one row per study with its tag value, to a
+        CSV the user saves (the rows shown, after the filter box)."""
+        sc = self.scan
+        keys = {self._tag_keys[i] for i in self.tags.row_ids()
+                if i in getattr(self, "_tag_keys", {})}
+        if sc is None or not keys:
+            messagebox.showinfo("Export CSV", "Nothing to export: run a "
+                                "scan first.", parent=self)
+            return
+        if not messagebox.askyesno(
+                "Export CSV", "The file will hold patient IDs, the tag "
+                "values found and file paths, which can be PHI. Save it "
+                "only to a secure location. Continue?", parent=self):
+            return
+        d = paths.data_dir() / "headerscan"
+        d.mkdir(parents=True, exist_ok=True)
+        path = filedialog.asksaveasfilename(
+            parent=self, defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")], initialdir=str(d),
+            initialfile=f"phiscan-{sc.started:%Y%m%d-%H%M%S}-by-tag.csv")
+        if not path:
+            return
+        try:
+            n = sc.write_tag_csv(path, keys)
+        except OSError as exc:
+            messagebox.showerror("Export CSV", f"Could not write the file "
+                                 f"({type(exc).__name__}).", parent=self)
+            return
+        log.info("PHI scan: exported %d by-tag row(s) to a CSV.", n)
+        messagebox.showinfo("Export CSV", f"Wrote {n:,} row(s).",
+                            parent=self)
 
     def _skip_selected(self) -> None:
         sel = {rid.split("|", 2)[1] for rid in self.tags.selected_ids()}
@@ -397,12 +452,27 @@ class HeaderScanView(View):
             text="" if rows else "No pattern found (needs 5+ studies whose "
                                  "values mostly share one shape).")
 
-        self.tags.set_rows([
-            (f"{r['level']}|{r['tag']}|{r['reason']}",
-             {"level": hs.LEVEL_LABELS[r["level"]], "tag": r["tag"],
-              "keyword": r["keyword"], "reason": r["reason"],
-              "studies": r["studies"]}, r["level"])
-            for r in sc.by_tag() if r["tag"]])
+        studies: dict = {}                 # tag_key -> study labels (PHI)
+        for r in sc.tag_findings():
+            seen = studies.setdefault(r["key"], [])
+            if r["study"] not in seen:
+                seen.append(r["study"])
+        self._tag_keys = {}
+        rows = []
+        for r in sc.by_tag():
+            if not r["tag"]:
+                continue
+            key = (r["level"], r["tag"], r["reason"])
+            rid = f"{r['level']}|{r['tag']}|{r['reason']}"
+            self._tag_keys[rid] = key
+            names = studies.get(key, [])
+            study = (names[0] if len(names) == 1 else
+                     f"{names[0]} +{len(names) - 1} more" if names else "")
+            rows.append((rid, {
+                "level": hs.LEVEL_LABELS[r["level"]], "tag": r["tag"],
+                "keyword": r["keyword"], "reason": r["reason"],
+                "studies": r["studies"], "study": study}, r["level"]))
+        self.tags.set_rows(rows)
 
     def _on_study(self, *_a) -> None:
         sc = self.scan
