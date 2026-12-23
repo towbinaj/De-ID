@@ -55,7 +55,15 @@ doesn't fit:
   - a real-looking birth date;
   - IDs that differ between files of one study.
 
-  Dates elsewhere are reported only with **Flag every real date**.
+  A real-looking birth date is **always** reported, whatever the date
+  option: without the originals the scan can't tell a real birth date from
+  a shifted one (De-ID's random shift and day-0 modes keep a real-looking
+  one), and a real one is PHI. A blank or dummy date (`19000101`,
+  `00010101` and the like) passes. If your birth dates are meant to be
+  there, select `(0010,0030)` on **By tag** and press **Skip selected
+  tags**. **Also flag other dates** adds every other date (study, series,
+  acquisition...), for folders whose dates should all have been removed or
+  replaced.
 - **The de-identification marker.** The status line counts how many files
   say *Patient Identity Removed = YES*, and warns when fewer than half do:
   most tools set it, so its absence suggests files that were never

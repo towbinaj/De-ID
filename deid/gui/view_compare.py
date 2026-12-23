@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from ..engine import compare, tagclass, validity
+from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
 from .table import SortableTable
@@ -37,8 +37,10 @@ _STATUS = {"different": "DIFF", "only_a": "A only", "only_b": "B only",
 # Row colour by diff status (amber = changed, blues = present on one side).
 _DIFF_COLOR = {"different": "#d9a441", "only_a": "#7b8ce0",
                "only_b": "#b483d9", "same": ""}
+# "phi" is hidden unless Flag PHI is on (as in Tag Lister).
 _COLS = [
     ("v", "V", 34, "str", "center"),
+    ("phi", "PHI", 46, "str", "center"),
     ("status", "Status", 80, "str"),
     ("cls", "Class", 110, "str"),
     ("tag", "Tag", 110, "str"),
@@ -46,6 +48,12 @@ _COLS = [
     ("a", "A", 240, "str"),
     ("b", "B", 240, "str"),
 ]
+
+
+def _tag_of(tag: str):
+    """``(group, element)`` from "(gggg,eeee)", else None."""
+    m = tagclass._TAG_RE.search(tag or "")
+    return (int(m.group(1), 16), int(m.group(2), 16)) if m else None
 
 
 class CompareView(View):
@@ -60,7 +68,7 @@ class CompareView(View):
         self._diff: list = []
         self._summ = {"a": None, "b": None}
         b = self.body
-        b.grid_rowconfigure(4, weight=1)
+        b.grid_rowconfigure(5, weight=1)
 
         top = ctk.CTkFrame(b)
         top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=PAD)
@@ -117,17 +125,38 @@ class CompareView(View):
              for k in validity.CATEGORIES], self._render)
         sb.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(2, 0))
 
+        # PHI flagging, as in Tag Lister: mark the tags that carry identity
+        # and show only the chosen types.
+        pb = ctk.CTkFrame(b, fg_color="transparent")
+        pb.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        self.phi_chk = ctk.CTkCheckBox(pb, text="⚑ Flag PHI",
+                                       command=self._render)
+        self.phi_chk.pack(side="left", padx=(0, PAD))
+        ctk.CTkLabel(pb, text="type:").pack(side="left")
+        self.phi_type_vars = {}
+        for cat in (phitags.IDENTITY, phitags.QUASI, phitags.POSSIBLE):
+            cb = ctk.CTkCheckBox(pb, width=20, command=self._render,
+                                 text=f"{phitags.ICONS[cat]} "
+                                      f"{phitags.LABELS[cat]}")
+            cb.select()
+            cb.pack(side="left", padx=4)
+            self.phi_type_vars[cat] = cb
+
         self.table = SortableTable(b, _COLS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    height=16, hscroll=True)
         for col in ("keyword", "a", "b"):
             self.table.stretch_column(col)
-        self.table.grid(row=4, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.table.grid(row=5, column=0, sticky="nsew", padx=PAD, pady=PAD)
         for key, col in _DIFF_COLOR.items():
             if col:
                 self.table.tag_style(f"d_{key}", foreground=col)
+        for cat, col in phitags.COLORS.items():
+            self.table.tag_style(f"phi_{cat}", foreground=col)
+        self.table.set_visible_columns(
+            [c[0] for c in _COLS if c[0] != "phi"])
         self.summary = ctk.CTkLabel(b, text="", anchor="w", text_color=MUTED)
-        self.summary.grid(row=5, column=0, sticky="w", padx=PAD, pady=(0, PAD))
+        self.summary.grid(row=6, column=0, sticky="w", padx=PAD, pady=(0, PAD))
 
         self._mode_changed()
 
@@ -266,6 +295,13 @@ class CompareView(View):
         sel = {c for c, v in self.class_vars.items() if v.get()}
         sel_status = {k for k, v in self.status_vars.items() if v.get()}
         terms = [t for t in self.search.get().lower().split() if t]
+        phi_on = bool(self.phi_chk.get())
+        sel_phi = ({c for c, v in self.phi_type_vars.items() if v.get()}
+                   if phi_on else set())
+        self.table.set_visible_columns(
+            [c[0] for c in _COLS if phi_on or c[0] != "phi"])
+        phi_counts = {phitags.IDENTITY: 0, phitags.QUASI: 0,
+                      phitags.POSSIBLE: 0}
         rows = []
         for idx, r in enumerate(self._diff):
             if only_diff and r.status == "same":
@@ -275,17 +311,31 @@ class CompareView(View):
             hay = f"{r.tag} {r.keyword} {r.a} {r.b} {r.cls}".lower()
             if not all(t in hay for t in terms):
                 continue
+            cat = None
+            if phi_on:
+                ge = _tag_of(r.tag)
+                cat = (phitags.classify(ge[0], ge[1], r.vr, r.keyword)[0]
+                       if ge else phitags.CLEAR)
+                if cat not in sel_phi:
+                    continue
+                phi_counts[cat] += 1
             vals = {"v": validity.ICONS[r.validity],
+                    "phi": phitags.ICONS[cat] if phi_on else "",
                     "status": _STATUS[r.status], "cls": r.cls, "tag": r.tag,
                     "keyword": r.keyword, "a": r.a, "b": r.b}
-            rows.append((idx, vals, f"d_{r.status}"))
+            rows.append((idx, vals, f"phi_{cat}" if phi_on
+                         else f"d_{r.status}"))
         self.table.set_rows(rows)
         c = self._counts()
         sa, sb = self._summ["a"], self._summ["b"]
-        self.summary.configure(
-            text=f"A: {sa.instances} img   |   B: {sb.instances} img   |   "
-                 f"{c['different']} different, {c['only_a']} A-only, "
-                 f"{c['only_b']} B-only, {c['same']} same")
+        text = (f"A: {sa.instances} img   |   B: {sb.instances} img   |   "
+                f"{c['different']} different, {c['only_a']} A-only, "
+                f"{c['only_b']} B-only, {c['same']} same")
+        if phi_on:
+            text += (f"   |   PHI: {phi_counts[phitags.IDENTITY]} direct, "
+                     f"{phi_counts[phitags.QUASI]} quasi, "
+                     f"{phi_counts[phitags.POSSIBLE]} review (shown)")
+        self.summary.configure(text=text)
 
     def _message(self, text: str) -> None:
         self.table.clear()

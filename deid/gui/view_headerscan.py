@@ -29,7 +29,7 @@ from .phiresults import LEAK_COLOR, PASS_COLOR, REVIEW_COLOR, open_folder
 from .runpanel import RunPanel
 from .table import SortableTable
 from .theme import MUTED
-from .widgets import PAD
+from .widgets import PAD, Tooltip
 
 log = get_logger("gui.headerscan")
 
@@ -77,8 +77,15 @@ class HeaderScanView(View):
         self.quick_cb = ctk.CTkCheckBox(
             opt, text="Quick (first, middle and last file of each folder)")
         self.quick_cb.pack(side="left")
-        self.dates_cb = ctk.CTkCheckBox(opt, text="Flag every real date")
+        self.dates_cb = ctk.CTkCheckBox(opt, text="Also flag other dates")
         self.dates_cb.pack(side="left", padx=(PAD * 2, 0))
+        Tooltip(self.dates_cb, (
+            "A real-looking birth date is always flagged: without the "
+            "originals the scan can't tell a real one from a shifted one. "
+            "Tick this to flag every other date too (study, series, "
+            "acquisition...), for folders whose dates should all have been "
+            "removed or replaced. To accept the birth dates, select "
+            "(0010,0030) on By tag and press Skip selected tags."))
         self.uids_cb = ctk.CTkCheckBox(opt, text="Skip UIDs",
                                        command=self._toggle_uids)
         self.uids_cb.pack(side="left", padx=(PAD * 2, 0))

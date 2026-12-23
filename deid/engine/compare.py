@@ -199,6 +199,7 @@ class DiffRow:
     b: str
     status: str       # same | different | only_a | only_b
     validity: str = "na"   # valid | error | warn | na (worst of A/B)
+    vr: str = ""           # for PHI flagging (A's, else B's)
 
 
 @dataclass
@@ -337,7 +338,7 @@ def diff_maps(ta: dict, tb: dict, *, max_len: int = 200,
         rows.append(DiffRow(f"({g:04X},{e:04X})", keyword,
                             tagclass.classify(g, e),
                             _clip(av, max_len), _clip(bv, max_len), status,
-                            validity.worst(sa, sb)))
+                            validity.worst(sa, sb), (ka or kb)[2] or ""))
     return rows
 
 

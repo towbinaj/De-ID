@@ -179,6 +179,8 @@ hooks or signing unless asked.
   VNA inserts the new row at the top, as the Toolkit does; the saved list
   reloads sorted by name), TLS checks
   in `TlsDialog`. Echo All (`view_echoall.py`) is the Toolkit's C-ECHO table.
+- Tag Lister and Tag Compare share the **⚑ Flag PHI** row (`phitags.classify`;
+  Compare's `DiffRow.vr` is A's VR, else B's).
 - Packaging is **onedir** by design (faster launch/close, room for bundled
   Tesseract / OHIF), unlike the Toolkit's onefile.
 
@@ -226,6 +228,9 @@ hooks or signing unless asked.
   `by_tag()` is counts only (tested: no values); `tag_findings()` /
   `write_tag_csv()` add the study, Patient ID and value per row (PHI: the
   By tag Study column and its user-saved Export CSV only, never the log).
+  A real-looking DOB is always REVIEW (no originals: a shifted DOB looks
+  real); `flag_dates` ("Also flag other dates") adds every other DA / DT.
+  Users accept DOBs by skipping (0010,0030).
   `scan()` reads on a spawn `ProcessPoolExecutor` (`default_workers()`, from
   `PROCESS_MIN` files, `CHUNK_FILES` per task, `known` sent once via the
   initializer): header parsing is GIL-bound, so threads were *slower* than

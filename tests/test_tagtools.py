@@ -315,3 +315,14 @@ def test_classify_private_and_overlay_and_freetext_are_possible():
 
 def test_classify_technical_tag_is_clear():
     assert phitags.classify(0x0028, 0x0010, "US", "Rows")[0] == phitags.CLEAR
+
+
+def test_diff_rows_carry_vr_for_phi_flagging():
+    a = compare.dataset_tags(make_ct(PatientName="DOE^JANE"))
+    b = compare.dataset_tags(make_ct(PatientName="DOE^JOHN"))
+    rows = {r.keyword: r for r in compare.diff_maps(a, b) if r.keyword}
+    name = rows["PatientName"]
+    assert name.vr == "PN"
+    assert phitags.classify(0x0010, 0x0010, name.vr, name.keyword)[0] == \
+        phitags.IDENTITY
+    assert rows["StudyDate"].vr == "DA"

@@ -28,7 +28,10 @@ direct identifiers, dates and UIDs, and review-worthy tags (PS3.15-based).
 Export a header to CSV.
 
 **Tag Compare** diffs two images, series or studies, e.g. an original against
-its de-identified copy. Either side can be a saved Tag Lister CSV.
+its de-identified copy. Either side can be a saved Tag Lister CSV. **⚑ Flag
+PHI** works as in Tag Lister: it adds a PHI column, colours the rows by
+category and shows only the types ticked, so with **Only differences** off
+you can see which identifying tags came through unchanged.
 
 Tag values stay on screen and in the CSVs you choose to save; they are never
 written to the log. (The Toolkit's IOD conformance check and DICOMDIR builder
