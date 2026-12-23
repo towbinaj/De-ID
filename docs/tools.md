@@ -47,3 +47,6 @@ Viewer's studies, Echo All's destinations and the Pseudonyms crosswalk.
   Lister), diff status (Tag Compare), residual PHI / review (Test on a sample),
   result status (Q/R De-ID), OK / FAIL (Echo All).
 - The tables follow Light / Dark appearance and the text size.
+- Tables with a bar underneath (Tag Lister, Tag Compare, Test on a sample,
+  PHI Scan, the PHI check details) widen each column to its longest text;
+  scroll sideways to read text that runs past the edge.

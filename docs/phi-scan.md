@@ -69,8 +69,15 @@ doesn't fit:
 - **Naming patterns:** what was learned per field, how many studies fit it,
   and your verdict.
 - **By tag:** every finding across the folder, with how many studies have
-  it. Select tags you know are fine and press **Skip selected tags**. The
-  skip list is remembered.
+  it and which (the study's Patient ID, or its UID if it has none; "+N more"
+  when several). Select tags you know are fine and press **Skip selected
+  tags**. The skip list is remembered. **Export CSV…** saves the rows shown
+  (after the filter box) with one line per study: result, tag, keyword,
+  reason, Patient ID, Study UID, the tag's **value** and the file. It holds
+  PHI, so you're asked first; it suggests the local `headerscan/` folder.
+
+Long text in any of these tables runs past the edge: scroll sideways with
+the bar under the table to read it.
 
 Confirming a pattern, skipping a tag or ticking Skip UIDs re-judges at once,
 without reading the folder again.

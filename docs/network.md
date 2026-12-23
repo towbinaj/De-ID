@@ -10,7 +10,8 @@ Laid out like the DICOM Toolkit's, and everything saves automatically:
   De-ID (below) and, while a run is going, Q/R De-ID from an archive set to
   C-MOVE. **C-MOVE listens on** is the address for the latter (all networks
   by default; see [qr-deid](qr-deid.md#c-get-or-c-move)).
-- **Destinations**, edited in place. **C-GET / C-MOVE** is how Q/R De-ID
+- **Destinations**, edited in place (**+ PACS / VNA** adds a row at the
+  top, as in the DICOM Toolkit). **C-GET / C-MOVE** is how Q/R De-ID
   retrieves from that archive. TLS certificate checks are under ⚙:
   outgoing TLS verifies the peer certificate by default, with optional
   hostname checking and certificate **pinning** per destination.

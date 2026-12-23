@@ -414,6 +414,9 @@ class StudyResult:
         return self.ids.get("PatientID") or self.uid
 
 
+_COUNT_SUFFIX = re.compile(r" \(\d+ (?:files|UIDs)\)$")
+
+
 class HeaderScan:
     """Read a folder once, then :meth:`judge` as often as the choices
     change."""
@@ -709,8 +712,7 @@ class HeaderScan:
         for st in self.studies.values():
             seen = set()
             for f in st.findings:
-                why = re.sub(r" \(\d+ (?:files|UIDs)\)$", "", f.reason)
-                k = (f.level, f.tag, why)
+                k = self.tag_key(f.level, f.tag, f.reason)
                 kws[k] = f.keyword
                 if k not in seen:
                     seen.add(k)
@@ -719,6 +721,49 @@ class HeaderScan:
                  "reason": why, "studies": n}
                 for (lvl, tag, why), n in sorted(
                     agg.items(), key=lambda kv: (-_RANK[kv[0][0]], -kv[1]))]
+
+    @staticmethod
+    def tag_key(level: str, tag: str, reason: str) -> tuple:
+        """How :meth:`by_tag` groups a finding: its per-study count
+        suffix ("(3 files)") dropped."""
+        return level, tag, _COUNT_SUFFIX.sub("", reason)
+
+    def tag_findings(self) -> list[dict]:
+        """Every judged finding with its study, one row per (finding, study),
+        in :meth:`by_tag` order. Holds PHI (patient IDs, values, file
+        paths): the screen and a CSV the user saves only, never the log."""
+        rank = {k: i for i, k in enumerate(
+            (r["level"], r["tag"], r["reason"]) for r in self.by_tag())}
+        out = []
+        for st in self.studies.values():
+            for f in st.findings:
+                key = self.tag_key(f.level, f.tag, f.reason)
+                out.append({"key": key, "level": f.level, "tag": f.tag,
+                            "keyword": f.keyword, "reason": f.reason,
+                            "study": st.label,
+                            "patient_id": st.ids.get("PatientID", ""),
+                            "study_uid": st.uid, "value": f.value,
+                            "file": f.file})
+        out.sort(key=lambda r: (rank.get(r["key"], len(rank)), r["study"]))
+        return out
+
+    def write_tag_csv(self, path, keys=None) -> int:
+        """The By tag findings, one row per study, with the tag value, to
+        ``path`` (a file the user chose). ``keys``: only these
+        :meth:`tag_key` groups (e.g. the rows shown). Returns rows written."""
+        n = 0
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["result", "tag", "keyword", "reason", "patient_id",
+                        "study_uid", "value", "file"])
+            for r in self.tag_findings():
+                if keys is not None and r["key"] not in keys:
+                    continue
+                w.writerow([LEVEL_LABELS[r["level"]], r["tag"], r["keyword"],
+                            r["reason"], r["patient_id"], r["study_uid"],
+                            r["value"], r["file"]])
+                n += 1
+        return n
 
     def write_reports(self, when: datetime | None = None) -> tuple[Path, Path]:
         """Overview (one row per study) and findings CSVs in the LOCAL

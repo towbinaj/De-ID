@@ -350,3 +350,29 @@ def test_mostly_one_value_is_still_a_constant(tmp_path):
                                                         False)
     st = _by_pid(sc)["OTHER-PID"]
     assert any("doesn't follow" in f.reason for f in st.findings)
+
+
+def test_by_tag_export_names_study_and_value(tmp_path):
+    base = _folder(tmp_path, n=8, extra=lambda i, k: (
+        {"StudyDescription": f"CALL 555-123-45{i:02d}"} if i in (2, 5) else {}))
+    sc = _scan(base)
+    rows = sc.tag_findings()
+    keys = {r["key"] for r in rows}
+    phone = [r for r in rows if "555-123-45" in r["value"]]
+    assert {r["patient_id"] for r in phone} == {"TR_002", "TR_005"}
+    # every by_tag group has its studies, and the counts agree
+    for t in sc.by_tag():
+        key = (t["level"], t["tag"], t["reason"])
+        assert key in keys
+        assert len({r["study_uid"] for r in rows if r["key"] == key}) == \
+            t["studies"]
+    out = tmp_path / "by-tag.csv"
+    n = sc.write_tag_csv(out)
+    got = list(csv.DictReader(open(out, encoding="utf-8")))
+    assert n == len(got) == len(rows)
+    assert {"patient_id", "study_uid", "value", "file"} <= set(got[0])
+    assert any(r["value"].startswith("CALL 555-123-45") for r in got)
+    one = next(iter(keys))
+    assert sc.write_tag_csv(out, {one}) == sum(r["key"] == one for r in rows)
+    # the counts-only roll-up still carries no values
+    assert "555" not in repr(sc.by_tag())
