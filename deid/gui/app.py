@@ -29,6 +29,7 @@ from .widgets import Tooltip
 from .view_deid import DeidentifyView
 from .view_projects import ProjectsView
 from .view_ondisk import OnDiskView
+from .view_pixeldeid import PixelDeidView
 from .view_qrdeid import QrDeidView
 from .view_phiscan import PhiScanView
 from .view_pseudonyms import PseudonymsView
@@ -44,7 +45,8 @@ from .view_compare import CompareView
 # collapsed from its header (remembered in ``Settings.nav_collapsed``).
 NAV_GROUPS = [
     ("PREPARE", [ProjectsView]),
-    ("RUN", [DeidentifyView, OnDiskView, QrDeidView, QueueView]),
+    ("RUN", [DeidentifyView, OnDiskView, PixelDeidView, QrDeidView,
+             QueueView]),
     ("CHECK", [PhiScanView, ViewerView, TagListView, CompareView]),
     ("DATA", [PseudonymsView]),
     ("CONFIG", [SettingsView, EchoAllView]),

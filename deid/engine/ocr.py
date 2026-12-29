@@ -98,6 +98,8 @@ def _run_tsv(exe: str, png_path: str) -> str:
     proc = subprocess.run(
         [exe, png_path, "stdout", "--psm", "11", "tsv"],
         capture_output=True, env=env, timeout=120, creationflags=_NO_WINDOW)
+    if proc.returncode:       # no output would otherwise read as "no text"
+        raise RuntimeError(f"tesseract exited with code {proc.returncode}")
     return proc.stdout.decode("utf-8", "replace")
 
 
@@ -572,6 +574,10 @@ def _write_back(ds, arr, ts) -> bool:
             ds.PhotometricInterpretation = "RGB"
             ds.PlanarConfiguration = 0
             ds.SamplesPerPixel = 3
+        elif arr.ndim >= 3 and int(getattr(ds, "PlanarConfiguration", 0) or 0):
+            # pixel_array is always colour-by-pixel; left at 1 (colour-by-
+            # plane) the header would scramble the image just written.
+            ds.PlanarConfiguration = 0
         return True
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR write-back failed: %s", exc)
@@ -856,7 +862,8 @@ def _mostly_inside(inner: tuple, outer: tuple, share: float = 0.6) -> bool:
 
 
 def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
-                    modalities=None, redact: bool = False) -> tuple[list, int]:
+                    modalities=None, redact: bool = False,
+                    errors: list | None = None) -> tuple[list, int]:
     """Single OCR pass: classify burned-in text and, if ``redact``, blank PHI.
 
     Returns ``(findings, redacted)``. ``findings`` are classify_words dicts
@@ -865,7 +872,8 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
     blacked out IN PLACE and ``redacted`` is the count; suspects are never
     auto-redacted (they need review). ``phi`` is built from ``ds`` if omitted.
     No-op when OCR is unavailable, the modality is filtered out, or pixels can't
-    be read.
+    be read; ``errors`` (a list) then receives the exception for the last case
+    and for a failed OCR, which otherwise look the same as "no text found".
     """
     if not _modality_ok(ds, modalities):
         return [], 0
@@ -881,6 +889,8 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
         arr = ds.pixel_array
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR skipped (cannot read pixels): %s", exc)
+        if errors is not None:
+            errors.append(exc)
         return [], 0
     rep, single = _representative_frame(arr)
     cross = str(getattr(ds, "Modality", "")).upper() in CROSS_SECTIONAL
@@ -893,6 +903,8 @@ def scan_and_redact(ds, phi=None, *, min_confidence: float = 0.5,
         fields = [] if cross else field_hits(rep, words)
     except Exception as exc:  # noqa: BLE001
         log.warning("OCR scan failed: %s", exc)
+        if errors is not None:
+            errors.append(exc)
         return [], 0
     if fields:
         # A read inside a blanked field, or the field's own label words, need
@@ -931,6 +943,26 @@ def scan_dataset(ds, phi=None, *, min_confidence: float = 0.5,
     """Classify burned-in text WITHOUT modifying pixels (read-only wrapper)."""
     return scan_and_redact(ds, phi, min_confidence=min_confidence,
                            modalities=modalities, redact=False)[0]
+
+
+def find_all_text(ds, *, min_confidence: float = 0.5,
+                  errors: list | None = None) -> list[dict]:
+    """Every text region ``redact_burned_in_text(mode="all")`` would blank, as
+    findings of category "text". Read-only; ``errors`` as scan_and_redact."""
+    try:
+        _ensure_transfer_syntax(ds)
+        rep, _single = _representative_frame(ds.pixel_array)
+        words = _ocr_words(rep, min_confidence)
+        cross = str(getattr(ds, "Modality", "")).upper() in CROSS_SECTIONAL
+        fields = [] if cross else field_hits(rep, words)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("OCR detection failed: %s", exc)
+        if errors is not None:
+            errors.append(exc)
+        return []
+    out = [dict(w, category="text") for w in words]
+    return out + [dict({k: v for k, v in f.items() if k != "label_box"},
+                       category="text") for f in fields]
 
 
 def redact_burned_in_text(ds, *, min_confidence: float = 0.5, modalities=None,

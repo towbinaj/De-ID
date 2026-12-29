@@ -1,15 +1,60 @@
-# Burned-in text: OCR and PHI Scan → Burned-in text
+# Burned-in text: Pixel De-ID, OCR and PHI Scan → Burned-in text
 
 Some PHI is not in the DICOM header at all but **burned into the pixels**:
 scanner overlays, screen captures, scanned documents, electronic face sheets.
-Tag de-identification cannot touch it. De-ID has three tools for it, used
-together:
+Tag de-identification cannot touch it. To clean the images and nothing else,
+use [**Pixel De-ID**](#pixel-de-id). As part of a wider de-id, there are three
+tools, used together:
 
 1. a **known-region pass** that blanks fixed rectangles for known devices;
 2. **OCR redaction** during a de-id run;
 3. **PHI Scan → Burned-in text** (the Pixel PHI Scan), a QA view to check a
    folder and fix what is found. Its **Headers** tab checks the DICOM headers
    of a de-identified folder: see [PHI Scan: headers](phi-scan.md).
+
+## Pixel De-ID
+
+**Run → Pixel De-ID** is the standalone tool: images in, blacked-out copies
+out. It uses no profile and **does not de-identify the DICOM headers**; run the
+output through [De-ID a Copy](de-identify.md) for that.
+
+1. **Choose** DICOM files, JPEG / PNG images, or a folder of them.
+2. **Black out** one of:
+   - **PHI found**: text that [counts as PHI](#what-counts-as-phi); other
+     name-like text ([suspects](#suspects)) is listed for you to decide;
+   - **All text**: everything OCR reads, scan settings included (on
+     CT / MR it may also take image texture it misreads as text);
+   - **Only boxes I draw**: no text search, no OCR engine needed.
+
+   **+ known device regions** adds the [known-region pass](#known-region-pass)
+   to any of them.
+3. Press **Find text** (or **Load images**). Nothing is written yet. The list
+   shows each study's findings; mark suspects **OK** (stays visible) or **PHI**
+   (blacked out). [**Edit redactions…**](#edit-redactions) works on every
+   series, also where no text was found: draw boxes, copy them to the rest of
+   the series, keep a finding visible, or exclude an image.
+4. Press **Write output**. If suspects are still undecided it asks what to do
+   with them.
+
+The output goes to `<input folder>_pixel-deid` unless you choose another
+folder, with the same layout and file names. It is the complete set: images
+with nothing to black out are copied unchanged (clear **Include unchanged
+images** to leave them out). You can keep editing and write again: each write
+starts from the originals, so a box you removed is really gone.
+
+**Files it could not check are listed and never written**: damaged files,
+pixels it can't decode, files on which OCR failed, and embedded documents
+(PDF). DICOM objects without an image (e.g. structured reports) are copied
+unchanged, and other files in the folder are left out.
+
+Good to know:
+
+- UIDs stay the same. The embedded thumbnail (Icon Image) of a blacked-out
+  image is removed, because it would still show the text.
+- On a multi-frame object OCR reads the first frame, and boxes apply to every
+  frame.
+- The findings report (PHI) is kept in the local data folder, as for the
+  [scan](#reports).
 
 ## Known-region pass
 

@@ -80,6 +80,7 @@ VIEW_COLORS: dict[str, str] = {
     "rules": "#d4a017",         # gold
     "pseudonyms": "#5aa9c9",    # cyan
     "ondisk": "#3fae9a",        # teal (De-ID in Place)
+    "pixeldeid": "#b06fc4",     # violet (Pixel De-ID)
     "qrdeid": "#d08b3e",        # amber (Q/R De-ID)
     "phiscan": "#c96f5a",       # terracotta (PHI inspection)
     "pixelscan": "#c96f5a",
