@@ -20,7 +20,8 @@ import customtkinter as ctk
 from .. import config, paths
 from ..model import Node, validate_aetitle
 from .base import View
-from .theme import SCALE_OPTIONS, apply_scale, scale_name, MUTED
+from .layout import fit_dialog
+from .theme import AUTO_SCALE, SCALE_OPTIONS, scale_name, MUTED
 from .widgets import PAD, Tooltip
 
 _RED = "#d9695f"
@@ -41,7 +42,7 @@ class TlsDialog(ctk.CTkToplevel):
         super().__init__(master)
         self.row = row
         self.title("TLS options")
-        self.geometry("440x260")
+        fit_dialog(self, 440, 260)
         self.transient(master.winfo_toplevel())
         self.grab_set()
         name = row.name.get().strip() or row.aet.get().strip() or "destination"
@@ -107,7 +108,7 @@ class WebDialog(ctk.CTkToplevel):
         super().__init__(master)
         self.row = row
         self.title("DICOMweb options")
-        self.geometry("470x430")
+        fit_dialog(self, 470, 430)
         self.transient(master.winfo_toplevel())
         self.grab_set()
         name = row.name.get().strip() or "destination"
@@ -418,11 +419,13 @@ class SettingsView(View):
         self.appearance.pack(side="left")
 
         c = f.row("Text size")
-        self.scale = ctk.CTkOptionMenu(c, width=90, values=list(SCALE_OPTIONS),
+        self.scale = ctk.CTkOptionMenu(c, width=90,
+                                       values=[AUTO_SCALE, *SCALE_OPTIONS],
                                        command=self._set_scale)
-        self.scale.set(scale_name(s.ui_scale))
+        self.scale.set(AUTO_SCALE if s.ui_scale_auto
+                       else scale_name(s.ui_scale))
         self.scale.pack(side="left")
-        ctk.CTkLabel(c, text="applies immediately", **_HINT).pack(
+        ctk.CTkLabel(c, text="Auto fits the text to the window", **_HINT).pack(
             side="left", padx=10)
 
         c = f.row("Bug report email")
@@ -755,7 +758,7 @@ class SettingsView(View):
         self._load_rows()
         self._reload_prefs_widgets()
         ctk.set_appearance_mode(self.app.settings.appearance)
-        apply_scale(self.app.settings.ui_scale)
+        self.app.refit()
         messagebox.showinfo(
             "Import complete",
             f"Destinations added: {summary['destinations_added']} "
@@ -767,7 +770,8 @@ class SettingsView(View):
         s = self.app.settings
         self._loaded = False
         self.appearance.set(s.appearance)
-        self.scale.set(scale_name(s.ui_scale))
+        self.scale.set(AUTO_SCALE if s.ui_scale_auto
+                       else scale_name(s.ui_scale))
         for entry, value in ((self.my_ae, s.my_aetitle),
                              (self.bug_email, s.bug_report_email),
                              (self.recv_ae, s.receiver_aetitle),
@@ -791,12 +795,11 @@ class SettingsView(View):
         self._flash("Saved")
 
     def _set_scale(self, name: str) -> None:
-        value = SCALE_OPTIONS.get(name, 1.15)
-        apply_scale(value)
-        from .table import restyle_all
-        self.after(50, restyle_all)            # table rows / fonts rescale too
-        self.app.settings.ui_scale = value
+        self.app.settings.ui_scale_auto = name == AUTO_SCALE
+        if name != AUTO_SCALE:
+            self.app.settings.ui_scale = SCALE_OPTIONS.get(name, 1.15)
         self.app.settings.save()
+        self.app.refit()
         self._flash("Saved")
 
     def _validate_my_ae(self) -> str:

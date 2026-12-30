@@ -8,6 +8,7 @@ import customtkinter as ctk
 MUTED = ("gray30", "gray74")
 
 DEFAULT_SCALE = 1.15
+AUTO_SCALE = "Auto"       # text size follows the window (layout.auto_scale)
 
 SCALE_OPTIONS: dict[str, float] = {
     "90%": 0.9,
@@ -27,8 +28,20 @@ def scale_name(value: float) -> str:
 
 
 def apply_scale(value: float) -> None:
-    """Scale every widget + font uniformly (CustomTkinter global setting)."""
-    ctk.set_widget_scaling(value)
+    """Scale every widget + font uniformly.
+
+    ``ctk.set_widget_scaling`` also re-applies every window's size, which pins
+    it for a second and can un-maximize it. Only widgets change size here, so
+    the windows (CTk / CTkToplevel) are left out.
+    """
+    tracker = ctk.ScalingTracker
+    tracker.widget_scaling = max(value, 0.4)
+    for window, callbacks in list(tracker.window_widgets_dict.items()):
+        dpi = tracker.window_dpi_scaling_dict[window]
+        for cb in list(callbacks):
+            if not isinstance(getattr(cb, "__self__", None),
+                              (ctk.CTk, ctk.CTkToplevel)):
+                cb(dpi * tracker.widget_scaling, dpi * tracker.window_scaling)
 
 
 def mono(size: int = 13) -> ctk.CTkFont:

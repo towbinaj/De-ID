@@ -24,6 +24,8 @@ from ..logging_setup import setup as setup_logging
 from ..project import ProjectStore
 from ..engine.pseudonyms import PseudonymIndex
 from . import icon as window_icon
+from .layout import (SIDEBAR_UNITS, auto_scale, dpi_scale, fit_dialog,
+                     fit_wraps, open_main, use_rail)
 from .theme import MUTED, apply_scale, view_color
 from .widgets import Tooltip
 from .view_deid import DeidentifyView
@@ -91,15 +93,18 @@ class App(*_APP_BASES):
 
         ctk.set_appearance_mode(self.settings.appearance)
         ctk.set_default_color_theme("blue")
-        apply_scale(self.settings.ui_scale)
-
         self.title(f"{APP_NAME}  v{__version__}")
-        self.minsize(880, 600)
-        if self.settings.window_geometry and self._geometry_on_screen(
-                self.settings.window_geometry):
-            self.geometry(self.settings.window_geometry)
-        else:
-            self.geometry("1060x740")
+        open_main(self, self.settings.window_geometry)
+        self._normal_geometry = self.geometry()   # size when not maximized
+        if self.settings.window_maximized:
+            # Once the main loop has shown the window (CTk hides it till then).
+            self.after(50, self._maximize)
+        self.update_idletasks()
+        self._rail = False                   # nav rail folded into a button
+        self._menu_open = False
+        self._fit_job = None
+        self._fitted: tuple | None = None    # (width, height, dpi) last fitted
+        apply_scale(self._wanted_scale())
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         window_icon.install(self)
@@ -108,6 +113,14 @@ class App(*_APP_BASES):
         self.grid_rowconfigure(0, weight=1)
 
         self._build_sidebar()
+        # Narrow window: this strip stands in for the sidebar, which then
+        # opens over the content.
+        self.rail = ctk.CTkFrame(self, width=48, corner_radius=0)
+        ctk.CTkButton(self.rail, text="☰", width=36, height=36,
+                      font=ctk.CTkFont(size=20), fg_color="transparent",
+                      text_color=("gray10", "gray90"),
+                      hover_color=("gray75", "gray25"),
+                      command=self.toggle_menu).pack(padx=6, pady=(14, 0))
 
         # Content area ---------------------------------------------------
         self.content = ctk.CTkFrame(self, fg_color="transparent")
@@ -129,6 +142,9 @@ class App(*_APP_BASES):
         last = _HOST_TABS.get(last, last)
         self.select(last if last in self._view_classes
                     else next(iter(self._view_classes)))
+        self.refit()
+        self.bind("<Configure>", self._on_configure, add="+")
+        self.bind("<Escape>", lambda _e: self._close_menu(), add="+")
 
         # Delete local De-ID in Place indexes / held-study reports (PHI) that have
         # gone unused for 30 days. Off the UI thread; counts only in the log.
@@ -266,7 +282,7 @@ class App(*_APP_BASES):
         from .. import updater
         top = ctk.CTkToplevel(self)
         top.title("Updating")
-        top.geometry("360x110")
+        fit_dialog(top, 360, 110)
         top.transient(self)
         ctk.CTkLabel(top, text=label).pack(pady=(18, 6))
         bar = ctk.CTkProgressBar(top, width=300)
@@ -302,7 +318,7 @@ class App(*_APP_BASES):
 
     # -- sidebar ---------------------------------------------------------
     def _build_sidebar(self) -> None:
-        self.sidebar = ctk.CTkFrame(self, width=220, corner_radius=0)
+        self.sidebar = ctk.CTkFrame(self, width=SIDEBAR_UNITS, corner_radius=0)
         self.sidebar.grid(row=0, column=0, rowspan=2, sticky="nsew")
         ctk.CTkLabel(self.sidebar, text="De-ID",
                      font=ctk.CTkFont(size=26, weight="bold"),
@@ -424,6 +440,81 @@ class App(*_APP_BASES):
             self.settings.nav_collapsed = closed
             self.settings.save()
 
+    # -- fitting the window ----------------------------------------------
+    def _logical_size(self) -> tuple[float, float]:
+        d = dpi_scale(self)
+        return self.winfo_width() / d, self.winfo_height() / d
+
+    def _maximize(self) -> None:
+        try:
+            self.state("zoomed")
+        except Exception:  # noqa: BLE001 - not supported on this system
+            pass
+
+    def _wanted_scale(self) -> float:
+        if not self.settings.ui_scale_auto:
+            return self.settings.ui_scale
+        current = (ctk.ScalingTracker.widget_scaling if self._fitted else None)
+        return auto_scale(*self._logical_size(), current)
+
+    def _on_configure(self, event) -> None:
+        """The window was resized, maximized or moved to another display."""
+        if event.widget is not self:
+            return
+        if self.state() == "normal":
+            self._normal_geometry = self.geometry()
+        if (self.winfo_width(), self.winfo_height(),
+                dpi_scale(self)) == self._fitted:
+            return
+        # Re-laying out is not cheap: wait until the drag rests.
+        if self._fit_job is not None:
+            self.after_cancel(self._fit_job)
+        self._fit_job = self.after(200, self.refit)
+
+    def refit(self) -> None:
+        """Match text size, nav rail and wrapped text to the window."""
+        self._fit_job = None
+        scale = self._wanted_scale()
+        self._fitted = (self.winfo_width(), self.winfo_height(),
+                        dpi_scale(self))
+        if abs(scale - ctk.ScalingTracker.widget_scaling) > 0.001:
+            apply_scale(scale)
+            from .table import restyle_all
+            self.after(50, restyle_all)      # table rows / fonts rescale too
+        self._set_rail(use_rail(self._logical_size()[0], scale))
+        self.after(80, self._fit_view)
+
+    def _fit_view(self) -> None:
+        view = self.views.get(self._current)
+        if view is not None and view.winfo_exists():
+            fit_wraps(view)
+
+    def _set_rail(self, on: bool) -> None:
+        if on == self._rail:
+            return
+        self._rail = on
+        self._close_menu()
+        if on:
+            self.sidebar.grid_remove()
+            self.rail.grid(row=0, column=0, rowspan=2, sticky="nsew")
+        else:
+            self.rail.grid_remove()
+            self.sidebar.grid()
+
+    def toggle_menu(self) -> None:
+        """Open / close the nav rail over the content (narrow windows)."""
+        if self._menu_open:
+            self._close_menu()
+        elif self._rail:
+            self._menu_open = True
+            self.sidebar.place(x=48, y=0, relheight=1)
+            self.sidebar.lift()
+
+    def _close_menu(self) -> None:
+        if self._menu_open:
+            self._menu_open = False
+            self.sidebar.place_forget()
+
     # -- view switching --------------------------------------------------
     def _ensure_view(self, key: str):
         view = self.views.get(key)
@@ -447,6 +538,7 @@ class App(*_APP_BASES):
                 host.show_tab(key)
             return
         self._current = key
+        self._close_menu()
         view = self._ensure_view(key)
         if view is None:
             return
@@ -457,6 +549,7 @@ class App(*_APP_BASES):
         view.tkraise()
         if hasattr(view, "on_show"):
             view.on_show()
+        self.after(80, self._fit_view)
         for k, btn in self._buttons.items():
             btn.configure(fg_color=("gray80", "gray28") if k == key
                           else "transparent")
@@ -528,15 +621,6 @@ class App(*_APP_BASES):
         from .bugreport import BugReportDialog
         BugReportDialog(self)
 
-    def _geometry_on_screen(self, geo: str) -> bool:
-        import re
-        m = re.match(r"\d+x\d+([+-]\d+)([+-]\d+)$", geo)
-        if not m:
-            return False
-        x, y = int(m.group(1)), int(m.group(2))
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        return -50 <= x <= sw - 100 and -20 <= y <= sh - 100
-
     def _on_close(self) -> None:
         rv = self.views.get("ondisk")
         if rv is not None and getattr(rv, "running", False):
@@ -548,7 +632,8 @@ class App(*_APP_BASES):
                     "you resume from the folder's log.", parent=self):
                 return
         try:
-            self.settings.window_geometry = self.geometry()
+            self.settings.window_geometry = self._normal_geometry
+            self.settings.window_maximized = self.state() == "zoomed"
             self.settings.last_view = getattr(self, "_current", "")
             self.settings.save()
         except Exception:  # noqa: BLE001

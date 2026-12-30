@@ -19,12 +19,12 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from .layout import fit_dialog
 from .theme import MUTED
 from .widgets import PAD
 
-# Cap the on-screen image; boxes are always stored in original pixel coordinates
-# so the redaction stays exact regardless of this display scaling.
-_MAX_W, _MAX_H = 960, 620
+# The image is shown as large as the window allows; boxes are always stored in
+# original pixel coordinates, so redaction is exact at any display size.
 _MAX_UPSCALE = 3.0        # small frames (e.g. 256px MR) are enlarged to draw on
 _BOX_COLOR = "#e05a5a"
 _SEL_COLOR = "#ffd84d"    # the selected box (click a box to select it)
@@ -165,10 +165,19 @@ class BoxEditor(ctk.CTkToplevel):
         ctk.CTkLabel(jump, text="Go to image:").pack(side="right",
                                                      padx=(PAD, 4))
 
-        self.canvas = tk.Canvas(self, width=_MAX_W // 2, height=_MAX_H // 2,
-                                highlightthickness=0, cursor="crosshair",
-                                background="#111111")
-        self.canvas.grid(row=3, column=0, padx=PAD, pady=4)
+        # The stage takes the window's spare room; the canvas inside it is
+        # exactly the image, so every canvas point is an image point.
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(3, weight=1)
+        self.stage = tk.Frame(self, width=480, height=310,
+                              background="#111111")
+        self.stage.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=4)
+        self.canvas = tk.Canvas(self.stage, highlightthickness=0,
+                                cursor="crosshair", background="#111111")
+        self.canvas.place(relx=0.5, rely=0.5, anchor="center")
+        self._img = None
+        self._fit_job = None
+        self.stage.bind("<Configure>", self._on_stage)
         self.canvas.bind("<ButtonPress-1>", self._on_press)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
@@ -201,6 +210,8 @@ class BoxEditor(ctk.CTkToplevel):
         self.count_lbl.grid(row=5, column=0, sticky="ew", padx=PAD,
                             pady=(0, PAD))
 
+        fit_dialog(self, 1180, 940)
+        self.update_idletasks()              # the stage gets its real size
         if not self._load():
             self.after(0, self.destroy)
             return
@@ -230,11 +241,8 @@ class BoxEditor(ctk.CTkToplevel):
             return False
         self._img_w, self._img_h = w, h
         self._sizes[self._path] = (w, h)
-        self._scale = min(_MAX_W / w, _MAX_H / h, _MAX_UPSCALE)
-        dw, dh = max(1, round(w * self._scale)), max(1, round(h * self._scale))
-        from PIL import ImageTk
-        self._photo = ImageTk.PhotoImage(img.resize((dw, dh)))
-        self.canvas.configure(width=dw, height=dh)
+        self._img = img
+        self._fit_image()
         self.drop_var.set(self._entry["drop"])
         self.whole_btn.configure(text="Undo whole image"
                                  if self._entry["redact_all"]
@@ -254,6 +262,33 @@ class BoxEditor(ctk.CTkToplevel):
         self._sel = self._fsel = None
         self._redraw()
         return True
+
+    def _fit_image(self) -> None:
+        """Scale the current image to the stage."""
+        from PIL import ImageTk
+        w, h = self._img_w, self._img_h
+        self._scale = min(max(50, self.stage.winfo_width()) / w,
+                          max(50, self.stage.winfo_height()) / h,
+                          _MAX_UPSCALE)
+        dw, dh = max(1, int(w * self._scale)), max(1, int(h * self._scale))
+        self._photo = ImageTk.PhotoImage(self._img.resize((dw, dh)))
+        self.canvas.configure(width=dw, height=dh)
+
+    def _on_stage(self, _e) -> None:
+        """The window was resized: refit once it rests."""
+        if self._fit_job is not None:
+            self.after_cancel(self._fit_job)
+        self._fit_job = self.after(100, self._refit)
+
+    def _refit(self) -> None:
+        self._fit_job = None
+        if self._img is None:
+            return
+        if self._temp is not None:           # mid-drag: after the release
+            self._on_stage(None)
+            return
+        self._fit_image()
+        self._redraw()
 
     def _pick_series(self, label: str) -> None:
         """Show another series, at its first image with an OCR finding."""

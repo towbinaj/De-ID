@@ -132,6 +132,7 @@ Each series has **Edit redactions…**, a manual fallback for burned-in PHI too
 faint for OCR to read (e.g. gray-on-gray face sheets). In it you can **draw
 redaction boxes**, blank a **whole image**, or **exclude an object**.
 
+- The window can be resized; the image grows with it.
 - Every image of the series is shown: ◀ / ▶ or the arrow keys (PgUp / PgDn
   jump 10), drag the slider, or type a number in **Go to image**. OCR finds
   are outlined.

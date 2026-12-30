@@ -25,6 +25,7 @@ from ..engine import profilebuilder as pb
 from ..logging_setup import get_logger
 from .base import View
 from .table import SortableTable
+from .layout import fit_dialog
 from .theme import MUTED
 from .widgets import run_threaded, PAD
 
@@ -730,9 +731,7 @@ class ProfileBuilderView(View):
         top = ctk.CTkToplevel(self)
         top.title("Unsaved changes")
         top.transient(self.winfo_toplevel())
-        root = self.winfo_toplevel()
-        top.geometry(f"760x380+{root.winfo_rootx() + 260}+"
-                     f"{root.winfo_rooty() + 160}")
+        fit_dialog(top, 760, 380)
         top.grid_columnconfigure(0, weight=1)
         top.grid_rowconfigure(1, weight=1)
         name = self._baseline.name if self._baseline else ""

@@ -33,7 +33,9 @@ class Settings:
     # GUI state.
     appearance: str = "System"          # System | Light | Dark
     ui_scale: float = 1.15
+    ui_scale_auto: bool = True          # text size follows the window
     window_geometry: str = ""
+    window_maximized: bool = False
     last_view: str = "projects"
     # Nav-rail groups the user collapsed (by group label, e.g. "CONFIG").
     nav_collapsed: list = field(default_factory=list)
@@ -59,6 +61,10 @@ class Settings:
                 for k in cls.__dataclass_fields__:
                     if k in d:
                         setattr(s, k, d[k])
+                # Saved before Auto existed: a size someone chose stays.
+                if ("ui_scale_auto" not in d
+                        and d.get("ui_scale", 1.15) != 1.15):
+                    s.ui_scale_auto = False
                 return s
             except (json.JSONDecodeError, OSError, TypeError, ValueError):
                 pass
