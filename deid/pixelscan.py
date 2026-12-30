@@ -539,6 +539,10 @@ def write_findings_csv(studies: list[StudyReport], path,
                     for f in inst.findings:
                         y0, y1, x0, x1 = f["box"]
                         is_phi = f["category"] in PHI_CATEGORIES
+                        # "blanked" is set by Pixel De-ID, "cleaned" by the scan.
+                        done = (f["blanked"] if "blanked" in f else
+                                f.get("cleaned") or (is_phi and inst.redacted
+                                                     and not f.get("ignored")))
                         key = adjudication_key(st.study_uid, se.series_uid,
                                                f["category"], f["text"])
                         w.writerow(excel_row([
@@ -546,7 +550,7 @@ def write_findings_csv(studies: list[StudyReport], path,
                             se.series_desc, inst.sop, inst.modality,
                             f["category"], f["text"], f"{f['conf']:.0f}",
                             f"{x0},{y0},{x1},{y1}",
-                            "yes" if (is_phi and inst.redacted) else "",
+                            "yes" if done else "",
                             inst.out_path, adj.get(key, "")]))
                         n += 1
     return n

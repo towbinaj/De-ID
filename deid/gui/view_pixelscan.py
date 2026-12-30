@@ -25,7 +25,8 @@ _STATUS_COLOR = {
     pixelscan.STATUS_CORRECTED: "#4f9dde",
     pixelscan.STATUS_REVIEW: "#e05a5a",
 }
-_CAT_LABEL = {"name": "NAME", "id": "ID", "date": "DATE", "suspect": "review"}
+_CAT_LABEL = {"name": "NAME", "id": "ID", "date": "DATE", "suspect": "review",
+              "region": "REGION", "text": "TEXT"}
 # Adjudication row colors: undecided (amber), OK/not-PHI (green), confirmed PHI.
 _ADJ_UNDECIDED = "#e0a05a"
 _ADJ_OK = "#5cb85c"
@@ -40,6 +41,12 @@ class PixelScanView(View):
     description = ("Check studies for burned-in PHI and optionally redact it. "
                    "Source files are never changed; corrected copies are "
                    "written separately.")
+    # Group headings in an expanded study (Pixel De-ID words its own).
+    REVIEW_NOTE = ("Needs review  —  click OK (not PHI) or PHI (confirmed) "
+                   "on each item. Edit redactions… draws boxes, blanks the "
+                   "image or excludes it")
+    MATCHED_NOTE = ("Matched PHI (header or label)  —  Redact PHI blacks "
+                    "out any not yet marked redacted")
 
     def build(self) -> None:
         self.files: list[Path] = []
@@ -451,13 +458,10 @@ class PixelScanView(View):
             if matched:
                 handled_series.append((se, matched))
         self._render_group(
-            parent, st, "Needs review  —  click OK (not PHI) or PHI (confirmed) "
-            "on each item. Edit redactions… draws boxes, blanks the image or "
-            "excludes it", _STATUS_COLOR[pixelscan.STATUS_REVIEW],
+            parent, st, self.REVIEW_NOTE, _STATUS_COLOR[pixelscan.STATUS_REVIEW],
             review_series, review=True)
         self._render_group(
-            parent, st, "Matched PHI (header or label)  —  Redact PHI blacks "
-            "out any not yet marked redacted",
+            parent, st, self.MATCHED_NOTE,
             _STATUS_COLOR[pixelscan.STATUS_CORRECTED], handled_series,
             review=False)
 
@@ -604,7 +608,7 @@ class PixelScanView(View):
             {i.path: self._manual[i.path] for i in every
              if i.path in self._manual},
             {i.path: i.findings for i in every}, start, series,
-            {i.path: i.out_path for i in every if i.out_path})
+            self._editor_display(every))
         if result is None:                       # cancelled
             return
         owner = {}
@@ -620,6 +624,11 @@ class PixelScanView(View):
                 self._manual.pop(path, None)
         self._update_adj_counter()
         self._render()
+
+    @staticmethod
+    def _editor_display(insts) -> dict:
+        """What the editor shows instead of the original: corrected copies."""
+        return {i.path: i.out_path for i in insts if i.out_path}
 
     def _apply_ignored(self, st, se, inst, ignored: set) -> None:
         """Record which OCR findings the user chose not to redact in the

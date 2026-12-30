@@ -115,7 +115,7 @@ hooks or signing unless asked.
   `toolkit_import.py`, `support.py` (scrub + bug report), `logging_setup.py`,
   `pixelscan.py` + `imagefile.py` (PHI Scan → Burned-in text, incl. plain
   JPEG / PNG),
-  `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
+  `pixeldeid.py` (Pixel De-ID, below), `ohif.py` (local OHIF server + dicomjson manifest; `study_url` takes one UID
   or a list), `updater.py`, `components.py` (bundled components + `missing()`), `queue.py`, `net/` (`scu.py` echo / find / get /
   store, `scp.py` inbox, `tls.py` contexts, `dicomweb.py` QIDO / WADO / STOW),
   `secretstore.py` (DPAPI for DICOMweb passwords / tokens). `main.py` also has the `apply-update` CLI verb that
@@ -129,7 +129,7 @@ hooks or signing unless asked.
   `cli/`. `check_bundle.py` runs `De-ID-cli.exe profiles` in CI.
 - `deid/gui/`: `app.py` nav-rail shell + `view_*.py`; the rail is grouped in
   `app.NAV_GROUPS` (Prepare: Profiles | Run: De-ID a Copy · De-ID in Place ·
-  Q/R De-ID · Receive & De-ID | Check: PHI Scan · Viewer · Tag Lister · Tag
+  Pixel De-ID · Q/R De-ID · Receive & De-ID | Check: PHI Scan · Viewer · Tag Lister · Tag
   Compare | Data: Pseudonyms | Config: Settings · Echo All). Group headers
   collapse / expand (`Settings.nav_collapsed`); the group holding the open
   view always stays expanded. The rail scrolls on short windows; build panels lazily; keep heavy work off the
@@ -239,6 +239,15 @@ hooks or signing unless asked.
   `multiprocessing.freeze_support()` first thing in `main.py`'s `__main__`
   (else each worker re-launches the app); `main.py selfcheck-pool` runs a
   pooled scan, and `check_bundle.py` runs it in both built exes.
+- **Pixel De-ID** (`pixeldeid.py`, `view_pixeldeid.py`, key `pixeldeid`): the
+  standalone pixel-only tool; no profile, headers untouched. `PixelDeidView`
+  subclasses `PixelScanView` for the review list / editor / viewer, but the
+  flow differs: `find()` is read-only, `write()` writes the complete set and
+  always from the ORIGINALS (so edits can be undone; the scan stacks on its
+  corrected copies). A file that could not be checked goes to
+  `Found.problems` and is never written: `scan_and_redact(errors=)` /
+  `find_all_text(errors=)` tell a failed OCR / decode from "no text".
+  `decision()` is the one place that says whether a finding is blacked out.
 - **Report CSVs for people** (PHI Scan, Burned-in text, PHI check) write data
   rows through `engine/csvtext.excel_row`: `="…"` for cells Excel would turn
   into numbers (tags, leading-zero / 16+ digit IDs, digit lists) and a `'`
