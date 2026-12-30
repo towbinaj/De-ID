@@ -97,6 +97,8 @@ def import_settings(folder) -> list[str]:
         if key in raw and raw[key] not in (None, ""):
             setattr(s, key, raw[key])
             applied.append(key)
+    if "ui_scale" in applied:
+        s.ui_scale_auto = False
     if applied:
         s.save()
     return applied

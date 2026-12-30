@@ -10,6 +10,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from .. import support
+from .layout import fit_dialog
 from .widgets import PAD
 
 
@@ -18,7 +19,7 @@ class BugReportDialog(ctk.CTkToplevel):
         super().__init__(app)
         self.app = app
         self.title("Report a Bug")
-        self.geometry("560x440")
+        fit_dialog(self, 560, 440)
         self.transient(app)
         self.grab_set()
 

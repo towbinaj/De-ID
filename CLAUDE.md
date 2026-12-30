@@ -161,6 +161,14 @@ hooks or signing unless asked.
     Stop, progress bars, status + detail lines, an `extra` slot for
     view-specific buttons); `set_control(RunControl)` wires Pause / Resume.
     De-ID a Copy passes `bars=()` because `BatchRunner` shows progress.
+  - **Fitting the window** (`layout.py`): `App.refit()` (debounced on
+    `<Configure>`) picks the Auto text size (`Settings.ui_scale_auto`), folds
+    the nav rail into ☰ when under `FULL_UNITS`, and re-wraps the open view's
+    labels (`fit_wraps`). Views must therefore fit `COMPACT_UNITS` minus the
+    48-unit strip (about 925 units) with no cut-off controls. Size dialogs
+    with `layout.fit_dialog(top, w, h)`, never `geometry("WxH")`. Change text
+    size only through `theme.apply_scale`: `ctk.set_widget_scaling` also
+    resizes every window and can un-maximize it.
   Also `table.py`, `boxeditor.py` (manual redaction boxes), `bugreport.py`,
   `icon.py` (window / dialog icon from `assets/icon.ico|png`, drawn by
   `scripts/make_icon.py`; ICO frames must stay BMP for Tk), `theme.py`.

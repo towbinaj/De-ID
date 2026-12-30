@@ -29,6 +29,7 @@ from ..engine.ondisk import RunControl
 from .base import View
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
+from .layout import fit_dialog
 from .theme import MUTED
 from .table import SortableTable
 from .widgets import PAD, DestinationPicker, LogBox
@@ -73,7 +74,7 @@ class NamingDialog(ctk.CTkToplevel):
         super().__init__(view)
         self.view, self.project = view, project
         self.title(f"Naming schema — {project.name}")
-        self.geometry("640x600")
+        fit_dialog(self, 640, 600)
         self.transient(view.winfo_toplevel())
         s = nm.NamingSchema.from_dict(project.naming)
         f = ctk.CTkScrollableFrame(self)

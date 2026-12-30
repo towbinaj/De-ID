@@ -17,6 +17,7 @@ import customtkinter as ctk
 from ..engine import phicheck
 from . import icon as window_icon
 from .table import SortableTable
+from .layout import fit_dialog
 from .theme import MUTED
 from .widgets import PAD
 
@@ -110,7 +111,7 @@ class PhiCheckDialog(ctk.CTkToplevel):
                  report: Path | None = None):
         super().__init__(parent)
         self.title("PHI check")
-        self.geometry("980x600")
+        fit_dialog(self, 980, 600)
         self.transient(parent)
         window_icon.apply(self)
         self.grid_columnconfigure(0, weight=1)
