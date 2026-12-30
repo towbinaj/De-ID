@@ -92,18 +92,19 @@ re-judges at once, without reading the folder again.
 
 ## Big folders
 
-- Headers only, never pixels. A big folder (200+ files) is read on several
-  worker processes (one fewer than the processor cores, up to 8), so the cores
-  work at once. Pause and Stop work as in the other run screens; a stopped
-  scan shows partial results.
+- **Speed.** *Finding* lists the folder (Quick also opens three files per
+  folder); *Reading* opens each file once, reads the header and stops before
+  the pixels. Files of a series repeat most of their header, so only values
+  not seen before are decoded. Longer scans use several worker processes (one
+  fewer than the processor cores, up to 8); files that are slow to open (a
+  network share) are opened several at a time.
+- Pause and Stop work as in the other run screens; a stopped scan shows
+  partial results.
+- A tag whose value is damaged is listed for review, and the scan goes on.
 - **Quick** reads the first, middle and last file of each folder. A folder
   is usually one series, whose headers barely differ. Finding the files is
   quick too: only those three per folder are opened (every file in a
   folder that also holds non-DICOM files).
-- Before reading, the scan lists the folder and checks which files are
-  DICOM, showing the count as it goes. On a network share, where every file
-  costs a round trip to the server, these checks run in parallel; on a
-  local disk they don't need to.
 - The tables keep the first findings when there are very many, but the
   counts stay exact.
 

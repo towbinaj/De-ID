@@ -108,7 +108,7 @@ def _selfcheck_pool() -> int:
             ds.file_meta.MediaStorageSOPClassUID = CTImageStorage
             ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
             ds.save_as(Path(d) / f"{i:03d}.dcm", enforce_file_format=True)
-        hs.PROCESS_MIN, hs.CHUNK_FILES = 1, 5
+        hs.POOL_WORTH, hs.CHUNK_FILES = 0, 5
         sc = hs.HeaderScan(workers=2)
         sc.scan(sorted(Path(d).glob("*.dcm")), Path(d))
     ok = sc.parallel and sc.files_read == n
