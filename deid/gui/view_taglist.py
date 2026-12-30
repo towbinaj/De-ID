@@ -21,6 +21,7 @@ import customtkinter as ctk
 from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
+from .panes import PaneStack
 from .theme import MUTED
 from .table import SortableTable
 from .widgets import run_threaded, toggle_row, PAD
@@ -55,11 +56,14 @@ class TagListView(View):
         self._idx = 0
 
         b = self.body
-        b.grid_rowconfigure(6, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "taglist")
+        stack.grid(row=0, column=0, sticky="nsew")
+        head = stack.bar()
 
-        bar = ctk.CTkFrame(b, border_width=2,
+        bar = ctk.CTkFrame(head, border_width=2,
                            border_color=("gray60", "gray45"), corner_radius=10)
-        bar.grid(row=0, column=0, sticky="ew", padx=PAD, pady=PAD)
+        bar.grid(row=0, column=0, sticky="ew", pady=PAD)
         ctk.CTkButton(bar, text="Open file…", width=100,
                       command=self._open).pack(side="left", padx=6, pady=8)
         ctk.CTkButton(bar, text="Open folder…", width=110,
@@ -90,8 +94,9 @@ class TagListView(View):
             self.path_lbl.configure(text="")
 
         # Search across any column (tag, VR, keyword, value, class).
-        sb = ctk.CTkFrame(b, fg_color="transparent")
-        sb.grid(row=1, column=0, sticky="ew", padx=PAD)
+        sb = ctk.CTkFrame(head, fg_color="transparent")
+        sb.grid(row=1, column=0, sticky="ew")
+        filters = stack.add("filters", "Filters")
         sb.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(sb, text="Search").grid(row=0, column=0, padx=(0, PAD))
         self.search = ctk.CTkEntry(
@@ -103,20 +108,20 @@ class TagListView(View):
         self.match_lbl.grid(row=0, column=2, padx=PAD)
 
         cb_row, self.class_vars = toggle_row(
-            b, "Class:", [(c, _SHORT.get(c, c)) for c in tagclass.CLASSES],
+            filters, "Class:", [(c, _SHORT.get(c, c)) for c in tagclass.CLASSES],
             self._render,
             all_none=True)
-        cb_row.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        cb_row.grid(row=2, column=0, sticky="ew", pady=(2, 0))
 
         vb, self.status_vars = toggle_row(
-            b, "VR status:",
+            filters, "VR status:",
             [(k, f"{validity.ICONS[k]} {validity.LABELS[k]}")
              for k in validity.CATEGORIES], self._render)
-        vb.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        vb.grid(row=3, column=0, sticky="ew", pady=(2, 0))
 
         # PHI flagging: mark tags that carry identity, filtered to chosen types.
-        pb = ctk.CTkFrame(b, fg_color="transparent")
-        pb.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        pb = ctk.CTkFrame(filters, fg_color="transparent")
+        pb.grid(row=4, column=0, sticky="ew", pady=(2, 0))
         self.phi_chk = ctk.CTkCheckBox(pb, text="⚑ Flag PHI",
                                        command=self._render)
         self.phi_chk.pack(side="left", padx=(0, PAD))
@@ -132,14 +137,16 @@ class TagListView(View):
 
         # Summary strip (PHI legend / messages) above the shared table. Tag
         # values live only in the table - never mirrored to the log file.
-        self.summary = ctk.CTkLabel(b, text="", text_color=MUTED, anchor="w",
+        res = stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(1, weight=1)
+        self.summary = ctk.CTkLabel(res, text="", text_color=MUTED, anchor="w",
                                     justify="left")
-        self.summary.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(4, 0))
-        self.table = SortableTable(b, _COLS, filter_box=False,
+        self.summary.grid(row=0, column=0, sticky="ew")
+        self.table = SortableTable(res, _COLS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    height=16, hscroll=True)
         self.table.stretch_column("value")
-        self.table.grid(row=6, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
+        self.table.grid(row=1, column=0, sticky="nsew", pady=(2, 4))
         for key, col in validity.COLORS.items():
             if col:
                 self.table.tag_style(f"st_{key}", foreground=col)

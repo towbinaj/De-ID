@@ -59,15 +59,19 @@ class BatchRunner:
         self._on_done = None
 
     # -- widgets ---------------------------------------------------------
-    def build(self, parent) -> ctk.CTkFrame:
+    def build(self, parent, options_parent, results_parent,
+              on_attention=lambda: None) -> ctk.CTkFrame:
+        """Progress goes in the returned frame, "Log every file" is packed
+        in ``options_parent`` and the failures list with its buttons goes in
+        ``results_parent``; ``on_attention`` runs when a row is added."""
+        self._on_attention = on_attention
         f = ctk.CTkFrame(parent, fg_color="transparent")
         f.grid_columnconfigure(0, weight=1)
-        f.grid_rowconfigure(5, weight=1)
 
-        bar = ctk.CTkFrame(f, fg_color="transparent")
-        bar.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        self.verbose = ctk.CTkCheckBox(bar, text="Log every file")
-        self.verbose.pack(side="left")
+        self.verbose = ctk.CTkCheckBox(options_parent, text="Log every file")
+        self.verbose.pack(side="right")
+        bar = ctk.CTkFrame(results_parent, fg_color="transparent")
+        bar.grid(row=1, column=0, sticky="ew", pady=(0, 4))
         self.save_btn = ctk.CTkButton(bar, text="Save failures CSV...",
                                       width=150, state="disabled",
                                       command=self._save_failures)
@@ -83,15 +87,20 @@ class BatchRunner:
             f, text="Idle.", anchor="w",
             font=ctk.CTkFont(size=14, weight="bold"))
         self.status_lbl.grid(row=2, column=0, sticky="w")
-        self.detail_lbl = ctk.CTkLabel(f, text="", anchor="w",
-                                       text_color=MUTED)
-        self.detail_lbl.grid(row=3, column=0, sticky="w")
+        # Folder counts, then the current file in what room is left. Shown
+        # from the first run on.
+        self._counts = ctk.CTkFrame(f, fg_color="transparent")
+        self._counts.grid_columnconfigure(1, weight=1)
         self.summary_lbl = ctk.CTkLabel(
-            f, text="", anchor="w", font=ctk.CTkFont(size=13, weight="bold"))
-        self.summary_lbl.grid(row=4, column=0, sticky="w", pady=(4, 0))
-        self.results = ctk.CTkScrollableFrame(
-            f, label_text="Folders needing attention (failures)")
-        self.results.grid(row=5, column=0, sticky="nsew", pady=(2, 0))
+            self._counts, text="", anchor="w",
+            font=ctk.CTkFont(size=13, weight="bold"))
+        self.summary_lbl.grid(row=0, column=0, sticky="w")
+        self.detail_lbl = ctk.CTkLabel(self._counts, text="", anchor="w",
+                                       text_color=MUTED)
+        self.detail_lbl.grid(row=0, column=1, sticky="ew", padx=(PAD * 2, 0))
+        results_parent.grid_rowconfigure(0, weight=1)
+        self.results = ctk.CTkScrollableFrame(results_parent, height=60)
+        self.results.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
         self.results.grid_columnconfigure(0, weight=1)
         self._result_rows: dict = {}
         self.frame = f
@@ -119,6 +128,7 @@ class BatchRunner:
             w.destroy()
         self._result_rows = {}
         self.summary_lbl.configure(text="")
+        self._counts.grid(row=3, column=0, sticky="ew")
         self.save_btn.configure(state="disabled")
 
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -285,6 +295,7 @@ class BatchRunner:
         text = f"{Path(folder).name}    {self.verb} {ok}, failed {failed}"
         existing = self._result_rows.get(folder)
         if existing is None:
+            self._on_attention()
             lbl = ctk.CTkLabel(self.results, text=text, anchor="w",
                                text_color="#d9695f")
             lbl.grid(sticky="ew", padx=4, pady=1)

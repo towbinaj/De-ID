@@ -17,6 +17,7 @@ import customtkinter as ctk
 from .. import paths, pixelscan, imagefile
 from ..engine import fileops, ocr
 from .base import View
+from .panes import PaneStack
 from .theme import MUTED
 from .widgets import PAD, build_drop_zone, run_threaded, section
 
@@ -71,20 +72,21 @@ class PixelScanView(View):
         except Exception:  # noqa: BLE001
             self._ohif_ok = False
 
-        self.body.grid_rowconfigure(7, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
-        section(self.body, "1.  Choose files or a folder").grid(
-            row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+        stack = PaneStack(self.body, self.app, "pixelscan")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        setup = stack.add("setup", "Files and options")
         zone, self.count_lbl = build_drop_zone(
-            self.app, self.body, self._on_drop, "Scan",
+            self.app, setup, self._on_drop, "Scan",
             [("Add files...", self._add_files, 120),
              ("Add folder...", self._add_folder, 120),
              ("Clear", self._clear, 70)])
-        zone.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        zone.grid(row=1, column=0, sticky="ew", pady=(0, 4))
 
-        opt = ctk.CTkFrame(self.body, fg_color="transparent")
-        opt.grid(row=2, column=0, sticky="ew", padx=PAD)
+        opt = ctk.CTkFrame(setup, fg_color="transparent")
+        opt.grid(row=2, column=0, sticky="ew")
         self.redact_cb = ctk.CTkCheckBox(
             opt, text="Redact matched PHI → corrected copies",
             command=self._toggle_redact)
@@ -102,8 +104,8 @@ class PixelScanView(View):
 
         # Known-region (CTP DicomPixelAnonymizer) fast first pass.
         self._region_script = ""        # "" = bundled MIRC CTP library
-        opt2 = ctk.CTkFrame(self.body, fg_color="transparent")
-        opt2.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+        opt2 = ctk.CTkFrame(setup, fg_color="transparent")
+        opt2.grid(row=3, column=0, sticky="ew", pady=(4, 0))
         self.regions_cb = ctk.CTkCheckBox(
             opt2, text="Blank known burned-in regions (CTP library, before OCR)",
             command=self._toggle_regions)
@@ -115,12 +117,13 @@ class PixelScanView(View):
                                        text_color=MUTED,
                                        font=ctk.CTkFont(size=11))
 
-        self.out_lbl = ctk.CTkLabel(self.body, text="", anchor="w",
+        self.out_lbl = ctk.CTkLabel(setup, text="", anchor="w",
                                     text_color=MUTED, wraplength=820)
-        self.out_lbl.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+        self.out_lbl.grid(row=4, column=0, sticky="ew")
 
-        barrow = ctk.CTkFrame(self.body, fg_color="transparent")
-        barrow.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(6, 2))
+        run = stack.bar()
+        barrow = ctk.CTkFrame(run, fg_color="transparent")
+        barrow.grid(row=0, column=0, sticky="ew", pady=2)
         self.scan_btn = ctk.CTkButton(barrow, text="Scan for burned-in PHI",
                                       height=36, command=self._scan)
         self.scan_btn.pack(side="left")
@@ -135,8 +138,8 @@ class PixelScanView(View):
         # Review actions get their own row so the Clean / Save buttons and the
         # adjudication counter stay visible at normal window widths (packed into
         # the scan row they were pushed off-screen until the window was maximized).
-        review_bar = ctk.CTkFrame(self.body, fg_color="transparent")
-        review_bar.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(0, 2))
+        review_bar = ctk.CTkFrame(run, fg_color="transparent", height=1)
+        review_bar.grid(row=1, column=0, sticky="ew")
         self.adj_lbl = ctk.CTkLabel(review_bar, text="", anchor="w",
                                     text_color=MUTED,
                                     font=ctk.CTkFont(size=12))
@@ -152,9 +155,11 @@ class PixelScanView(View):
             fg_color="#b5651d", hover_color="#c8761f",
             command=self._clean_confirmed)
 
-        self.results = ctk.CTkScrollableFrame(self.body, label_text="Studies")
-        self.results.grid(row=7, column=0, sticky="nsew", padx=PAD,
-                          pady=(0, PAD))
+        res = stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(0, weight=1)
+        self.results = ctk.CTkScrollableFrame(res, label_text="Studies",
+                                              height=60)
+        self.results.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
         self.results.grid_columnconfigure(0, weight=1)
         self._update_count()
 

@@ -25,6 +25,7 @@ from ..engine import fileops, fileproc, phicheck, scan
 from ..project import _slug
 from .base import View
 from .batch import BatchRunner
+from .panes import PaneStack
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
@@ -52,24 +53,27 @@ class DeidentifyView(View):
         self._scan = None
         self._scanning = False
 
-        self.body.grid_rowconfigure(5, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
         # -- Step 1: pick files ---------------------------------------------
-        section(self.body, "1.  Choose files, a folder or ZIP files of DICOM").grid(
-            row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+        self.stack = stack = PaneStack(self.body, self.app, "deid")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        step1 = stack.add("files",
+                          "1.  Choose files, a folder or ZIP files of DICOM")
         zone, self.count_lbl = build_drop_zone(
-            self.app, self.body, self._on_drop, "De-identify",
+            self.app, step1, self._on_drop, "De-identify",
             [("Choose folder...", self._add_folder, 140),
              ("Add files...", self._add_files, 120),
              ("Clear", self._clear, 70)])
-        zone.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        zone.grid(row=0, column=0, sticky="ew", pady=(0, 2))
 
         # -- Step 2: preview ------------------------------------------------
-        section(self.body, "2.  Preview — what's in it").grid(
-            row=2, column=0, sticky="w", padx=PAD, pady=(0, 2))
-        card = ctk.CTkFrame(self.body)
-        card.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(0, PAD))
+        step2 = stack.add("preview", "2.  Preview — what's in it", weight=3,
+                          minimum=110)
+        step2.grid_rowconfigure(0, weight=1)
+        card = ctk.CTkScrollableFrame(step2, height=60)
+        card.grid(row=0, column=0, sticky="nsew")
         card.grid_columnconfigure(0, weight=1)
         self.overview_lbl = ctk.CTkLabel(
             card, text="Add a folder to see a preview.", anchor="w",
@@ -121,21 +125,19 @@ class DeidentifyView(View):
                       fg_color="gray40", hover_color="gray30",
                       command=lambda: self.app.select("rules")).grid(
             row=0, column=1, sticky="e", padx=(PAD, 0))
-        # Safety warning: this profile would not de-identify anything.
-        self.warn_lbl = ctk.CTkLabel(card, text="", anchor="w", justify="left",
-                                     wraplength=760, text_color=_WARN)
-        self.warn_lbl.grid(row=7, column=0, sticky="ew", padx=PAD,
-                           pady=(0, PAD))
-        self.warn_lbl.grid_remove()
 
         # -- Step 3: output + run -------------------------------------------
-        section(self.body, "3.  Output folder and run").grid(
-            row=4, column=0, sticky="w", padx=PAD, pady=(0, 2))
-        runbar = ctk.CTkFrame(self.body, fg_color="transparent")
-        runbar.grid(row=5, column=0, sticky="new", padx=PAD)
-        runbar.grid_columnconfigure(0, weight=1)
+        step3 = stack.add("output", "3.  Output folder")
+        runbar = stack.bar()
+        # Safety warning: this profile would not de-identify anything. Next
+        # to the button, where no pane can hide it.
+        self.warn_lbl = ctk.CTkLabel(runbar, text="", anchor="w",
+                                     justify="left", wraplength=760,
+                                     text_color=_WARN)
+        self.warn_lbl.grid(row=0, column=0, sticky="ew")
+        self.warn_lbl.grid_remove()
 
-        outrow = ctk.CTkFrame(runbar, fg_color="transparent")
+        outrow = ctk.CTkFrame(step3, fg_color="transparent")
         outrow.grid(row=0, column=0, sticky="ew")
         outrow.grid_columnconfigure(0, weight=1)
         self.out_lbl = ctk.CTkLabel(outrow, text="", anchor="w",
@@ -145,7 +147,7 @@ class DeidentifyView(View):
                       fg_color="gray40", command=self._pick_out).grid(
             row=0, column=1, padx=(PAD, 0))
         # Optional: send the de-identified copy on (C-STORE) when done.
-        sendrow = ctk.CTkFrame(runbar, fg_color="transparent")
+        sendrow = ctk.CTkFrame(step3, fg_color="transparent")
         sendrow.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self.send_var = ctk.BooleanVar(value=bool(self.app.settings.deid_send))
         ctk.CTkCheckBox(sendrow, text="Then send to", variable=self.send_var,
@@ -161,7 +163,7 @@ class DeidentifyView(View):
                               start_text="De-identify", stop_text="Cancel",
                               bars=(), status=False, big=True,
                               start_width=200)
-        self.panel.grid(row=2, column=0, sticky="ew", pady=(PAD, 2))
+        self.panel.grid(row=2, column=0, sticky="ew", pady=2)
         self.save_cw_btn = ctk.CTkButton(
             self.panel.extra, text="Save re-id key…", width=140,
             fg_color="gray40",
@@ -190,13 +192,23 @@ class DeidentifyView(View):
         self._send_job = None
         self._send_cancel = False
 
-        self.log = LogBox(runbar, logger_name="deid", height=70)
-        self.log.grid(row=5, column=0, sticky="ew", pady=(2, 2))
+        logp = stack.add("log", "Log", weight=1, minimum=80)
+        logp.grid_rowconfigure(0, weight=1)
+        self.log = LogBox(logp, logger_name="deid", height=40)
+        self.log.grid(row=0, column=0, sticky="nsew")
 
+        # Opens by itself when something fails, in the room of
+        # steps 1 and 2 (done by then).
+        def attention():
+            stack.set_open("failures", True)
+            stack.set_open("files", False)
+            stack.set_open("preview", False)
+
+        fails = stack.add("failures", "Folders needing attention (failures)",
+                          weight=2, opened=False, remember=False)
         self.runner = BatchRunner(self, verb="written")
-        self.runner.build(runbar).grid(row=6, column=0, sticky="nsew",
-                                       pady=(0, PAD))
-        runbar.grid_rowconfigure(6, weight=1)
+        self.runner.build(runbar, self.panel.extra, fails, attention).grid(
+            row=6, column=0, sticky="ew")
 
         self._refresh()
 

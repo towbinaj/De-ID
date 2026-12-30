@@ -169,6 +169,14 @@ hooks or signing unless asked.
     with `layout.fit_dialog(top, w, h)`, never `geometry("WxH")`. Change text
     size only through `theme.apply_scale`: `ctk.set_widget_scaling` also
     resizes every window and can un-maximize it.
+  - **Panes** (`panes.py` `PaneStack`): each view's body is a stack of titled
+    panes (`add`; `weight=0` = a form at its own height, else it shares the
+    free height, with a draggable divider) and always-visible `bar`s. Sizes
+    and minimized panes persist in `Settings.panes` by stack name;
+    `remember=False` for panes the view opens / closes itself (`set_open`).
+    Start / Stop, safety warnings and run status go in a bar, never in a pane
+    that can be minimized. A sharing pane needs a `minimum` and content that
+    can shrink to it.
   Also `table.py`, `boxeditor.py` (manual redaction boxes), `bugreport.py`,
   `icon.py` (window / dialog icon from `assets/icon.ico|png`, drawn by
   `scripts/make_icon.py`; ICO frames must stay BMP for Tk), `theme.py`.

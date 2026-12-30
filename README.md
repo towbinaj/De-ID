@@ -34,7 +34,8 @@ The left rail groups the screens by task (click a header to collapse it):
 
 The window fits itself to your screen: text size follows the window (Settings →
 Text size → Auto, or pick a fixed size), and in a narrow window the rail folds
-into a **☰** button.
+into a **☰** button. Click a pane's title to minimize it, or drag the divider
+between two panes to resize them; the app remembers both.
 
 Also: a **command line** (`De-ID-cli.exe run --profile … --input … --output …`)
 for Task Scheduler and scripts ([command-line](docs/command-line.md)),

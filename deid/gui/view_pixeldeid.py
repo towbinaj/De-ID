@@ -19,11 +19,13 @@ import customtkinter as ctk
 
 from .. import imagefile, paths, pixeldeid, pixelscan
 from ..engine import fileops, ocr
+from .panes import PaneStack
 from .runpanel import OK, WARN, RunPanel
 from .theme import MUTED
 from .view_pixelscan import _STATUS_COLOR, PixelScanView
 from .widgets import PAD, Tooltip, build_drop_zone, run_threaded, section
 
+_SETUP = "Files and what to black out"
 _MODES = {"PHI found": pixeldeid.MODE_PHI, "All text": pixeldeid.MODE_ALL,
           "Only boxes I draw": pixeldeid.MODE_MANUAL}
 _MODE_NOTES = {
@@ -81,32 +83,21 @@ class PixelDeidView(PixelScanView):
             self._ohif_ok = False
 
         self.body.grid_columnconfigure(0, weight=1)
-        self.body.grid_rowconfigure(6, weight=1)
-        # Steps 1 and 2 fold into one line once there are results to review.
-        self.setup = ctk.CTkFrame(self.body, fg_color="transparent")
-        self.setup.grid(row=0, column=0, sticky="ew")
-        self.setup.grid_columnconfigure(0, weight=1)
-        self.folded = ctk.CTkFrame(self.body, fg_color="transparent")
-        self.folded.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
-        ctk.CTkButton(self.folded, text="Change input...", width=130,
-                      fg_color="gray40",
-                      command=lambda: self._fold(False)).pack(side="left")
-        self.folded_lbl = ctk.CTkLabel(self.folded, text="", anchor="w",
-                                       text_color=MUTED)
-        self.folded_lbl.pack(side="left", padx=PAD)
-        self.folded.grid_remove()
-        section(self.setup, "1.  Choose files or a folder").grid(
-            row=0, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+        self.body.grid_rowconfigure(0, weight=1)
+        self.stack = PaneStack(self.body, self.app, "pixeldeid")
+        self.stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        # Steps 1 and 2 minimize themselves once there are results to review.
+        self.setup = self.stack.add("setup", _SETUP, remember=False)
         zone, self.count_lbl = build_drop_zone(
             self.app, self.setup, self._on_drop, "Find text",
             [("Add files...", self._add_files, 120),
              ("Add folder...", self._add_folder, 120),
              ("Clear", self._clear, 70)])
-        zone.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(0, 4))
+        zone.grid(row=1, column=0, sticky="ew", pady=(0, 4))
 
         opt = ctk.CTkFrame(self.setup, fg_color="transparent")
-        opt.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(4, 0))
-        section(opt, "2.  Black out").pack(side="left", padx=(0, PAD))
+        opt.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        section(opt, "Black out").pack(side="left", padx=(0, PAD))
         self.mode = ctk.CTkSegmentedButton(opt, values=list(_MODES),
                                            command=lambda _v: self._sync_mode())
         self.mode.set("PHI found" if ocr.available() else "Only boxes I draw")
@@ -125,11 +116,12 @@ class PixelDeidView(PixelScanView):
                                        font=ctk.CTkFont(size=11))
         self.mode_lbl = ctk.CTkLabel(self.setup, text="", anchor="w",
                                      justify="left", text_color=MUTED)
-        self.mode_lbl.grid(row=3, column=0, sticky="ew", padx=PAD)
+        self.mode_lbl.grid(row=3, column=0, sticky="ew")
 
-        outrow = ctk.CTkFrame(self.body, fg_color="transparent")
-        outrow.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(4, 0))
-        section(outrow, "3.  Output").pack(side="left", padx=(0, PAD))
+        run = self.stack.bar()
+        outrow = ctk.CTkFrame(run, fg_color="transparent")
+        outrow.grid(row=0, column=0, sticky="ew")
+        section(outrow, "Output").pack(side="left", padx=(0, PAD))
         ctk.CTkButton(outrow, text="Change output...", width=130,
                       fg_color="gray40", command=self._pick_out).pack(
             side="left")
@@ -147,10 +139,10 @@ class PixelDeidView(PixelScanView):
         self.out_lbl.pack(side="left", padx=PAD, fill="x", expand=True)
         self.out_tip = Tooltip(self.out_lbl, "")
 
-        self.run = RunPanel(self.body, on_start=self._scan,
+        self.run = RunPanel(run, on_start=self._scan,
                             on_stop=self._stop.set, start_text="Find text",
                             start_width=130)
-        self.run.grid(row=5, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        self.run.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
         self.run.status_lbl.configure(wraplength=760)
         self.run.detail_lbl.configure(wraplength=760)
         self.write_btn = ctk.CTkButton(
@@ -166,9 +158,11 @@ class PixelDeidView(PixelScanView):
                                       width=110, fg_color="gray40",
                                       command=self._save_report)
 
-        self.results = ctk.CTkScrollableFrame(self.body, label_text="Studies")
-        self.results.grid(row=6, column=0, sticky="nsew", padx=PAD,
-                          pady=(4, PAD))
+        res = self.stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(0, weight=1)
+        self.results = ctk.CTkScrollableFrame(res, label_text="Studies",
+                                              height=60)
+        self.results.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
         self.results.grid_columnconfigure(0, weight=1)
         self._sync_mode()
         self._update_count()
@@ -190,15 +184,11 @@ class PixelDeidView(PixelScanView):
                                 else "Find text")
 
     def _fold(self, folded: bool) -> None:
-        if folded:
-            self.folded_lbl.configure(
-                text=f"{len(self.files):,} image file(s)  ·  "
-                     f"{next(k for k, m in _MODES.items() if m == self._mode)}")
-            self.setup.grid_remove()
-            self.folded.grid()
-        else:
-            self.folded.grid_remove()
-            self.setup.grid()
+        mode = next(k for k, m in _MODES.items() if m == self._mode)
+        self.stack.set_title("setup", _SETUP + (
+            f"  ·  {len(self.files):,} image file(s)  ·  {mode}"
+            if folded else ""))
+        self.stack.set_open("setup", not folded)
 
     def _sync_output_controls(self) -> None:
         """The scan's output row; this view's is always shown."""

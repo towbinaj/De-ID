@@ -16,6 +16,7 @@ import customtkinter as ctk
 from .. import paths, preflight
 from ..queue import QueueController
 from .base import View
+from .panes import PaneStack
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import OK, RunPanel, confirm_preflight
 from .theme import MUTED
@@ -38,11 +39,13 @@ class QueueView(View):
         self.watch_dir: Path | None = None
         self.out_dir: Path | None = None
 
-        self.body.grid_rowconfigure(4, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
         self.body.grid_columnconfigure(0, weight=1)
 
-        cfgf = ctk.CTkFrame(self.body)
-        cfgf.grid(row=0, column=0, sticky="ew", padx=PAD, pady=PAD)
+        stack = PaneStack(self.body, self.app, "queue")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        cfgf = ctk.CTkFrame(stack.add("setup", "Setup"))
+        cfgf.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         cfgf.grid_columnconfigure(1, weight=1)
 
         r = 0
@@ -88,21 +91,22 @@ class QueueView(View):
         r += 1
 
         # A service, not a batch: no progress bar, a live status line.
-        self.panel = RunPanel(self.body, on_start=self._start,
+        self.panel = RunPanel(stack.bar(), on_start=self._start,
                               on_stop=self._stop, start_text="Start receiving",
                               bars=())
-        self.panel.grid(row=1, column=0, rowspan=2, sticky="ew", padx=PAD,
-                        pady=(0, 2))
+        self.panel.grid(row=0, column=0, sticky="ew")
         self.panel.status_lbl.configure(
             font=ctk.CTkFont(size=14, weight="bold"))
         self.panel.set_status("Idle.")
 
         # Live PHI check of everything written while the queue runs.
-        self.phi_bar = PhiCheckBar(self.body)
-        self.phi_bar.grid(row=3, column=0, sticky="ew", padx=PAD)
+        self.phi_bar = PhiCheckBar(stack.bar())
+        self.phi_bar.grid(row=0, column=0, sticky="ew")
 
-        self.feed = LogBox(self.body, logger_name="")   # no PHI to the log file
-        self.feed.grid(row=4, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        logp = stack.add("log", "Activity", weight=1)
+        logp.grid_rowconfigure(0, weight=1)
+        self.feed = LogBox(logp, logger_name="", height=60)   # no PHI logged
+        self.feed.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
         self.log = self.feed       # where report_phi_check writes its summary
 
         self._refresh_labels()

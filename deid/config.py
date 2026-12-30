@@ -39,6 +39,8 @@ class Settings:
     last_view: str = "projects"
     # Nav-rail groups the user collapsed (by group label, e.g. "CONFIG").
     nav_collapsed: list = field(default_factory=list)
+    # Pane sizes / minimized panes per screen (gui/panes.py).
+    panes: dict = field(default_factory=dict)
     # PHI Scan (headers): tags the user marked fine, e.g. "(0008,1030)".
     phiscan_skip_tags: list = field(default_factory=list)
     phiscan_skip_uids: bool = False

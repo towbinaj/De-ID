@@ -22,6 +22,7 @@ import customtkinter as ctk
 from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
+from .panes import PaneStack
 from .table import SortableTable
 from .theme import MUTED
 from .widgets import run_threaded, toggle_row, PAD
@@ -68,10 +69,12 @@ class CompareView(View):
         self._diff: list = []
         self._summ = {"a": None, "b": None}
         b = self.body
-        b.grid_rowconfigure(5, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "compare")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
 
-        top = ctk.CTkFrame(b)
-        top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=PAD)
+        top = ctk.CTkFrame(stack.add("files", "What to compare"))
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         top.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(top, text="Compare").grid(row=0, column=0, padx=PAD,
                                                pady=PAD, sticky="w")
@@ -98,8 +101,9 @@ class CompareView(View):
                                  lambda p, s=side: self._set(s, p))
             r += 2
 
-        bar = ctk.CTkFrame(b, fg_color="transparent")
-        bar.grid(row=1, column=0, sticky="ew", padx=PAD)
+        bar = ctk.CTkFrame(stack.bar(), fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew")
+        filters = stack.add("filters", "Filters")
         self.cmp_btn = ctk.CTkButton(bar, text="Compare", command=self._run)
         self.cmp_btn.pack(side="left")
         self.only_diff = ctk.CTkCheckBox(bar, text="Only differences",
@@ -114,21 +118,21 @@ class CompareView(View):
         self.search.bind("<KeyRelease>", lambda _e: self._render())
 
         cb_row, self.class_vars = toggle_row(
-            b, "Class:", [(c, _SHORT.get(c, c)) for c in tagclass.CLASSES],
+            filters, "Class:", [(c, _SHORT.get(c, c)) for c in tagclass.CLASSES],
             self._render,
             all_none=True)
-        cb_row.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        cb_row.grid(row=2, column=0, sticky="ew", pady=(2, 0))
 
         sb, self.status_vars = toggle_row(
-            b, "VR status:",
+            filters, "VR status:",
             [(k, f"{validity.ICONS[k]} {validity.LABELS[k]}")
              for k in validity.CATEGORIES], self._render)
-        sb.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        sb.grid(row=3, column=0, sticky="ew", pady=(2, 0))
 
         # PHI flagging, as in Tag Lister: mark the tags that carry identity
         # and show only the chosen types.
-        pb = ctk.CTkFrame(b, fg_color="transparent")
-        pb.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(2, 0))
+        pb = ctk.CTkFrame(filters, fg_color="transparent")
+        pb.grid(row=4, column=0, sticky="ew", pady=(2, 0))
         self.phi_chk = ctk.CTkCheckBox(pb, text="⚑ Flag PHI",
                                        command=self._render)
         self.phi_chk.pack(side="left", padx=(0, PAD))
@@ -142,12 +146,14 @@ class CompareView(View):
             cb.pack(side="left", padx=4)
             self.phi_type_vars[cat] = cb
 
-        self.table = SortableTable(b, _COLS, filter_box=False,
+        res = stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(0, weight=1)
+        self.table = SortableTable(res, _COLS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    height=16, hscroll=True)
         for col in ("keyword", "a", "b"):
             self.table.stretch_column(col)
-        self.table.grid(row=5, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.table.grid(row=0, column=0, sticky="nsew", pady=(4, 2))
         for key, col in _DIFF_COLOR.items():
             if col:
                 self.table.tag_style(f"d_{key}", foreground=col)
@@ -155,8 +161,8 @@ class CompareView(View):
             self.table.tag_style(f"phi_{cat}", foreground=col)
         self.table.set_visible_columns(
             [c[0] for c in _COLS if c[0] != "phi"])
-        self.summary = ctk.CTkLabel(b, text="", anchor="w", text_color=MUTED)
-        self.summary.grid(row=6, column=0, sticky="w", padx=PAD, pady=(0, PAD))
+        self.summary = ctk.CTkLabel(res, text="", anchor="w", text_color=MUTED)
+        self.summary.grid(row=1, column=0, sticky="w", pady=(0, 4))
 
         self._mode_changed()
 

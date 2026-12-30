@@ -20,6 +20,7 @@ import customtkinter as ctk
 from .. import ohif
 from ..logging_setup import get_logger
 from .base import View
+from .panes import PaneStack
 from .theme import MUTED
 from .table import SortableTable
 from .widgets import PAD, run_threaded
@@ -55,13 +56,15 @@ class ViewerView(View):
         self._url = ""                # viewer URL of the last open
         self._busy = False
         b = self.body
-        b.grid_rowconfigure(2, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "viewer")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
 
         # -- drop zone ---------------------------------------------------
         self._border = ("gray60", "gray45")
-        zone = ctk.CTkFrame(b, border_width=2, corner_radius=10,
+        zone = ctk.CTkFrame(stack.add("open", "Open images"), border_width=2, corner_radius=10,
                             border_color=self._border)
-        zone.grid(row=0, column=0, sticky="ew", padx=PAD, pady=PAD)
+        zone.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         zone.grid_columnconfigure(0, weight=1)
         self.drop_lbl = ctk.CTkLabel(zone, text=_DROP_TEXT,
                                      font=ctk.CTkFont(size=16, weight="bold"))
@@ -91,8 +94,8 @@ class ViewerView(View):
             self.drop_lbl.configure(text="Open a folder or files to view")
 
         # -- status + actions --------------------------------------------
-        bar = ctk.CTkFrame(b, fg_color="transparent")
-        bar.grid(row=1, column=0, sticky="ew", padx=PAD)
+        bar = ctk.CTkFrame(stack.bar(), fg_color="transparent")
+        bar.grid(row=0, column=0, sticky="ew")
         self.clear_btn = ctk.CTkButton(bar, text="Clear", width=70,
                                        fg_color="gray40", hover_color="gray30",
                                        command=self._clear, state="disabled")
@@ -117,10 +120,12 @@ class ViewerView(View):
         # -- studies -----------------------------------------------------
         # The shared sortable table (patient details stay on screen only).
         # Ctrl/Shift-click picks several studies to open together.
-        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+        res = stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(0, weight=1)
+        self.table = SortableTable(res, _COLUMNS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    on_select=lambda _ids: self._sync_buttons())
-        self.table.grid(row=2, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.table.grid(row=0, column=0, sticky="nsew", pady=4)
         for col in ("patient", "desc"):
             self.table.stretch_column(col)
         self.tree = self.table.tree

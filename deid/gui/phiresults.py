@@ -53,10 +53,8 @@ class PhiCheckBar(ctk.CTkFrame):
         self.lbl = ctk.CTkLabel(self, text="", anchor="w", justify="left",
                                 wraplength=620,
                                 font=ctk.CTkFont(size=13, weight="bold"))
-        self.lbl.grid(row=0, column=0, sticky="w")
         self.details_btn = ctk.CTkButton(self, text="PHI check details…",
                                          width=150, command=self._details)
-        self.details_btn.grid(row=0, column=1, padx=(PAD, 0))
         self.check: phicheck.RunCheck | None = None
         self.report: Path | None = None
 
@@ -64,7 +62,7 @@ class PhiCheckBar(ctk.CTkFrame):
              report: Path | None = None) -> None:
         self.check, self.report = check, report
         if check is None or not check.checked:
-            self.lbl.configure(text="")
+            self.lbl.grid_remove()
             self.details_btn.grid_remove()
             return
         if check.passed:
@@ -74,8 +72,9 @@ class PhiCheckBar(ctk.CTkFrame):
         else:
             mark, color = "⚠", REVIEW_COLOR
         self.lbl.configure(text=f"{mark} {check.summary()}", text_color=color)
+        self.lbl.grid(row=0, column=0, sticky="w")
         if check.rows:
-            self.details_btn.grid()
+            self.details_btn.grid(row=0, column=1, padx=(PAD, 0))
         else:
             self.details_btn.grid_remove()
 
