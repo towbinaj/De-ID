@@ -531,3 +531,18 @@ def test_cache_is_bounded(tmp_path, monkeypatch):
     for p in sorted(base.rglob("*.dcm")):
         assert r.read(p, "x") == hs.read_file(p, "x", None)
         assert sum(map(len, r._cache.values())) <= 5
+
+
+def test_unchecked_listing_is_light_and_names_files_the_same(tmp_path):
+    """Half a million paths are held during a scan: plain strings, and the
+    file names in the findings don't change."""
+    base = _folder(tmp_path, n=3, extra=lambda i, k: {
+        "StudyDescription": "CALL 555-123-4567"})
+    files = hs.HeaderScan.find_files(base, False, check=False)
+    assert files and all(type(f) is str for f in files)
+    a, b = hs.HeaderScan(), hs.HeaderScan()
+    a.scan(files, base, check=True)
+    b.scan([hs.Path(f) for f in files], base)
+    names = [sorted(f.file for s in x.studies.values() for f in s.rows)
+             for x in (a, b)]
+    assert names[0] == names[1] and names[0][0] == "study1/0.dcm"

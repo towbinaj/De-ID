@@ -254,7 +254,8 @@ hooks or signing unless asked.
   encoding in the cache key. Elements whose VR comes from a neighbour
   (private, no own VR) are never remembered. A full scan checks the preamble
   while reading (`find_files(check=False)` + `scan(check=True)`: one open per
-  file). A value that can't be decoded is a REVIEW finding, never an exception.
+  file). Memory: per file only the path string is held (`_Items`), and the
+  Reader cache is capped per worker (`_CACHE_ITEMS` / `_CACHE_BYTES`). A value that can't be decoded is a REVIEW finding, never an exception.
   `scan()` starts in-process, then moves to a spawn `ProcessPoolExecutor`
   (`default_workers()`) if over `POOL_WORTH` seconds are left at the measured
   speed: header parsing is GIL-bound, so threads were *slower* than one thread
