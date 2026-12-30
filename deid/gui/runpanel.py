@@ -16,6 +16,7 @@ from typing import Callable
 
 import customtkinter as ctk
 
+from .layout import wrap_to_width
 from .theme import MUTED
 from .widgets import PAD
 
@@ -98,6 +99,7 @@ class RunPanel(ctk.CTkFrame):
             self.detail_lbl = ctk.CTkLabel(self, text="", anchor="w",
                                            justify="left", text_color=MUTED)
             self.detail_lbl.grid(row=r + 1, column=0, sticky="ew")
+            wrap_to_width(self, self.status_lbl, self.detail_lbl)
             # Empty lines take no room (the results below get it).
             self.status_lbl.grid_remove()
             self.detail_lbl.grid_remove()

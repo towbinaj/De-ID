@@ -17,7 +17,7 @@ import customtkinter as ctk
 from ..engine import phicheck
 from . import icon as window_icon
 from .table import SortableTable
-from .layout import fit_dialog
+from .layout import fit_dialog, wrap_to_width
 from .theme import MUTED
 from .widgets import PAD
 
@@ -55,6 +55,7 @@ class PhiCheckBar(ctk.CTkFrame):
                                 font=ctk.CTkFont(size=13, weight="bold"))
         self.details_btn = ctk.CTkButton(self, text="PHI check details…",
                                          width=150, command=self._details)
+        wrap_to_width(self, self.lbl, beside=(self.details_btn,))
         self.check: phicheck.RunCheck | None = None
         self.report: Path | None = None
 
@@ -75,6 +76,7 @@ class PhiCheckBar(ctk.CTkFrame):
         self.lbl.grid(row=0, column=0, sticky="w")
         if check.rows:
             self.details_btn.grid(row=0, column=1, padx=(PAD, 0))
+            self._wrap_labels()
         else:
             self.details_btn.grid_remove()
 

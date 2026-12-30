@@ -25,6 +25,7 @@ from ..engine import headerscan as hs
 from ..engine.ondisk import RunControl
 from ..logging_setup import get_logger
 from .base import View
+from .layout import wrap_to_width
 from .panes import PaneStack
 from .phiresults import LEAK_COLOR, PASS_COLOR, REVIEW_COLOR, open_folder
 from .runpanel import RunPanel
@@ -72,6 +73,7 @@ class HeaderScanView(View):
             row, text="No folder chosen - or drop one here", anchor="w",
             text_color=MUTED)
         self.folder_lbl.grid(row=0, column=1, sticky="ew", padx=PAD)
+        wrap_to_width(row, self.folder_lbl, beside=(row.winfo_children()[0],))
         for w in (row, self.folder_lbl):
             self.app.enable_drop(w, self._on_drop)
 
@@ -306,7 +308,10 @@ class HeaderScanView(View):
             def progress(done, total):
                 self.after(0, lambda: (
                     self.panel.set_progress(done / max(1, total)),
-                    self.panel.set_detail(f"{done:,} / {total:,} files")))
+                    self.panel.set_detail(
+                        f"{done:,} / {total:,} files" + (
+                            f"  ·  {sc.at_once} at once"
+                            if sc.at_once > 1 else ""))))
             # A full scan checks for DICOM as it reads: one open per file.
             sc.scan(files, folder, control=control, on_progress=progress,
                     check=not sc.quick)

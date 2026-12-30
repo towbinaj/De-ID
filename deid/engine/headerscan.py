@@ -37,11 +37,10 @@ from __future__ import annotations
 
 import csv
 import multiprocessing
-import os
 import re
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -52,7 +51,7 @@ from pydicom.datadict import keyword_for_tag
 
 from .. import paths
 from ..logging_setup import get_logger
-from . import fileops, phitags
+from . import fileops, machine, phitags
 from .csvtext import excel_row
 
 log = get_logger("engine.headerscan")
@@ -580,9 +579,23 @@ TASK_SECONDS = 0.15
 CHUNK_FILES = 64
 
 
+# A worker is about 60-100 MB; more than 16 would wait on this process, which
+# gathers their results.
+WORKER_BYTES = 120 * machine.MB
+MOST_WORKERS = 16
+# Starting a worker costs time, and more of them only help while the disk and
+# the cores keep up. So a scan starts with at most FIRST_WORKERS. If the rest
+# would still take LONG_SCAN seconds, the others join; unless the measured
+# speed (over MEASURE seconds each way) rises by GAIN, they are let go again.
+FIRST_WORKERS = 8
+LONG_SCAN = 20.0
+MEASURE = 4.0
+GAIN = 1.05
+
+
 def default_workers() -> int:
-    """One process per core, leaving one for the app, at most 8."""
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
+    """One process per core but one, fewer if memory is short."""
+    return machine.workers(WORKER_BYTES, MOST_WORKERS, FIRST_WORKERS)
 
 
 _WORKER: dict = {}
@@ -599,6 +612,50 @@ def _read_chunk(items: list) -> list:
     marker doesn't survive the trip between processes)."""
     return [False if r is _NOT_DICOM else r for r in
             _WORKER["reader"].read_items(items, _WORKER["check"])]
+
+
+class _Crew:
+    """Decides whether more workers join a scan, and whether they stay. Told
+    of every finished task; answers "grow", "shrink" or None."""
+
+    def __init__(self, first: int, extra: int):
+        self.first, self.extra = first, extra
+        self.before = 0.0                   # files per second, first crew
+        self.stage = "first" if extra > 0 else "done"
+        self.restart()
+
+    def restart(self) -> None:
+        """Measure this stage again from the next finished task."""
+        self._t0, self._files = None, 0
+
+    def done(self) -> None:
+        self.stage = "done"
+
+    def saw(self, files: int, left: int, from_extra: bool,
+            now: float) -> str | None:
+        if self.stage == "done":
+            return None
+        if self.stage == "joining":         # still starting up
+            if from_extra:
+                self.stage = "all"
+                self.restart()
+            return None
+        if self._t0 is None:                # tasks finished before are not ours
+            self._t0 = now
+            return None
+        self._files += files
+        if now - self._t0 < MEASURE:
+            return None
+        speed = self._files / (now - self._t0)
+        if self.stage == "first":
+            self.before = speed
+            self.restart()                  # keep the newest measurement
+            if left < speed * LONG_SCAN:
+                return None
+            self.stage = "joining"
+            return "grow"
+        self.done()
+        return "shrink" if speed < self.before * GAIN else None
 
 
 class _Items:
@@ -645,6 +702,7 @@ class HeaderScan:
         self.truncated = False
         self.stopped = False
         self.parallel = False        # the last scan used worker processes
+        self.at_once = 1             # files being read at once right now
         self._lock = threading.Lock()
         self.patterns: dict[str, Pattern] = {}
         self.choices: dict[str, bool] = {}     # field -> expected?
@@ -800,32 +858,66 @@ class HeaderScan:
         from concurrent.futures.process import BrokenProcessPool
         chunks = range(0, len(items), size)         # where each task starts
         finished: set = set()
-        workers = min(self.workers, len(chunks))
+        first = min(self.workers, FIRST_WORKERS, len(chunks))
+        crew = _Crew(first, self.workers - first)
+        pools: list = []            # [executor, workers, taking tasks?]
+        pending: dict = {}          # future -> (task, pool)
+        ctx = multiprocessing.get_context("spawn")
+
+        def start(n: int) -> None:
+            pools.append([ProcessPoolExecutor(
+                max_workers=n, mp_context=ctx, initializer=_init_worker,
+                initargs=(self.known, self.flag_dates, check)), n, True])
+            self.at_once = sum(w for _e, w, on in pools if on)
+            log.info("PHI scan: %d worker processes.", self.at_once)
+
+        def drop_extra() -> None:
+            pools[1][2] = False
+            pools[1][0].shutdown(wait=False)    # its tasks still finish
+            self.at_once = first
+            log.info("PHI scan: back to %d worker processes.", first)
+
         try:
-            ctx = multiprocessing.get_context("spawn")
-            with ProcessPoolExecutor(
-                    max_workers=workers, mp_context=ctx,
-                    initializer=_init_worker,
-                    initargs=(self.known, self.flag_dates, check)) as ex:
-                pending: dict = {}
-                nxt = 0
-                try:
-                    while nxt < len(chunks) or pending:
-                        if control is not None:
-                            control.checkpoint()     # pause / Stopped
-                        while nxt < len(chunks) and len(pending) < workers * 2:
-                            at = chunks[nxt]
-                            pending[ex.submit(
-                                _read_chunk, items[at:at + size])] = nxt
-                            nxt += 1
-                        ready, _ = wait(pending, return_when=FIRST_COMPLETED)
-                        for fut in ready:
-                            idx = pending.pop(fut)
-                            take(fut.result())
-                            finished.add(idx)
-                finally:
-                    for fut in pending:
-                        fut.cancel()
+            start(first)
+            todo = deque(range(len(chunks)))
+            while todo or pending:
+                if control is not None:
+                    t0 = time.perf_counter()
+                    control.checkpoint()        # pause / Stopped
+                    if time.perf_counter() - t0 > 0.1:
+                        crew.restart()          # a pause is not slowness
+                for k, (ex, n, on) in enumerate(pools):
+                    room = 2 * n - sum(p == k for _t, p in pending.values())
+                    while on and todo and room > 0:
+                        room -= 1
+                        t = todo.popleft()
+                        pending[ex.submit(_read_chunk, items[
+                            chunks[t]:chunks[t] + size])] = t, k
+                ready, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for fut in ready:
+                    t, k = pending.pop(fut)
+                    try:
+                        infos = fut.result()
+                    except BrokenProcessPool:
+                        if k == 0:
+                            raise
+                        todo.appendleft(t)      # the first pool reads it
+                        if pools[1][2]:
+                            drop_extra()
+                            crew.done()
+                        continue
+                    take(infos)
+                    finished.add(t)
+                    todo_files = len(todo) * size
+                    act = crew.saw(len(infos), todo_files, k == 1,
+                                   time.perf_counter())
+                    if act == "grow":
+                        try:
+                            start(crew.extra)
+                        except OSError:
+                            crew.done()
+                    elif act == "shrink":
+                        drop_extra()
         except (BrokenProcessPool, OSError, RuntimeError) as exc:
             log.warning("PHI scan: parallel reading unavailable (%s); "
                         "reading the rest in one process.",
@@ -833,6 +925,10 @@ class HeaderScan:
             return _Items([p for i, at in enumerate(chunks)
                            if i not in finished
                            for p in items.paths[at:at + size]], items.base)
+        finally:
+            for ex, _n, _on in pools:
+                ex.shutdown(wait=True, cancel_futures=True)
+            self.at_once = 1
         self.parallel = True
         return _Items([], items.base)
 

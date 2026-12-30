@@ -26,7 +26,7 @@ from ..logging_setup import get_logger
 from .base import View
 from .panes import PaneStack
 from .table import SortableTable
-from .layout import fit_dialog
+from .layout import fit_dialog, wrap_to_width
 from .theme import MUTED
 from .widgets import run_threaded, PAD
 
@@ -195,6 +195,7 @@ class ProfileBuilderView(View):
         # -- summary + save ----------------------------------------------
         self.summary = ctk.CTkLabel(res, text="", anchor="w", justify="left")
         self.summary.grid(row=1, column=0, sticky="ew")
+        wrap_to_width(res, self.summary)
         changes = stack.add("changes", "Changes")
         ctk.CTkLabel(
             changes, anchor="w", justify="left", text_color=MUTED,

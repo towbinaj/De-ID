@@ -546,3 +546,59 @@ def test_unchecked_listing_is_light_and_names_files_the_same(tmp_path):
     names = [sorted(f.file for s in x.studies.values() for f in s.rows)
              for x in (a, b)]
     assert names[0] == names[1] and names[0][0] == "study1/0.dcm"
+
+
+# -- more workers only when they pay ----------------------------------------
+def _play(crew, speed, extra_speed, files, task=50, warm=2.0):
+    """Finished tasks at a given speed; returns ``[(second, action)]``."""
+    now, left, joined, out = 0.0, files, None, []
+    while left > 0:
+        if joined is not None and now < joined + warm:
+            s, extra = speed, False
+        else:
+            s, extra = (extra_speed, True) if joined is not None else (
+                speed, False)
+        now += task / s
+        left -= task
+        act = crew.saw(task, left, extra, now)
+        if act:
+            out.append((round(now), act))
+            joined = now if act == "grow" else None
+    return out
+
+
+def test_short_scan_never_adds_workers():
+    assert _play(hs._Crew(8, 8), 1000, 2000, 15_000) == []
+
+
+def test_long_scan_keeps_workers_that_help():
+    assert [a for _t, a in _play(hs._Crew(8, 8), 1000, 1500, 200_000)] == [
+        "grow"]
+
+
+@pytest.mark.parametrize("with_extra", [1000, 700])
+def test_workers_that_do_not_help_are_let_go(with_extra):
+    acts = _play(hs._Crew(8, 8), 1000, with_extra, 200_000)
+    assert [a for _t, a in acts] == ["grow", "shrink"]
+    assert acts[1][0] - acts[0][0] < 10             # and soon
+
+
+def test_no_spare_cores_no_change():
+    assert _play(hs._Crew(3, 0), 1000, 2000, 500_000) == []
+
+
+@pytest.mark.parametrize("leave", [False, True])
+def test_extra_workers_join_and_leave_without_losing_files(
+        tmp_path, monkeypatch, leave):
+    base = _folder(tmp_path, n=4, files=3)
+    files = sorted(base.rglob("*.dcm")) * 20
+    for k, v in dict(POOL_WORTH=0, CHUNK_FILES=2, FIRST_WORKERS=1).items():
+        monkeypatch.setattr(hs, k, v)
+    acts = iter(["grow", None, None, "shrink" if leave else None])
+    monkeypatch.setattr(hs._Crew, "saw", lambda self, *a: next(acts, None))
+    sc = hs.HeaderScan(workers=2)
+    seen = []
+    sc.scan(files, base, on_progress=lambda d, n: seen.append(sc.at_once))
+    assert sc.files_read == len(files) and sc.parallel
+    assert 2 in seen and seen[-1] == (1 if leave else 2)
+    assert sc.at_once == 1

@@ -35,7 +35,7 @@ from typing import Callable
 from pydicom import dcmread
 
 from . import paths, imagefile
-from .engine import ocr, phimatch, fileops, pixelregions
+from .engine import fileops, machine, ocr, phimatch, pixelregions
 from .engine.csvtext import excel_row
 from .engine.processing import neutralize_preamble
 from .logging_setup import get_logger
@@ -259,8 +259,16 @@ def _scan_image(f: Path, min_confidence: float, on_item, i: int,
     return inst
 
 
-def _scan_workers() -> int:
-    return max(1, min(4, (os.cpu_count() or 2) - 1))
+def _scan_workers(files) -> int:
+    """Files to search at once. Each takes a Tesseract process and its decoded
+    image, which for a big (compressed) cine is several times the file."""
+    largest = 0
+    for f in files:
+        try:
+            largest = max(largest, os.path.getsize(f))
+        except OSError:
+            continue
+    return machine.workers(max(200 * machine.MB, 3 * largest), 12, usual=4)
 
 
 def scan_studies(files, *, redact: bool = False, out_dir=None,
@@ -374,7 +382,7 @@ def scan_studies(files, *, redact: bool = False, out_dir=None,
     # Tesseract runs as a subprocess, so threads scan files truly in parallel
     # (each process is single-threaded; see ocr._run_tsv). Results keep the
     # input order.
-    with ThreadPoolExecutor(max_workers=_scan_workers()) as pool:
+    with ThreadPoolExecutor(max_workers=_scan_workers(files)) as pool:
         found = list(pool.map(scan_one, range(1, total + 1), files))
     instances = [inst for inst in found if inst is not None]
     return build_studies(instances)

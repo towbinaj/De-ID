@@ -95,8 +95,10 @@ re-judges at once, without reading the folder again.
 - **Speed.** *Finding* lists the folder (Quick also opens three files per
   folder); *Reading* opens each file once, reads the header and stops before
   the pixels. Files of a series repeat most of their header, so only values
-  not seen before are decoded. Longer scans use several worker processes (one
-  fewer than the processor cores, up to 8); files that are slow to open (a
+  not seen before are decoded. Longer scans use several worker processes:
+  one fewer than the processor cores, up to 8, and fewer when the computer is
+  short of free memory. On a long scan up to 16 are tried, and kept only if
+  the measured speed goes up (the progress line says how many are at once); files that are slow to open (a
   network share) are opened several at a time.
 - Pause and Stop work as in the other run screens; a stopped scan shows
   partial results.

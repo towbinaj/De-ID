@@ -119,6 +119,24 @@ def fit_dialog(top, width: int, height: int) -> None:
     top.geometry(f"{w}x{h}{int(x):+d}{int(y):+d}")
 
 
+def wrap_to_width(box, *labels, beside=()) -> None:
+    """Keep ``labels`` wrapped to the width of ``box`` (less the widgets
+    ``beside`` them), whatever text they get and however the box is resized."""
+    for lbl in labels:
+        lbl._wraps_itself = True
+        lbl.configure(justify="left")
+
+    def wrap(_event=None):
+        scale = ctk.ScalingTracker.get_widget_scaling(box)
+        used = sum(w.winfo_reqwidth() for w in beside if w.winfo_manager())
+        room = max(160, int((box.winfo_width() - used) / scale) - 16)
+        for lbl in labels:
+            if lbl.cget("wraplength") != room:
+                lbl.configure(wraplength=room)
+    box.bind("<Configure>", wrap, add="+")
+    box._wrap_labels = wrap
+
+
 def fit_wraps(view) -> None:
     """Shorten the wrap width of every label in ``view`` that would run past
     its right edge (and restore it when there is room again)."""
@@ -129,7 +147,8 @@ def fit_wraps(view) -> None:
     while stack:
         w = stack.pop()
         stack.extend(w.winfo_children())
-        if not isinstance(w, ctk.CTkLabel) or not w.winfo_ismapped():
+        if (not isinstance(w, ctk.CTkLabel) or not w.winfo_ismapped()
+                or getattr(w, "_wraps_itself", False)):
             continue
         now = w.cget("wraplength")
         if not now:

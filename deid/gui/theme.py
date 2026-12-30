@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import customtkinter as ctk
+from customtkinter.windows.widgets.core_widget_classes import CTkBaseClass
 
 # Secondary/hint text. Tuple = (light-mode, dark-mode).
 MUTED = ("gray30", "gray74")
@@ -42,6 +43,23 @@ def apply_scale(value: float) -> None:
             if not isinstance(getattr(cb, "__self__", None),
                               (ctk.CTk, ctk.CTkToplevel)):
                 cb(dpi * tracker.widget_scaling, dpi * tracker.window_scaling)
+
+
+def _keep_hidden(cls) -> None:
+    """CustomTkinter lays every widget out again when the text size or the
+    display's scaling changes - also one hidden with ``grid_remove``, which
+    puts it back on screen. Hide those again."""
+    laid_out = cls._set_scaling
+
+    def _set_scaling(self, *scalings):
+        hidden = not self.winfo_manager()
+        laid_out(self, *scalings)
+        if hidden and self.winfo_manager() == "grid":
+            self.grid_remove()
+    cls._set_scaling = _set_scaling
+
+
+_keep_hidden(CTkBaseClass)
 
 
 def mono(size: int = 13) -> ctk.CTkFont:
