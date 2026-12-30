@@ -25,6 +25,7 @@ from ..engine import headerscan as hs
 from ..engine.ondisk import RunControl
 from ..logging_setup import get_logger
 from .base import View
+from .panes import PaneStack
 from .phiresults import LEAK_COLOR, PASS_COLOR, REVIEW_COLOR, open_folder
 from .runpanel import RunPanel
 from .table import SortableTable
@@ -56,11 +57,14 @@ class HeaderScanView(View):
 
         b = self.body
         b.grid_columnconfigure(0, weight=1)
-        b.grid_rowconfigure(3, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "headerscan")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        setup = stack.add("setup", "Folder and options")
 
         # -- folder ----------------------------------------------------------
-        row = ctk.CTkFrame(b, fg_color="transparent")
-        row.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        row = ctk.CTkFrame(setup, fg_color="transparent")
+        row.grid(row=0, column=0, sticky="ew", pady=2)
         row.grid_columnconfigure(1, weight=1)
         ctk.CTkButton(row, text="Choose folder…", width=140,
                       command=self._pick_folder).grid(row=0, column=0)
@@ -72,8 +76,8 @@ class HeaderScanView(View):
             self.app.enable_drop(w, self._on_drop)
 
         # -- options -----------------------------------------------------------
-        opt = ctk.CTkFrame(b, fg_color="transparent")
-        opt.grid(row=1, column=0, sticky="ew", padx=PAD, pady=(2, 2))
+        opt = ctk.CTkFrame(setup, fg_color="transparent")
+        opt.grid(row=1, column=0, sticky="ew", pady=2)
         self.quick_cb = ctk.CTkCheckBox(
             opt, text="Quick (first, middle and last file of each folder)")
         self.quick_cb.pack(side="left")
@@ -94,10 +98,10 @@ class HeaderScanView(View):
             self.uids_cb.select()
 
         # -- run ---------------------------------------------------------------
-        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+        self.panel = RunPanel(stack.bar(), on_start=self._start, on_stop=self._stop,
                               start_text="Scan", pausable=True,
                               start_width=120)
-        self.panel.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(6, 2))
+        self.panel.grid(row=0, column=0, sticky="ew", pady=(4, 0))
         self.panel.set_start_enabled(False)
         self.report_btn = ctk.CTkButton(self.panel.extra, text="Open reports",
                                         width=120, fg_color="gray40",
@@ -105,8 +109,10 @@ class HeaderScanView(View):
                                         command=self._open_reports)
 
         # -- results -----------------------------------------------------------
-        self.tabs = ctk.CTkTabview(b, height=300)
-        self.tabs.grid(row=3, column=0, sticky="nsew", padx=4, pady=(0, 4))
+        res = stack.bar(weight=1, minimum=250)
+        res.grid_rowconfigure(0, weight=1)
+        self.tabs = ctk.CTkTabview(res, height=250)
+        self.tabs.grid(row=0, column=0, sticky="nsew", pady=(0, 2))
         for name in (TAB_STUDIES, TAB_PATTERNS, TAB_TAGS):
             t = self.tabs.add(name)
             t.grid_columnconfigure(0, weight=1)
@@ -117,9 +123,15 @@ class HeaderScanView(View):
 
     # -- tab contents ------------------------------------------------------
     def _build_studies(self, t) -> None:
-        t.grid_rowconfigure(1, weight=3)
-        t.grid_rowconfigure(3, weight=2)
-        top = ctk.CTkFrame(t, fg_color="transparent")
+        t.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(t, self.app, "headerscan.studies", padx=0)
+        stack.grid(row=0, column=0, sticky="nsew")
+        up = stack.add("studies", "Studies", weight=3, minimum=130)
+        up.grid_rowconfigure(1, weight=1)
+        down = stack.add("detail", "Findings in the selected study",
+                         weight=2, minimum=120)
+        down.grid_rowconfigure(0, weight=1)
+        top = ctk.CTkFrame(up, fg_color="transparent")
         top.grid(row=0, column=0, sticky="ew")
         self.filter = ctk.CTkOptionMenu(top, values=list(_FILTERS), width=150,
                                         command=lambda _v: self._apply_filter())
@@ -127,7 +139,7 @@ class HeaderScanView(View):
         self.filter.pack(side="left")
         ctk.CTkLabel(top, text="Select a study to see why.",
                      text_color=MUTED).pack(side="left", padx=PAD)
-        self.studies = SortableTable(t, [
+        self.studies = SortableTable(up, [
             ("status", "Result", 110, "str"),
             ("patient", "Patient ID (PHI?)", 170, "str"),
             ("files", "Files", 60, "num"), ("series", "Series", 60, "num"),
@@ -139,18 +151,15 @@ class HeaderScanView(View):
         self.studies.grid(row=1, column=0, sticky="nsew")
         self.studies.stretch_column("why")
         self.studies.set_filter_predicate(self._passes_filter)
-        ctk.CTkLabel(t, text="Findings in the selected study", anchor="w",
-                     font=ctk.CTkFont(weight="bold")).grid(
-            row=2, column=0, sticky="ew", pady=(6, 0))
-        self.detail = SortableTable(t, [
+        self.detail = SortableTable(down, [
             ("level", "Result", 110, "str"), ("tag", "Tag", 110, "str"),
             ("keyword", "Keyword", 160, "str"),
             ("value", "Value (PHI)", 200, "str"),
             ("reason", "Why", 300, "str"), ("file", "File", 260, "str")],
             height=6, filter_box=False, selection_bar=False, hscroll=True)
-        self.detail.grid(row=3, column=0, sticky="nsew")
-        dbtn = ctk.CTkFrame(t, fg_color="transparent")
-        dbtn.grid(row=4, column=0, sticky="w", pady=(6, 0))
+        self.detail.grid(row=0, column=0, sticky="nsew")
+        dbtn = ctk.CTkFrame(down, fg_color="transparent")
+        dbtn.grid(row=1, column=0, sticky="w", pady=(6, 0))
         ctk.CTkButton(dbtn, text="Skip selected tags", width=150,
                       command=lambda: self._skip_tags(
                           {self.detail.tree.set(i, "tag")

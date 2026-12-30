@@ -27,6 +27,7 @@ from ..engine import naming as nm
 from ..engine import qrdeid
 from ..engine.ondisk import RunControl
 from .base import View
+from .panes import PaneStack
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .layout import fit_dialog
@@ -235,10 +236,12 @@ class QrDeidView(View):
 
         b = self.body
         b.grid_columnconfigure(0, weight=1)
-        b.grid_rowconfigure(3, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "qrdeid")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
 
-        form = ctk.CTkFrame(b, fg_color="transparent")
-        form.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 0))
+        form = stack.add("setup", "Setup")
+        form.grid_columnconfigure(0, weight=0)
         form.grid_columnconfigure(1, weight=1)
         r = 0
 
@@ -356,31 +359,34 @@ class QrDeidView(View):
                         variable=self.zeros_var).pack(side="left", padx=(16, 0))
 
         # -- controls + progress -------------------------------------------
-        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+        self.panel = RunPanel(stack.bar(), on_start=self._start, on_stop=self._stop,
                               on_pause=self._paused, pausable=True,
                               start_width=100)
-        self.panel.grid(row=1, column=0, rowspan=2, sticky="ew", padx=PAD,
-                        pady=(PAD, 0))
+        self.panel.grid(row=0, column=0, sticky="ew", pady=(4, 0))
         self.preview_lbl = ctk.CTkLabel(self.panel.extra, text="", anchor="w",
                                         text_color=MUTED)
         self.preview_lbl.pack(side="left", fill="x", expand=True)
 
         # -- results table -----------------------------------------------------
         # The shared sortable table; new results stream in at the top.
-        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+        res = stack.add("results", "Results", weight=3, minimum=110)
+        res.grid_rowconfigure(0, weight=1)
+        self.table = SortableTable(res, _COLUMNS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    height=6)
-        self.table.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=(6, 0))
+        self.table.grid(row=0, column=0, sticky="nsew")
         self.table.stretch_column("note")
         for status, bg in _STATUS_COLORS.items():
             self.table.tag_style(status, background=bg)
         self._row_seq = 0
 
-        self.phi_bar = PhiCheckBar(b)
-        self.phi_bar.grid(row=4, column=0, sticky="ew", padx=PAD, pady=(4, 0))
+        self.phi_bar = PhiCheckBar(stack.bar())
+        self.phi_bar.grid(row=0, column=0, sticky="ew")
 
-        self.log = LogBox(b, logger_name="qrdeid", height=54)
-        self.log.grid(row=5, column=0, sticky="ew", padx=PAD, pady=PAD)
+        logp = stack.add("log", "Log", weight=1, minimum=80)
+        logp.grid_rowconfigure(0, weight=1)
+        self.log = LogBox(logp, logger_name="qrdeid", height=40)
+        self.log.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
 
         for picker in (self.source, self.dest):    # detail beside the menu
             picker.combo.configure(width=260)

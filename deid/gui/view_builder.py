@@ -24,6 +24,7 @@ from ..engine import phitags
 from ..engine import profilebuilder as pb
 from ..logging_setup import get_logger
 from .base import View
+from .panes import PaneStack
 from .table import SortableTable
 from .layout import fit_dialog
 from .theme import MUTED
@@ -73,12 +74,16 @@ class ProfileBuilderView(View):
         self._loading = False
 
         b = self.body
-        b.grid_rowconfigure(3, weight=1)
+        b.grid_rowconfigure(0, weight=1)
         b.grid_columnconfigure(0, weight=1)
 
         # -- sample + baseline -------------------------------------------
-        top = ctk.CTkFrame(b, fg_color="transparent")
-        top.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        stack = PaneStack(b, self.app, "builder")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        top = ctk.CTkFrame(stack.add("sample", "Sample"),
+                           fg_color="transparent")
+        top.grid(row=0, column=0, sticky="ew")
+        tools = stack.bar()
         top.grid_columnconfigure(0, weight=1)
         # Drop zone: one image, a series, a study or any folder - the files
         # are found and sampled whatever was dropped (no type to choose).
@@ -127,8 +132,8 @@ class ProfileBuilderView(View):
             self.drop_lbl.configure(text="Add a folder or files")
 
         # -- actions for the selected tags -------------------------------
-        act = ctk.CTkFrame(b, fg_color="transparent")
-        act.grid(row=1, column=0, sticky="ew", padx=PAD, pady=2)
+        act = ctk.CTkFrame(tools, fg_color="transparent")
+        act.grid(row=1, column=0, sticky="ew", pady=2)
         ctk.CTkLabel(act, text="Set selected to:").pack(side="left",
                                                         padx=(0, 6))
         for a in pb.ACTIONS:
@@ -146,8 +151,8 @@ class ProfileBuilderView(View):
         self.morph_btn.pack(side="left", padx=(PAD, 2))
 
         # -- filters + file stepper --------------------------------------
-        flt = ctk.CTkFrame(b, fg_color="transparent")
-        flt.grid(row=2, column=0, sticky="ew", padx=PAD, pady=2)
+        flt = ctk.CTkFrame(tools, fg_color="transparent")
+        flt.grid(row=2, column=0, sticky="ew", pady=2)
         self.search = ctk.CTkEntry(flt, width=170,
                                    placeholder_text="search tag / keyword / value")
         self.search.pack(side="left")
@@ -169,10 +174,12 @@ class ProfileBuilderView(View):
         self.prev_btn.pack(side="right")
 
         # -- table (the shared sortable table) ----------------------------
-        self.table = SortableTable(b, _COLUMNS, filter_box=False,
+        res = stack.bar(weight=1, minimum=120)
+        res.grid_rowconfigure(0, weight=1)
+        self.table = SortableTable(res, _COLUMNS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    hscroll=True)
-        self.table.grid(row=3, column=0, sticky="nsew", padx=PAD, pady=PAD)
+        self.table.grid(row=0, column=0, sticky="nsew", pady=(2, 4))
         for col in ("before", "after"):
             self.table.stretch_column(col)
         for lvl, bg in _RES_BG.items():
@@ -186,19 +193,20 @@ class ProfileBuilderView(View):
         self.tree.bind("<Double-1>", self._context_menu)
 
         # -- summary + save ----------------------------------------------
-        self.summary = ctk.CTkLabel(b, text="", anchor="w", justify="left")
-        self.summary.grid(row=4, column=0, sticky="ew", padx=PAD)
+        self.summary = ctk.CTkLabel(res, text="", anchor="w", justify="left")
+        self.summary.grid(row=1, column=0, sticky="ew")
+        changes = stack.add("changes", "Changes")
         ctk.CTkLabel(
-            b, anchor="w", justify="left", text_color=MUTED,
+            changes, anchor="w", justify="left", text_color=MUTED,
             font=ctk.CTkFont(size=11), wraplength=820, text=(
                 "A rule applies to a tag wherever it appears, inside "
                 "sequences too; files without the tag are left alone, "
                 "except Replace, which adds the value to every file (use "
                 "Replace if present to change only files that have it). "
                 "“In files” = files with the tag before → after.")).grid(
-            row=5, column=0, sticky="ew", padx=PAD)
-        bot = ctk.CTkFrame(b, corner_radius=8)
-        bot.grid(row=6, column=0, sticky="ew", padx=PAD, pady=(4, PAD))
+            row=0, column=0, sticky="ew")
+        bot = ctk.CTkFrame(changes, corner_radius=8)
+        bot.grid(row=1, column=0, sticky="ew", pady=4)
         bot.grid_columnconfigure(0, weight=1)
         self.changes_lbl = ctk.CTkLabel(bot, text="", anchor="w",
                                         justify="left", wraplength=880)

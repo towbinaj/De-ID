@@ -23,6 +23,7 @@ import customtkinter as ctk
 from .. import preflight
 from ..engine import ondisk, phicheck
 from .base import View
+from .panes import PaneStack
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
 from .theme import MUTED
@@ -55,11 +56,14 @@ class OnDiskView(View):
 
         b = self.body
         b.grid_columnconfigure(0, weight=1)
-        b.grid_rowconfigure(7, weight=1)
+        b.grid_rowconfigure(0, weight=1)
+        stack = PaneStack(b, self.app, "ondisk")
+        stack.grid(row=0, column=0, sticky="nsew", pady=(4, 0))
+        setup = stack.add("setup", "Folder and options")
 
         # -- folder -------------------------------------------------------
-        row = ctk.CTkFrame(b, fg_color="transparent")
-        row.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        row = ctk.CTkFrame(setup, fg_color="transparent")
+        row.grid(row=0, column=0, sticky="ew", pady=2)
         row.grid_columnconfigure(1, weight=1)
         self.folder_btn = ctk.CTkButton(row, text="Choose folder…", width=140,
                                         command=self._pick_folder)
@@ -67,13 +71,13 @@ class OnDiskView(View):
         self.folder_lbl = ctk.CTkLabel(row, text="No folder chosen",
                                        anchor="w", text_color=MUTED)
         self.folder_lbl.grid(row=0, column=1, sticky="ew", padx=PAD)
-        self.state_lbl = ctk.CTkLabel(b, text="", anchor="w", justify="left",
+        self.state_lbl = ctk.CTkLabel(setup, text="", anchor="w", justify="left",
                                       wraplength=640)
-        self.state_lbl.grid(row=1, column=0, sticky="ew", padx=PAD)
+        self.state_lbl.grid(row=1, column=0, sticky="ew")
 
         # -- project ------------------------------------------------------
-        prow = ctk.CTkFrame(b, fg_color="transparent")
-        prow.grid(row=2, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        prow = ctk.CTkFrame(setup, fg_color="transparent")
+        prow.grid(row=2, column=0, sticky="ew", pady=2)
         prow.grid_columnconfigure(2, weight=1)
         ctk.CTkLabel(prow, text="De-ID profile:").grid(row=0, column=0,
                                                          sticky="w")
@@ -90,8 +94,8 @@ class OnDiskView(View):
                               pady=(2, 0))
 
         # -- options ------------------------------------------------------
-        opt = ctk.CTkFrame(b, fg_color="transparent")
-        opt.grid(row=3, column=0, sticky="ew", padx=PAD, pady=(PAD, 2))
+        opt = ctk.CTkFrame(setup, fg_color="transparent")
+        opt.grid(row=3, column=0, sticky="ew", pady=(PAD, 2))
         opt.grid_columnconfigure(2, weight=1)
         self.keep_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(opt, text="Keep a copy of the originals in:",
@@ -120,21 +124,22 @@ class OnDiskView(View):
             side="left")
 
         # -- buttons + progress (the shared run panel) ---------------------
-        self.panel = RunPanel(b, on_start=self._start, on_stop=self._stop,
+        self.panel = RunPanel(stack.bar(), on_start=self._start, on_stop=self._stop,
                               on_pause=self._paused, pausable=True,
                               bars=("Studies", "Files"))
-        self.panel.grid(row=4, column=0, rowspan=2, sticky="ew", padx=PAD,
-                        pady=(PAD, 2))
+        self.panel.grid(row=0, column=0, sticky="ew", pady=(4, 2))
         self.fresh_btn = ctk.CTkButton(self.panel.extra, text="Start fresh…",
                                        width=110, command=self._start_fresh,
                                        fg_color="gray40", hover_color="gray30")
 
-        self.phi_bar = PhiCheckBar(b)
-        self.phi_bar.grid(row=6, column=0, sticky="ew", padx=PAD)
+        self.phi_bar = PhiCheckBar(stack.bar())
+        self.phi_bar.grid(row=0, column=0, sticky="ew")
 
         # Messages here never contain tag values or file paths (no PHI).
-        self.log = LogBox(b, logger_name="ondisk", height=140)
-        self.log.grid(row=7, column=0, sticky="nsew", padx=PAD, pady=(2, PAD))
+        logp = stack.add("log", "Log", weight=1)
+        logp.grid_rowconfigure(0, weight=1)
+        self.log = LogBox(logp, logger_name="ondisk", height=60)
+        self.log.grid(row=0, column=0, sticky="nsew", pady=(0, 4))
 
         self._refresh_project()
 

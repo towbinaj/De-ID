@@ -6,7 +6,9 @@ Formerly *De-identify*. The front door for local files: it writes a
 de-identified **copy** to an output folder and never changes your originals. Drop files or a folder (or choose them),
 read the plain-English preview, and press one button. The run uses the
 **active profile**; **Edit rules** jumps to its recipe. Progress, per-folder
-failures and **Retry failed…** are on the same screen.
+failures and **Retry failed…** are on the same screen. The failures pane opens by
+itself when a file fails; steps 1 and 2 minimize to make room (click a title to
+bring it back).
 
 **ZIP files** work too: drop or add a `.zip` (or a folder holding some) and
 the DICOM inside is read straight from the archive. Nothing is unpacked to

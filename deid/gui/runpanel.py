@@ -98,6 +98,9 @@ class RunPanel(ctk.CTkFrame):
             self.detail_lbl = ctk.CTkLabel(self, text="", anchor="w",
                                            justify="left", text_color=MUTED)
             self.detail_lbl.grid(row=r + 1, column=0, sticky="ew")
+            # Empty lines take no room (the results below get it).
+            self.status_lbl.grid_remove()
+            self.detail_lbl.grid_remove()
 
     # -- state -----------------------------------------------------------------
     def set_running(self, on: bool, *, can_start: bool = True) -> None:
@@ -153,16 +156,23 @@ class RunPanel(ctk.CTkFrame):
         if self.status_lbl is not None:
             self.status_lbl.configure(
                 text=text, text_color=color or ("gray10", "gray90"))
+            if text:                    # stays until reset(): no jumping
+                self.status_lbl.grid()
 
     def set_detail(self, text: str, color=None) -> None:
         if self.detail_lbl is not None:
             self.detail_lbl.configure(text=text, text_color=color or MUTED)
+            if text:
+                self.detail_lbl.grid()
 
     def reset(self) -> None:
         for b in self.bars:
             b.set(0)
         self.set_status("")
         self.set_detail("")
+        for lbl in (self.status_lbl, self.detail_lbl):
+            if lbl is not None:
+                lbl.grid_remove()
 
 
 def confirm_preflight(parent, pf, title: str = "") -> bool:

@@ -5,7 +5,10 @@
 Laid out like the DICOM Toolkit's, and everything saves automatically:
 
 - **My AE Title**: the calling AE for queries, retrieves, sends and echoes.
-- Appearance, text size, bug-report email, version and updates.
+- Text size: **Auto** follows the window; a fixed size stays put.
+- Panes on every screen: click a title to minimize or restore, drag a divider
+  to resize, double-click it for the default sizes. Remembered per screen.
+- Appearance, bug-report email, version and updates.
 - The **receiver** (DICOM listener): its AE title and port serve Receive &
   De-ID (below) and, while a run is going, Q/R De-ID from an archive set to
   C-MOVE. **C-MOVE listens on** is the address for the latter (all networks
