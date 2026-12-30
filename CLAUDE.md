@@ -262,6 +262,9 @@ hooks or signing unless asked.
   (they only pre-open files on a slow share).
   Worker counts come from `machine.workers(bytes each, most)` (cores + free
   memory), also for the OCR scans (`pixelscan._scan_workers(files)`).
+  The header scan starts with `FIRST_WORKERS` at most; `_Crew` lets more join
+  a long scan and drops them unless the measured speed rises (starting 16 for
+  a short scan was 60% slower than 3).
   A failed pool reads in-process. This needs
   `multiprocessing.freeze_support()` first thing in `main.py`'s `__main__`
   (else each worker re-launches the app); `main.py selfcheck-pool` runs a

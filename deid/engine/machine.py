@@ -10,8 +10,7 @@ import os
 import sys
 
 MB = 1024 * 1024
-_RESERVE = 1024 * MB         # always left free, or a tenth of the memory
-_UNKNOWN_CAP = 4             # when the free memory can't be read
+_RESERVE = 1024 * MB         # always left free
 
 
 def cores() -> int:
@@ -30,7 +29,7 @@ def memory() -> tuple[int, int] | None:
             info = {k: int(v.split()[0]) * 1024 for k, _, v in
                     (line.partition(":") for line in fh)}
         return info["MemAvailable"], info["MemTotal"]
-    except Exception:  # noqa: BLE001 - unknown is fine: see _UNKNOWN_CAP
+    except Exception:  # noqa: BLE001 - unknown is fine: see workers()
         return None
 
 
@@ -53,14 +52,14 @@ def _windows_memory() -> tuple[int, int] | None:
     return min(st.ullAvailPhys, st.ullAvailPageFile), st.ullTotalPhys
 
 
-def workers(each: int, most: int) -> int:
+def workers(each: int, most: int, usual: int) -> int:
     """How many workers needing ``each`` bytes to run at once: one per core
-    but one, as many as the free memory holds, at most ``most``, at least 1."""
+    but one, as many as the free memory holds, at most ``most``, at least 1.
+    ``usual`` is the ceiling when the free memory can't be read."""
     n = min(most, cores() - 1)
     mem = memory()
     if mem is None:
-        n = min(n, _UNKNOWN_CAP)
+        n = min(n, usual)
     else:
-        free, total = mem
-        n = min(n, int((free - max(_RESERVE, total // 10)) // max(1, each)))
+        n = min(n, int((mem[0] - _RESERVE) // max(1, each)))
     return max(1, n)

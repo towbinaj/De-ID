@@ -268,7 +268,7 @@ def _scan_workers(files) -> int:
             largest = max(largest, os.path.getsize(f))
         except OSError:
             continue
-    return machine.workers(max(400 * machine.MB, 4 * largest), 12)
+    return machine.workers(max(200 * machine.MB, 3 * largest), 12, usual=4)
 
 
 def scan_studies(files, *, redact: bool = False, out_dir=None,
