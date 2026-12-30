@@ -22,6 +22,7 @@ from tkinter import filedialog
 import customtkinter as ctk
 
 from .. import paths
+from .layout import wrap_to_width
 from .theme import MUTED
 from .widgets import run_threaded, PAD
 
@@ -87,6 +88,7 @@ class BatchRunner:
             f, text="Idle.", anchor="w",
             font=ctk.CTkFont(size=14, weight="bold"))
         self.status_lbl.grid(row=2, column=0, sticky="w")
+        wrap_to_width(f, self.status_lbl)
         # Folder counts, then the current file in what room is left. Shown
         # from the first run on.
         self._counts = ctk.CTkFrame(f, fg_color="transparent")

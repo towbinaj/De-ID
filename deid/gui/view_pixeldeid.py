@@ -143,8 +143,6 @@ class PixelDeidView(PixelScanView):
                             on_stop=self._stop.set, start_text="Find text",
                             start_width=130)
         self.run.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
-        self.run.status_lbl.configure(wraplength=760)
-        self.run.detail_lbl.configure(wraplength=760)
         self.write_btn = ctk.CTkButton(
             self.run.extra, text="Write output", width=170, state="disabled",
             fg_color="#b5651d", hover_color="#c8761f", command=self._write)

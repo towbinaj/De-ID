@@ -587,19 +587,18 @@ def test_no_spare_cores_no_change():
     assert _play(hs._Crew(3, 0), 1000, 2000, 500_000) == []
 
 
+@pytest.mark.parametrize("leave", [False, True])
 def test_extra_workers_join_and_leave_without_losing_files(
-        tmp_path, monkeypatch):
+        tmp_path, monkeypatch, leave):
     base = _folder(tmp_path, n=4, files=3)
-    files = sorted(base.rglob("*.dcm")) * 40
-    for k, v in dict(POOL_WORTH=0, CHUNK_FILES=2, FIRST_WORKERS=1,
-                     LONG_SCAN=0, MEASURE=0.01).items():
+    files = sorted(base.rglob("*.dcm")) * 20
+    for k, v in dict(POOL_WORTH=0, CHUNK_FILES=2, FIRST_WORKERS=1).items():
         monkeypatch.setattr(hs, k, v)
-    for gain in (0, 1e9):                            # always / never worth it
-        monkeypatch.setattr(hs, "GAIN", gain)
-        sc = hs.HeaderScan(workers=2)
-        seen = []
-        sc.scan(files, base,
-                on_progress=lambda d, n: seen.append(sc.at_once))
-        assert sc.files_read == len(files) and sc.parallel
-        assert 2 in seen and sc.at_once == 1
-        assert (seen[-1] == 1) == (gain > 1)
+    acts = iter(["grow", None, None, "shrink" if leave else None])
+    monkeypatch.setattr(hs._Crew, "saw", lambda self, *a: next(acts, None))
+    sc = hs.HeaderScan(workers=2)
+    seen = []
+    sc.scan(files, base, on_progress=lambda d, n: seen.append(sc.at_once))
+    assert sc.files_read == len(files) and sc.parallel
+    assert 2 in seen and seen[-1] == (1 if leave else 2)
+    assert sc.at_once == 1

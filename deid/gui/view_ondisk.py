@@ -23,6 +23,7 @@ import customtkinter as ctk
 from .. import preflight
 from ..engine import ondisk, phicheck
 from .base import View
+from .layout import wrap_to_width
 from .panes import PaneStack
 from .phiresults import PhiCheckBar, report_phi_check
 from .runpanel import RunPanel, confirm_preflight
@@ -71,9 +72,11 @@ class OnDiskView(View):
         self.folder_lbl = ctk.CTkLabel(row, text="No folder chosen",
                                        anchor="w", text_color=MUTED)
         self.folder_lbl.grid(row=0, column=1, sticky="ew", padx=PAD)
+        wrap_to_width(row, self.folder_lbl, beside=(self.folder_btn,))
         self.state_lbl = ctk.CTkLabel(setup, text="", anchor="w", justify="left",
                                       wraplength=640)
         self.state_lbl.grid(row=1, column=0, sticky="ew")
+        wrap_to_width(setup, self.state_lbl)
 
         # -- project ------------------------------------------------------
         prow = ctk.CTkFrame(setup, fg_color="transparent")
@@ -92,6 +95,7 @@ class OnDiskView(View):
                                         text_color=MUTED)
         self.summary_lbl.grid(row=1, column=0, columnspan=3, sticky="ew",
                               pady=(2, 0))
+        wrap_to_width(prow, self.summary_lbl)
 
         # -- options ------------------------------------------------------
         opt = ctk.CTkFrame(setup, fg_color="transparent")

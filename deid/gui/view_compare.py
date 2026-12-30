@@ -22,6 +22,7 @@ import customtkinter as ctk
 from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
+from .layout import wrap_to_width
 from .panes import PaneStack
 from .table import SortableTable
 from .theme import MUTED
@@ -163,6 +164,7 @@ class CompareView(View):
             [c[0] for c in _COLS if c[0] != "phi"])
         self.summary = ctk.CTkLabel(res, text="", anchor="w", text_color=MUTED)
         self.summary.grid(row=1, column=0, sticky="w", pady=(0, 4))
+        wrap_to_width(res, self.summary)
 
         self._mode_changed()
 

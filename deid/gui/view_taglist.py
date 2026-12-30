@@ -21,6 +21,7 @@ import customtkinter as ctk
 from ..engine import compare, phitags, tagclass, validity
 from ..logging_setup import get_logger
 from .base import View
+from .layout import wrap_to_width
 from .panes import PaneStack
 from .theme import MUTED
 from .table import SortableTable
@@ -142,6 +143,7 @@ class TagListView(View):
         self.summary = ctk.CTkLabel(res, text="", text_color=MUTED, anchor="w",
                                     justify="left")
         self.summary.grid(row=0, column=0, sticky="ew")
+        wrap_to_width(res, self.summary)
         self.table = SortableTable(res, _COLS, filter_box=False,
                                    selection_bar=False, selectmode="extended",
                                    height=16, hscroll=True)

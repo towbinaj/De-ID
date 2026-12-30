@@ -53,3 +53,28 @@ def test_a_text_size_chosen_before_auto_is_kept(tmp_path, monkeypatch):
     assert config.Settings.load().ui_scale_auto is False
     p.write_text(json.dumps({"ui_scale": 1.15}))       # the old default
     assert config.Settings.load().ui_scale_auto is True
+
+
+def test_hidden_widgets_stay_hidden_when_the_text_size_changes():
+    """CustomTkinter re-grids every widget on a size change, hidden ones too:
+    the folded menu's strip came back on top of the menu, dead to clicks."""
+    from deid.gui import theme
+
+    class Widget:                           # what CTkBaseClass does, no display
+        def __init__(self, manager):
+            self.manager = manager
+
+        def winfo_manager(self):
+            return self.manager
+
+        def grid_remove(self):
+            self.manager = ""
+
+        def _set_scaling(self, *_scalings):
+            self.manager = "grid"
+    theme._keep_hidden(Widget)
+    hidden, shown = Widget(""), Widget("grid")
+    for w in (hidden, shown):
+        w._set_scaling(1.3, 1.0)
+    assert (hidden.manager, shown.manager) == ("", "grid")
+    assert theme.CTkBaseClass._set_scaling.__module__ == theme.__name__

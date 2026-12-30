@@ -164,7 +164,9 @@ hooks or signing unless asked.
   - **Fitting the window** (`layout.py`): `App.refit()` (debounced on
     `<Configure>`) picks the Auto text size (`Settings.ui_scale_auto`), folds
     the nav rail into ☰ when under `FULL_UNITS`, and re-wraps the open view's
-    labels (`fit_wraps`). Views must therefore fit `COMPACT_UNITS` minus the
+    labels (`fit_wraps`). Labels whose text changes later (status lines,
+    paths) use `layout.wrap_to_width` instead. CustomTkinter re-grids hidden
+    widgets on every text-size change; `theme._keep_hidden` undoes that. Views must therefore fit `COMPACT_UNITS` minus the
     48-unit strip (about 925 units) with no cut-off controls. Size dialogs
     with `layout.fit_dialog(top, w, h)`, never `geometry("WxH")`. Change text
     size only through `theme.apply_scale`: `ctk.set_widget_scaling` also
