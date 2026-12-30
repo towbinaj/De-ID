@@ -306,7 +306,10 @@ class HeaderScanView(View):
             def progress(done, total):
                 self.after(0, lambda: (
                     self.panel.set_progress(done / max(1, total)),
-                    self.panel.set_detail(f"{done:,} / {total:,} files")))
+                    self.panel.set_detail(
+                        f"{done:,} / {total:,} files" + (
+                            f"  ·  {sc.at_once} at once"
+                            if sc.at_once > 1 else ""))))
             # A full scan checks for DICOM as it reads: one open per file.
             sc.scan(files, folder, control=control, on_progress=progress,
                     check=not sc.quick)

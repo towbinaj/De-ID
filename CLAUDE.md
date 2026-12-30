@@ -260,6 +260,8 @@ hooks or signing unless asked.
   (`default_workers()`) if over `POOL_WORTH` seconds are left at the measured
   speed: header parsing is GIL-bound, so threads were *slower* than one thread
   (they only pre-open files on a slow share).
+  Worker counts come from `machine.workers(bytes each, most)` (cores + free
+  memory), also for the OCR scans (`pixelscan._scan_workers(files)`).
   A failed pool reads in-process. This needs
   `multiprocessing.freeze_support()` first thing in `main.py`'s `__main__`
   (else each worker re-launches the app); `main.py selfcheck-pool` runs a

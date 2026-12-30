@@ -184,7 +184,7 @@ def find(files, *, mode: str = MODE_PHI, min_confidence: float = 0.4,
                 on_item(done[0], len(files))
         return got
 
-    with ThreadPoolExecutor(max_workers=pixelscan._scan_workers()) as pool:
+    with ThreadPoolExecutor(max_workers=pixelscan._scan_workers(files)) as pool:
         results = list(pool.map(one, files))
     out, instances = Found(), []
     for f, got in zip(files, results):

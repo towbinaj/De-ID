@@ -124,7 +124,8 @@ person to decide on:
 - The results list is collapsible: studies that need review open
   automatically (the first few), the rest expand on click, so large reports
   stay responsive.
-- Files are scanned in parallel.
+- Files are scanned in parallel: one fewer than the processor cores, up to
+  12, and fewer when free memory is short or the images are very large.
 
 ### Edit redactions…
 

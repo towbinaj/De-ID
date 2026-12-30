@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import csv
 import multiprocessing
-import os
 import re
 import threading
 import time
@@ -52,7 +51,7 @@ from pydicom.datadict import keyword_for_tag
 
 from .. import paths
 from ..logging_setup import get_logger
-from . import fileops, phitags
+from . import fileops, machine, phitags
 from .csvtext import excel_row
 
 log = get_logger("engine.headerscan")
@@ -580,9 +579,15 @@ TASK_SECONDS = 0.15
 CHUNK_FILES = 64
 
 
+# A worker is about 60-100 MB; more than 16 would wait on this process, which
+# gathers their results.
+WORKER_BYTES = 200 * machine.MB
+MOST_WORKERS = 16
+
+
 def default_workers() -> int:
-    """One process per core, leaving one for the app, at most 8."""
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
+    """One process per core but one, fewer if memory is short."""
+    return machine.workers(WORKER_BYTES, MOST_WORKERS)
 
 
 _WORKER: dict = {}
@@ -645,6 +650,7 @@ class HeaderScan:
         self.truncated = False
         self.stopped = False
         self.parallel = False        # the last scan used worker processes
+        self.at_once = 1             # files being read at once right now
         self._lock = threading.Lock()
         self.patterns: dict[str, Pattern] = {}
         self.choices: dict[str, bool] = {}     # field -> expected?
@@ -807,6 +813,8 @@ class HeaderScan:
                     max_workers=workers, mp_context=ctx,
                     initializer=_init_worker,
                     initargs=(self.known, self.flag_dates, check)) as ex:
+                self.at_once = workers
+                log.info("PHI scan: %d worker processes.", workers)
                 pending: dict = {}
                 nxt = 0
                 try:
@@ -830,6 +838,7 @@ class HeaderScan:
             log.warning("PHI scan: parallel reading unavailable (%s); "
                         "reading the rest in one process.",
                         type(exc).__name__)
+            self.at_once = 1
             return _Items([p for i, at in enumerate(chunks)
                            if i not in finished
                            for p in items.paths[at:at + size]], items.base)
