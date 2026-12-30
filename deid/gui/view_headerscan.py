@@ -298,7 +298,7 @@ class HeaderScanView(View):
                 self.after(0, lambda: self.panel.set_detail(text))
             files = hs.HeaderScan.find_files(
                 folder, sc.quick, on_progress=found,
-                should_stop=lambda: control.stopped)
+                should_stop=lambda: control.stopped, check=False)
             n = len(hs.HeaderScan.select_files(files, sc.quick))
             self.after(0, lambda: self.panel.set_status(
                 f"Reading {n:,} file(s)…"))
@@ -307,7 +307,9 @@ class HeaderScanView(View):
                 self.after(0, lambda: (
                     self.panel.set_progress(done / max(1, total)),
                     self.panel.set_detail(f"{done:,} / {total:,} files")))
-            sc.scan(files, folder, control=control, on_progress=progress)
+            # A full scan checks for DICOM as it reads: one open per file.
+            sc.scan(files, folder, control=control, on_progress=progress,
+                    check=not sc.quick)
             sc.judge()
             reports = sc.write_reports()
         except Exception as exc:  # noqa: BLE001

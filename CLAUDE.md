@@ -248,10 +248,18 @@ hooks or signing unless asked.
   real); the UI's **Skip dates** (`skip_dates`, judge-time, not persisted)
   hides `DATE_REASONS` findings for that scan, never leaks or dates inside
   text. `flag_dates` (every other DA / DT) is engine-only now.
-  `scan()` reads on a spawn `ProcessPoolExecutor` (`default_workers()`, from
-  `PROCESS_MIN` files, `CHUNK_FILES` per task, `known` sent once via the
-  initializer): header parsing is GIL-bound, so threads were *slower* than
-  one thread. Small folders and a failed pool read in-process. This needs
+  Speed: `Reader` remembers its conclusion per element by raw bytes (files of
+  a series repeat nearly everything; decoding is ~85% of the time), so
+  `_judge` may depend only on the element, the reader's options and the
+  encoding in the cache key. Elements whose VR comes from a neighbour
+  (private, no own VR) are never remembered. A full scan checks the preamble
+  while reading (`find_files(check=False)` + `scan(check=True)`: one open per
+  file). A value that can't be decoded is a REVIEW finding, never an exception.
+  `scan()` starts in-process, then moves to a spawn `ProcessPoolExecutor`
+  (`default_workers()`) if over `POOL_WORTH` seconds are left at the measured
+  speed: header parsing is GIL-bound, so threads were *slower* than one thread
+  (they only pre-open files on a slow share).
+  A failed pool reads in-process. This needs
   `multiprocessing.freeze_support()` first thing in `main.py`'s `__main__`
   (else each worker re-launches the app); `main.py selfcheck-pool` runs a
   pooled scan, and `check_bundle.py` runs it in both built exes.

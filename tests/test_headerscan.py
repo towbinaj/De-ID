@@ -384,7 +384,7 @@ def test_worker_processes_match_one_process(tmp_path, monkeypatch):
         extra=lambda i, k: ({"StudyDescription": "CALL 555-123-4567"}
                             if i == 5 else {}))
     serial = _scan(base, workers=1)
-    monkeypatch.setattr(hs, "PROCESS_MIN", 1)
+    monkeypatch.setattr(hs, "POOL_WORTH", 0)
     monkeypatch.setattr(hs, "CHUNK_FILES", 3)
     pooled = _scan(base, workers=2)
     assert pooled.files_read == serial.files_read == 24
@@ -395,7 +395,7 @@ def test_worker_processes_match_one_process(tmp_path, monkeypatch):
 
 def test_pool_failure_falls_back(tmp_path, monkeypatch):
     base = _folder(tmp_path, n=5, files=2)
-    monkeypatch.setattr(hs, "PROCESS_MIN", 1)
+    monkeypatch.setattr(hs, "POOL_WORTH", 0)
 
     class Broken:
         def __init__(self, *a, **k):
@@ -432,3 +432,102 @@ def test_skip_dates_hides_date_tags_only(tmp_path):
     reasons = {r["reason"] for r in sc.by_tag()}
     assert not reasons & set(hs.DATE_REASONS)
     assert "contains a phone number" in reasons   # text is still checked
+
+
+# -- speed: the same answers from remembered elements -----------------------
+def test_remembered_elements_give_the_same_findings(tmp_path):
+    """A shared Reader (values already seen) must match a fresh one, also for
+    the same bytes under another tag, marker or encoding."""
+    def extra(i, k):
+        return {"StudyDescription": "CALL 555-123-4567" if i % 2 else "OK",
+                "SeriesDescription": "CALL 555-123-4567",
+                "ReferringPhysicianName": "DOE^JOHN",
+                "FrameOfReferenceUID": "2.25.99",
+                "PatientIdentityRemoved": "YES" if k else "NO"}
+    base = _folder(tmp_path, n=4, files=3, extra=extra)
+    known = {"originals": {"TR_002"}, "original_uids": {"2.25.99"}}
+    for kn in (None, known):
+        shared = hs.Reader(kn)
+        for p in sorted(base.rglob("*.dcm")):
+            assert shared.read(p, "x") == hs.read_file(p, "x", kn)
+
+
+def test_private_vr_comes_from_its_own_creator(tmp_path):
+    """Implicit VR: the same private bytes are text or binary depending on
+    the private creator next to them, so they are never remembered."""
+    from pydicom.uid import ImplicitVRLittleEndian
+    out = []
+    shared = hs.Reader()
+    for creator in ("NOBODY KNOWN", "SIEMENS MR HEADER"):
+        ds = make_ct()
+        ds.file_meta.TransferSyntaxUID = ImplicitVRLittleEndian
+        ds.private_block(0x51, creator, create=True).add_new(
+            0x0C, "LO", "FoV 100*200")
+        p = tmp_path / f"{creator}.dcm"
+        ds.save_as(p, implicit_vr=True, little_endian=True,
+                   enforce_file_format=True)
+        got = shared.read(p, "x")
+        assert got == hs.read_file(p, "x", None)
+        out.append(any(f.tag == "(0051,100C)" for f in got.findings))
+    assert out == [False, True]
+
+
+def test_one_damaged_tag_does_not_end_the_scan(tmp_path):
+    base = _folder(tmp_path, n=6, files=1)
+    ds = make_ct(PatientID="TR_009", PatientName="TRIAL^009",
+                 StudyInstanceUID="2.25.9", PatientBirthDate="")
+    ds.PatientIdentityRemoved = "YES"
+    ds.private_block(0x19, "GEMS_ACQU_01", create=True).add_new(
+        0x17, "UN", b"SMITH JOHN  ")
+    p = base / "bad.dcm"
+    save(ds, p)
+    p.write_bytes(p.read_bytes().replace(
+        b"UN\x00\x00\x0c\x00\x00\x00SMITH JOHN  ",
+        b"UN\x00\x00\x0b\x00\x00\x00SMITH JOHN "))
+    sc = _scan(base)
+    assert sc.files_read == 7
+    hit = [f for f in sc.studies["2.25.9"].rows if "damaged" in f.reason]
+    assert [f.value for f in hit] == ["SMITH JOHN"]
+    assert "SMITH" not in sc.summary()
+
+
+def test_checking_while_reading_matches_checking_first(tmp_path):
+    base = _folder(tmp_path, n=3)
+    (base / "notes.md").write_text("hello " * 50)
+    (base / "short").write_bytes(b"x")
+    first = hs.HeaderScan()
+    first.scan(hs.HeaderScan.find_files(base, False), base)
+    once = hs.HeaderScan()
+    once.scan(hs.HeaderScan.find_files(base, False, check=False), base,
+              check=True)
+    assert (once.files_total, once.files_read, once.files_skipped) == (
+        first.files_total, first.files_read, first.files_skipped) == (9, 9, 0)
+
+
+def test_pool_while_checking_leaves_out_other_files(tmp_path, monkeypatch):
+    base = _folder(tmp_path, n=3)
+    (base / "notes.md").write_text("hello " * 50)
+    monkeypatch.setattr(hs, "POOL_WORTH", 0)
+    sc = hs.HeaderScan(workers=2)
+    sc.scan(hs.HeaderScan.find_files(base, False, check=False), base,
+            check=True)
+    assert sc.parallel and sc.files_total == sc.files_read == 9
+    assert sc.files_skipped == 0
+
+
+def test_slow_opens_keep_the_order(tmp_path, monkeypatch):
+    base = _folder(tmp_path, n=6, files=2)
+    items = [(str(p), p.name + str(i)) for i, p in
+             enumerate(sorted(base.rglob("*.dcm")))]
+    want = hs.Reader().read_items(items)
+    monkeypatch.setattr(hs, "_SLOW_READ", -1)       # every share is slow
+    assert hs.Reader().read_items(items) == want
+
+
+def test_cache_is_bounded(tmp_path, monkeypatch):
+    base = _folder(tmp_path, n=6)
+    monkeypatch.setattr(hs, "_CACHE_ITEMS", 5)
+    r = hs.Reader()
+    for p in sorted(base.rglob("*.dcm")):
+        assert r.read(p, "x") == hs.read_file(p, "x", None)
+        assert sum(map(len, r._cache.values())) <= 5
